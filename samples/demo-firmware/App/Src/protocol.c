@@ -8,6 +8,7 @@
 #include "config_store.h"
 #include "logger.h"
 #include "sensor.h"
+#include "telemetry.h"
 
 typedef struct
 {
@@ -31,9 +32,15 @@ static record_t *s_records;
 
 static void cmd_ping(const uint8_t *payload, uint8_t len)
 {
-    (void)payload;
-    (void)len;
-    logger_write("ping", 0);
+    if (len >= 2U)
+    {
+        uint16_t seq = (uint16_t)(((uint16_t)payload[0] << 8U) | payload[1]);
+
+        if (telemetry_accept_frame(seq) != 0)
+        {
+            logger_write("ping", (int32_t)seq);
+        }
+    }
 }
 
 static void cmd_set_config(const uint8_t *payload, uint8_t len)

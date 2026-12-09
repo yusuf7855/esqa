@@ -8,6 +8,7 @@
 #include "task.h"
 #include "logger.h"
 #include "comm.h"
+#include "telemetry.h"
 
 #define LOG_DEPTH 16U
 
@@ -78,6 +79,7 @@ void logger_task(void *arg)
     for (;;)
     {
         logger_flush();
+        telemetry_rotate_log();
         vTaskDelay(pdMS_TO_TICKS(1000));
     }
 }

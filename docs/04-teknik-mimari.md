@@ -493,9 +493,10 @@ seçicisine türü ekleyin.
 | Katman | Test |
 |---|---|
 | Birim | Son işleme, skor/kapı, uyumluluk, zafiyet eşleme, CI sağlayıcıları, argüman izin listeleri |
+| Kural paketi | `tests/data/semgrep/embedded-c.c` – her semgrep kuralı için en az bir pozitif örnek (`// ruleid:`) ve düzeltilmiş yanlış pozitifler (`// ok:`); açıklamasız yeni eşleşme testi kırar |
 | Entegrasyon | Git baseline (gerçek depo + worktree), CLI çıkış kodları, REST API (SQLite **ve** PostgreSQL), şema yükseltme |
 | Biçim | SARIF 2.1.0 ve CycloneDX 1.5 resmi JSON şemalarıyla doğrulama; JUnit/GitLab/CSV/MD/HTML/PDF üretimi |
-| Doğruluk | `samples/demo-firmware` – 46 bilinçli hata (`expected_findings.yaml`); hedef: geri çağırma %100, sınıflandırılmamış yüksek bulgu 0, temiz dosyalarda ≤3 yanlış pozitif (`pytest --run-slow`, CI'da `esqa evaluate --min-recall 100`) |
+| Doğruluk | `samples/demo-firmware` – 46 bilinçli hata + statik analizin kapsamı dışındaki 4 bilinen sınır (`known_limits`, orana dahil değil; `expected_findings.yaml`); hedef: geri çağırma %100, sınıflandırılmamış yüksek bulgu 0, temiz dosyalarda ≤3 yanlış pozitif (`pytest --run-slow`, CI'da `esqa evaluate --min-recall 100`) |
 | İmaj | Docker imajında `esqa doctor` + örnek proje üzerinde uçtan uca analiz |
 
 Depo CI'ı (`.github/workflows/ci.yml`) bunların hepsini çalıştırır.

@@ -463,6 +463,9 @@ def cmd_evaluate(args) -> int:
     m = result["metrics"]
     print(f"Tespit: {m['detected']}/{m['expected']} (%{m['recall_pct']}) · temiz dosyalarda yanlış pozitif: "
           f"{m['clean_file_false_positives']} · tespit edilemeyen: {', '.join(result['missed_ids']) or '-'}")
+    if m.get("known_limits"):
+        print(f"Statik analiz kapsamı dışındaki bilinen hatalar (orana dahil değil): {m['known_limits']} "
+              f"({m['known_limits_detected']} tespit edildi)")
     return EXIT_OK if m["recall_pct"] >= args.min_recall else EXIT_GATE
 
 

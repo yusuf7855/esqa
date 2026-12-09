@@ -10,6 +10,12 @@ Reported numbers:
 * clean-file FPs       medium+ findings in files declared defect free
 * unexplained findings high+ findings not near any marker - candidates for false positives
                        or genuine extra problems; they need manual classification
+
+``known_limits`` lists defects that static analysis is not expected to find
+(requirement/logic errors, lock-order inversions across tasks, timing budget
+violations). They are evaluated with the same matching rules but kept out of
+recall; the report explains why each is out of reach and which verification
+method finds it.
 """
 
 from __future__ import annotations
@@ -22,7 +28,7 @@ import yaml
 
 from .models import Finding, RunResult, Severity
 
-_MARKER = re.compile(r"DEFECT:((?:D\d+)(?:\s*,\s*D\d+)*)")
+_MARKER = re.compile(r"DEFECT:((?:[DL]\d+)(?:\s*,\s*[DL]\d+)*)")
 
 
 def scan_markers(root: Path, exts=(".c", ".h", ".cpp", ".hpp", ".s", ".S", ".ld")) -> dict[str, list[tuple[str, int]]]:
@@ -65,16 +71,11 @@ def matches_spec(f: Finding, match: dict) -> bool:
     return False
 
 
-def evaluate_accuracy(run: RunResult, expected_path: Path, root: Path) -> dict:
-    spec = yaml.safe_load(Path(expected_path).read_text(encoding="utf-8"))
-    tol_default = int(spec.get("tolerance", 1))
-    markers = scan_markers(root)
-    # every first-party finding counts, plus findings deliberately reported on vendored components;
-    # findings hidden by false-positive rules / suppressions are not credited
-    pool = [f for f in run.findings if not f.suppressed]
+def _match_entries(entries: list[dict], pool: list[Finding], markers: dict[str, list[tuple[str, int]]],
+                   tol_default: int, near_marker: set[int]) -> list[dict]:
+    """Resolve each ground-truth entry to its marker locations and the findings that detect it."""
     rows = []
-    near_marker: set[int] = set()
-    for d in spec.get("defects", []):
+    for d in entries:
         did = d["id"]
         tol = int(d.get("tolerance", tol_default))
         locs = list(markers.get(did, []))
@@ -103,8 +104,25 @@ def evaluate_accuracy(run: RunResult, expected_path: Path, root: Path) -> dict:
                 "rule_id": best.rule_id, "tool": best.tool, "severity": best.severity.value, "title": best.title,
                 "file": best.location.file, "line": best.location.line, "cwe": best.cwe,
                 "recommendation": best.recommendation},
-            "limitation": d.get("limitation"), "note": d.get("note"),
+            "fix": " ".join(str(d.get("fix") or "").split()) or None,
+            "limitation": " ".join(str(d.get("limitation") or "").split()) or None,
+            "note": " ".join(str(d.get("note") or "").split()) or None,
         })
+    return rows
+
+
+def evaluate_accuracy(run: RunResult, expected_path: Path, root: Path) -> dict:
+    spec = yaml.safe_load(Path(expected_path).read_text(encoding="utf-8"))
+    tol_default = int(spec.get("tolerance", 1))
+    markers = scan_markers(root)
+    # every first-party finding counts, plus findings deliberately reported on vendored components;
+    # findings hidden by false-positive rules / suppressions are not credited
+    pool = [f for f in run.findings if not f.suppressed]
+    near_marker: set[int] = set()
+    rows = _match_entries(spec.get("defects", []) or [], pool, markers, tol_default, near_marker)
+    limits = _match_entries(spec.get("known_limits", []) or [], pool, markers, tol_default, near_marker)
+    for r, d in zip(limits, spec.get("known_limits", []) or []):
+        r["detect_with"] = " ".join(str(d.get("detect_with", "")).split())
     expected = len(rows)
     detected = sum(1 for r in rows if r["detected"])
 
@@ -157,10 +175,13 @@ def evaluate_accuracy(run: RunResult, expected_path: Path, root: Path) -> dict:
                                                   if (classify(f) or {}).get("classification") == "true_positive"),
             "unclassified_high_findings": sum(1 for f in unexplained if classify(f) is None),
             "unexplained_high_findings": len(unexplained),
+            "known_limits": len(limits),
+            "known_limits_detected": sum(1 for r in limits if r["detected"]),
             "total_active_findings": len(run.active_findings()),
         },
         "defects": rows,
         "missed_ids": [r["id"] for r in rows if not r["detected"]],
+        "known_limits": limits,
         "by_category": group("category"),
         "by_requirement": group("requirement"),
         "per_tool": dict(sorted(per_tool.items(), key=lambda kv: -kv[1])),
@@ -179,6 +200,17 @@ def _brief(f: Finding, cls: dict | None = None) -> dict:
 
 _CLS_TR = {"false_positive": "Yanlış pozitif", "true_positive": "Doğru pozitif (ek gerçek hata)",
            "unclassified": "Sınıflandırılmadı"}
+
+# example defect list of the specification (section 4 "Analiz Doğruluğu"), in its order
+SPEC_EXAMPLES = ["Buffer overflow", "Integer overflow", "Uninitialized variable", "Hatalı pointer kullanımı",
+                 "Dead code", "Circular dependency", "Aşırı stack kullanımı", "Güvensiz veri paylaşımı"]
+
+
+def _cell(text: str | None, limit: int = 0) -> str:
+    t = " ".join(str(text or "").split()).replace("|", "\\|")
+    if limit and len(t) > limit:
+        t = t[: limit - 1].rstrip() + "…"
+    return t or "-"
 
 
 def render_accuracy_markdown(res: dict, run: RunResult) -> str:
@@ -205,13 +237,27 @@ def render_accuracy_markdown(res: dict, run: RunResult) -> str:
              f"({m['confirmed_extra_true_positives']} doğrulanmış ek gerçek hata, {m['unclassified_high_findings']} sınıflandırılmamış) |")
     L.append(f"| Doğrulanmış yanlış pozitif | {m['confirmed_false_positives']} |")
     L.append(f"| Toplam açık bulgu | {m['total_active_findings']} |")
+    if m.get("known_limits"):
+        L.append(f"| Statik analiz kapsamı dışındaki bilinen hata (orana dahil değil) | {m['known_limits']} "
+                 f"({m['known_limits_detected']} tanesi yine de tespit edildi) |")
     L.append("")
-    L.append("### Gereksinim bazında (şartname bölüm 4 örnek hata listesi)")
+    L.append("### Gereksinim bazında")
     L.append("")
-    L.append("| Gereksinim | Beklenen | Tespit | Oran |")
-    L.append("|---|---|---|---|")
-    for k, v in sorted(res["by_requirement"].items()):
-        L.append(f"| {k} | {v['expected']} | {v['detected']} | %{v['recall_pct']} |")
+    L.append("Şartnamenin 4. bölümündeki örnek hata listesi ilk sırada, örnek projeye eklenen diğer hata sınıfları "
+             "(güvenlik, haberleşme, kodlama standardı vb.) *ek* olarak gösterilmiştir.")
+    L.append("")
+    L.append("| Gereksinim | Kaynak | Beklenen | Tespit | Oran |")
+    L.append("|---|---|---|---|---|")
+    req = res["by_requirement"]
+    order = [k for k in SPEC_EXAMPLES if k in req] + sorted(k for k in req if k not in SPEC_EXAMPLES)
+    for k in order:
+        v = req[k]
+        src = "şartname örneği" if k in SPEC_EXAMPLES else "ek"
+        L.append(f"| {k} | {src} | {v['expected']} | {v['detected']} | %{v['recall_pct']} |")
+    missing_examples = [k for k in SPEC_EXAMPLES if k not in req]
+    if missing_examples:
+        L.append("")
+        L.append(f"> Örnek projede karşılığı olmayan şartname örnekleri: {', '.join(missing_examples)}")
     L.append("")
     L.append("### Araç katkısı")
     L.append("")
@@ -235,6 +281,22 @@ def render_accuracy_markdown(res: dict, run: RunResult) -> str:
             L.append(f"| {r['id']} | {r['requirement']} | {r['title']} | `{loc}` | ✅ | {', '.join(r['tools'])} | {found} |")
         else:
             L.append(f"| {r['id']} | {r['requirement']} | {r['title']} | `{loc}` | ❌ | - | - |")
+    L.append("")
+    L.append("## Tespit edilen hataların ayrıntıları")
+    L.append("")
+    L.append("Her tespit için raporlanan bulgunun dosya adı, satır numarası, önem seviyesi, açıklaması ve önerilen "
+             "çözüm. *Önerilen çözüm* sütununda örnek projenin doğrulanmış düzeltmesi varsa o, yoksa aracın "
+             "önerisi gösterilir.")
+    L.append("")
+    L.append("| ID | Dosya:Satır | Önem | CWE | Açıklama | Önerilen çözüm |")
+    L.append("|---|---|---|---|---|---|")
+    for r in res["defects"]:
+        if not r["detected"]:
+            continue
+        b = r["best"]
+        cwe = ", ".join(f"CWE-{c}" for c in b.get("cwe") or []) or "-"
+        L.append(f"| {r['id']} | `{b['file']}:{b['line']}` | {b['severity']} | {cwe} | {_cell(b['title'], 160)} | "
+                 f"{_cell(r.get('fix') or b.get('recommendation'), 260)} |")
     missed = [r for r in res["defects"] if not r["detected"]]
     if missed:
         L.append("")
@@ -244,6 +306,39 @@ def render_accuracy_markdown(res: dict, run: RunResult) -> str:
             L.append(f"### {r['id']} – {r['title']}")
             L.append("")
             L.append(r["limitation"] or "Neden analizi yapılmadı (expected_findings.yaml 'limitation' alanı boş).")
+            if r.get("fix"):
+                L.append("")
+                L.append(f"**Önerilen çözüm:** {r['fix']}")
+            L.append("")
+    limits = res.get("known_limits") or []
+    if limits:
+        L.append("## Statik analizin kapsamı dışındaki hatalar")
+        L.append("")
+        L.append("Örnek projeye, statik analizin doğası gereği bulamayacağı hata sınıfları da bilerek eklenmiştir "
+                 "(`App/Src/telemetry.c`, `DEFECT:Lxx` işaretleri). Kod dil ve kodlama kuralları açısından "
+                 "doğrudur; hata ancak gereksinim, zamanlama bütçesi veya görevler arası kilit protokolü "
+                 "bilindiğinde görülür. Bu hatalar tespit oranına **dahil edilmez**; amaç, aracın neyi "
+                 "kanıtlayamadığını açıkça göstermek ve hangi doğrulama yöntemiyle tamamlanması gerektiğini "
+                 "belirtmektir.")
+        L.append("")
+        L.append("| ID | Gereksinim | Hata | Konum | Sonuç |")
+        L.append("|---|---|---|---|---|")
+        for r in limits:
+            loc = ", ".join(r["markers"][:3]) or "-"
+            outcome = (f"tespit edildi ({', '.join(r['tools'])})" if r["detected"] else "tespit edilmedi (beklenen)")
+            L.append(f"| {r['id']} | {r['requirement']} | {_cell(r['title'])} | `{loc}` | {outcome} |")
+        L.append("")
+        for r in limits:
+            L.append(f"### {r['id']} – {r['title']}")
+            L.append("")
+            L.append(f"- **Neden statik analizle bulunamaz:** {r['limitation'] or '-'}")
+            L.append(f"- **Bulan doğrulama yöntemi:** {r.get('detect_with') or '-'}")
+            if r.get("fix"):
+                L.append(f"- **Önerilen çözüm:** {r['fix']}")
+            if r["detected"]:
+                b = r["best"]
+                L.append(f"- **Not:** beklenenin ötesinde `{b['tool']}` tarafından `{b['rule_id']}` kuralıyla "
+                         f"`{b['file']}:{b['line']}` konumunda raporlandı.")
             L.append("")
     lim = [r for r in res["defects"] if r["detected"] and r.get("note")]
     if lim:

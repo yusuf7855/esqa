@@ -13,11 +13,13 @@
 #include "protocol.h"
 #include "crypto_util.h"
 #include "config_store.h"
+#include "telemetry.h"
 
 #define COMM_TASK_STACK_WORDS    512U
 #define SENSOR_TASK_STACK_WORDS  256U
 #define CONTROL_TASK_STACK_WORDS 256U
 #define LOGGER_TASK_STACK_WORDS  128U
+#define TELEMETRY_TASK_STACK_WORDS 256U
 
 sys_state_t g_system_state = SYS_STATE_INIT;
 uint32_t g_error_count;
@@ -69,11 +71,13 @@ int main(void)
 {
     system_init();
     maintenance_selftest();
+    telemetry_init();
 
     (void)xTaskCreate(comm_task, "comm", COMM_TASK_STACK_WORDS, NULL, 4U, NULL);
     (void)xTaskCreate(sensor_task, "sensor", SENSOR_TASK_STACK_WORDS, NULL, 3U, NULL);
     (void)xTaskCreate(control_task, "control", CONTROL_TASK_STACK_WORDS, NULL, 5U, NULL);
     (void)xTaskCreate(logger_task, "logger", LOGGER_TASK_STACK_WORDS, NULL, 1U, NULL); /* DEFECT:D46 */
+    (void)xTaskCreate(telemetry_task, "telemetry", TELEMETRY_TASK_STACK_WORDS, NULL, 6U, NULL);
 
     vTaskStartScheduler();
 

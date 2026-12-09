@@ -435,7 +435,11 @@ hepsi geçtiyse **uyumlu**; hiçbir kontrol değerlendirilemediyse **değerlendi
 ## 13. Sınırlamalar
 
 * Statik analiz tüm hataları bulamaz; "bulgu yok" hata olmadığını kanıtlamaz. Doğruluk ölçümü için bkz.
-  [doğruluk raporu](accuracy-report.md).
+  [doğruluk raporu](accuracy-report.md). Örnek projede bu sınır bilerek gösterilir: `App/Src/telemetry.c`'deki dört
+  hata (ters bölücü oranı, görevler arası kilit sırası tersliği, 1 ms periyotlu görevde ~3 ms meşgul bekleme, 16 bitlik
+  sıra numarası taşması) dil kuralları açısından doğru koddur ve hiçbir araç tarafından raporlanmaz. Bu sınıflar
+  gereksinim tabanlı birim testi, zamanlama ölçümü/WCET analizi, kilit sırası denetimi ve protokol testleriyle
+  doğrulanmalıdır (raporun "Statik analizin kapsamı dışındaki hatalar" bölümü).
 * Derlenmeyen veya include/define bilgisi eksik projelerde araçlar daha az bulgu üretir ve daha çok yanlış pozitif verir;
   `compile_commands.json` sağlanması önerilir.
 * İşlev işaretçileri ve dolaylı çağrılar çağrı grafiğinde çözümlenemeyebilir; bu durumda en kötü stack yolu

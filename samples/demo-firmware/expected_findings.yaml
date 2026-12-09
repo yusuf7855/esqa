@@ -261,6 +261,71 @@ defects:
     files: [Middlewares/Third_Party/FreeRTOS/Source/include/task.h]
     tolerance: 100000
 
+# Defects that static analysis is NOT expected to find. They are well-formed C
+# that violates a requirement, a timing budget or a locking protocol across
+# tasks. They are evaluated separately and do not count in recall: the report
+# lists them with the reason and the verification method that does find them.
+# `match` still describes what a correct detection would look like, so a tool
+# that does catch one is credited ("detected beyond expectations").
+known_limits:
+  - id: L01
+    title: "Battery divider ratio applied inverted (SRS-PWR-012): measured voltage is ~1/10 of the real value"
+    requirement: "Mantık / birim hatası (gereksinim ihlali)"
+    category: logic
+    match: { rules: ['unit-mismatch', 'divider-ratio'] }
+    limitation: >-
+      The expression (pin_mv * 47) / 147 is valid, overflow-free C; it is only wrong relative to requirement
+      SRS-PWR-012 (V_bat = V_pin * (R1 + R2) / R2). Static analyzers check the code against language and coding
+      rules, not against the intended physics or the requirement, and a constant ratio of 47/147 is as plausible
+      to a tool as 147/47.
+    detect_with: >-
+      Requirements-based unit test (e.g. ADC raw 3333 must yield 8400 mV +- 1 %), requirement-to-test traceability
+      (IEC 61508-3 Table A.5, EN 50716 module testing) and code review against the hardware schematic.
+    fix: "return (pin_mv * DIVIDER_NUM) / DIVIDER_DEN; and cover SRS-PWR-012 with a boundary-value unit test."
+  - id: L02
+    title: "Lock-order inversion between telemetry_publish (bus -> log) and telemetry_rotate_log (log -> bus) in two tasks: deadlock"
+    requirement: "Güvensiz veri paylaşımı"
+    category: concurrency
+    match: { cwe: [833], rules: ['deadlock', 'lock-?order'] }
+    limitation: >-
+      Each function acquires and releases its mutexes correctly on its own. The defect only exists in the
+      combination of two call paths executed by two different tasks (telemetry_task -> telemetry_publish and
+      logger_task -> telemetry_rotate_log) with an unlucky preemption between the two xSemaphoreTake() calls.
+      esqa's concurrency check reports unprotected shared data, not inter-task lock-acquisition graphs; the
+      bundled tools have no FreeRTOS lock model.
+    detect_with: >-
+      A project rule fixing a global lock order (documented in the design), lock-order checking in a host build
+      with pthread mutex shims and ThreadSanitizer (detects lock-order inversion), or a model checker
+      (e.g. CBMC/ESBMC on the task model); on target, configUSE_MUTEXES tracing with Tracealyzer/SystemView.
+    fix: "Acquire s_bus_mutex before s_log_mutex in telemetry_rotate_log() as well (single global lock order)."
+  - id: L03
+    title: "Busy-wait of >= 2.8 ms inside a 1 ms periodic task at priority 6: deadline miss and starvation"
+    requirement: "Zamanlama / CPU bütçesi aşımı"
+    category: timing
+    match: { rules: ['busy-wait', 'deadline', 'wcet'] }
+    limitation: >-
+      Execution time depends on the target clock, wait states, cache and the iteration count; source-level tools
+      do not compute worst-case execution time, and an empty loop over a volatile counter is a legitimate
+      (MISRA-compliant) delay idiom. esqa's FreeRTOS analysis checks stack sizes and API use, not CPU budgets.
+    detect_with: >-
+      Static WCET analysis on the binary (e.g. aiT, OTAWA), measurement on target with the DWT cycle counter,
+      FreeRTOS run-time statistics (configGENERATE_RUN_TIME_STATS) or trace tools, and a response-time analysis
+      of the task set.
+    fix: "Block on the radio FIFO interrupt (task notification / semaphore with a timeout) instead of spinning."
+  - id: L04
+    title: "16-bit sequence comparison 'seq > s_last_seq' stops accepting frames after the counter wraps"
+    requirement: "Haberleşme protokolü veri doğrulama"
+    category: logic
+    match: { rules: ['seq(uence)?-wrap', 'serial-number'] }
+    limitation: >-
+      No integer overflow happens in this code: the wrap occurs at the sender, and the comparison is well defined.
+      Whether a plain '>' is acceptable depends on the protocol (counter width, lifetime of a session), which is
+      semantic knowledge a static analyzer does not have.
+    detect_with: >-
+      Protocol test with a long-running or pre-loaded counter (seq = 65534, 65535, 0, 1), fuzzing of the uplink
+      state machine, and protocol design review (serial-number arithmetic, RFC 1982).
+    fix: "Accept when (int16_t)(seq - s_last_seq) > 0, i.e. serial-number arithmetic, and test across the wrap."
+
 # Manual classification of findings that are not near a DEFECT marker (the
 # result of triaging them in the UI). The evaluator uses it to separate
 # confirmed extra defects from tool false positives.

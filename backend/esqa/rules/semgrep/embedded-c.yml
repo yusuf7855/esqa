@@ -26,6 +26,8 @@ rules:
               metavariable: $FRAME
               regex: (?i).*(frame|rx|pkt|packet|msg|payload|request|req|datagram|telegram).*
           - pattern: $FRAME[$I]
+          # writing into an (output) buffer is not reading received data
+          - pattern-not-inside: $FRAME[$I] = $E
     pattern-sanitizers: &bound_checks
       - by-side-effect: true
         patterns:
@@ -183,14 +185,16 @@ rules:
   - id: esqa-unchecked-hal-status
     languages: [c]
     severity: INFO
-    message: The HAL_StatusTypeDef returned by HAL_$F() is ignored; communication / flash errors go unnoticed.
+    message: The HAL_StatusTypeDef returned by $FN() is ignored; communication / flash errors go unnoticed.
     metadata: {kind: unchecked-return, cwe: [252], severity: low, cert: [ERR33-C], misra: ["Dir 4.7", "17.7"],
                recommendation: "HAL dönüş değerini kontrol edin (HAL_OK) ve hata durumunu ele alın."}
     patterns:
-      - pattern: HAL_$F(...);
+      # a call used as an expression statement (a (void) cast or an assignment documents/consumes the result)
+      - pattern: $FN(...);
+      - pattern-not-inside: (void)$FN(...);
       - metavariable-regex:
-          metavariable: $F
-          regex: ^(UART|USART|SPI|I2C|CAN|FDCAN|FLASH|FLASHEx|ADC|DAC|RTC|IWDG|WWDG|DMA|ETH|SD|QSPI|PCD|CRC|RNG|HASH|CRYP|TIM)_(?!.*(IRQHandler|Callback|GetState|GetError|MspInit|MspDeInit)).*$
+          metavariable: $FN
+          regex: ^HAL_(UART|USART|SPI|I2C|CAN|FDCAN|FLASH|FLASHEx|ADC|DAC|RTC|IWDG|WWDG|DMA|ETH|SD|QSPI|PCD|CRC|RNG|HASH|CRYP|TIM)_(?!.*(IRQHandler|Callback|GetState|GetError|MspInit|MspDeInit)).*$
 
   - id: esqa-weak-crypto
     languages: [c]
