@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import functools
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 
+from ..core.linkersyms import linker_script_symbols, mentions_linker_symbol
 from ..core.project import target_flags
 from ..core.utils import clip_text, run_cmd
 from ..knowledge import SECURITY_KINDS, advice_for, cert_from_check, clang_tidy_rule
@@ -32,6 +34,9 @@ DEFAULT_CHECKS = ",".join([
     "readability-misleading-indentation",
 ])
 
+# the static analyzer's out-of-bounds checker across LLVM versions (alpha.security.ArrayBoundV2 became
+# security.ArrayBound in LLVM 20)
+_ARRAY_BOUND = re.compile(r"clang-analyzer-(?:alpha\.)?(?:security|core)\.ArrayBound(?:V2)?")
 _DIAG_RE = re.compile(r"^(?P<file>[^\s:][^:]*):(?P<line>\d+):(?P<col>\d+): (?P<sev>warning|error|note): (?P<msg>.*?)(?: \[(?P<check>[\w.,\-]+)\])?$")
 
 
@@ -75,6 +80,10 @@ class ClangTidyAnalyzer(Analyzer):
         res = run_cmd(cmd, cwd=p.root, timeout=self.timeout)
         return rel, res.stdout, res.returncode
 
+    @functools.cached_property
+    def _linker_symbols(self) -> frozenset[str]:
+        return linker_script_symbols(self.project.root)
+
     def run(self) -> AnalyzerOutput:
         out = AnalyzerOutput()
         p = self.project
@@ -82,6 +91,7 @@ class ClangTidyAnalyzer(Analyzer):
         seen: set[tuple] = set()
         by_check: dict[str, int] = {}
         errors = 0
+        linker_oob = 0
         done = 0
         with ThreadPoolExecutor(max_workers=max(1, self.ctx.jobs)) as ex:
             for rel, text, rc in ex.map(self._run_one, files):
@@ -112,6 +122,10 @@ class ClangTidyAnalyzer(Analyzer):
                     if relf.startswith("/") or relf.startswith(".."):
                         current = None
                         continue
+                    if _ARRAY_BOUND.fullmatch(check) and mentions_linker_symbol([m.group("msg")], self._linker_symbols):
+                        linker_oob += 1
+                        current = None
+                        continue
                     key = (relf, line, check)
                     if key in seen:
                         current = None
@@ -138,6 +152,12 @@ class ClangTidyAnalyzer(Analyzer):
                     )
                     out.findings.append(current)
         out.metrics = {"by_check": dict(sorted(by_check.items(), key=lambda kv: -kv[1])), "errors": errors, "files": len(files)}
+        if linker_oob:
+            out.notes.append(
+                f"{linker_oob} clang-analyzer sınır dışı erişim uyarısı atlandı: erişilen nesne linker betiğinde "
+                "tanımlı bir sembol (ör. _sidata); C'de tekil değişken olarak bildirilse de bir bellek bölgesinin "
+                "sınırını gösterir."
+            )
         if errors:
             out.notes.append(f"clang-tidy reported {errors} compile error(s); results may be incomplete")
         return out

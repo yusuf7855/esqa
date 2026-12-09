@@ -1,0 +1,244 @@
+{
+ "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+ "version": "2.1.0",
+ "runs": [
+  {
+   "tool": {
+    "driver": {
+     "name": "GNU C23",
+     "version": "16.2.0"
+    }
+   },
+   "results": [
+    {
+     "ruleId": "-Wanalyzer-out-of-bounds",
+     "taxa": [
+      {
+       "id": "787",
+       "toolComponent": {
+        "name": "cwe"
+       }
+      }
+     ],
+     "level": "warning",
+     "message": {
+      "text": "buffer overflow"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "/src/boot.c"
+        },
+        "region": {
+         "startLine": 5,
+         "startColumn": 17,
+         "endColumn": 28
+        }
+       },
+       "logicalLocations": [
+        {
+         "index": 1,
+         "fullyQualifiedName": "reset"
+        }
+       ]
+      }
+     ],
+     "codeFlows": [
+      {
+       "threadFlows": [
+        {
+         "id": "main",
+         "locations": [
+          {
+           "location": {
+            "physicalLocation": {
+             "artifactLocation": {
+              "uri": "/src/boot.c"
+             },
+             "region": {
+              "startLine": 2,
+              "startColumn": 21,
+              "endColumn": 32
+             }
+            },
+            "message": {
+             "text": "capacity: 4 bytes"
+            }
+           },
+           "nestingLevel": 0,
+           "executionOrder": 1
+          },
+          {
+           "location": {
+            "physicalLocation": {
+             "artifactLocation": {
+              "uri": "/src/boot.c"
+             },
+             "region": {
+              "startLine": 7,
+              "startColumn": 6,
+              "endColumn": 11
+             }
+            },
+            "logicalLocations": [
+             {
+              "index": 1,
+              "fullyQualifiedName": "reset"
+             }
+            ],
+            "message": {
+             "text": "entry to 'reset'"
+            }
+           },
+           "kinds": [
+            "enter",
+            "function"
+           ],
+           "nestingLevel": 1,
+           "executionOrder": 2
+          },
+          {
+           "location": {
+            "physicalLocation": {
+             "artifactLocation": {
+              "uri": "/src/boot.c"
+             },
+             "region": {
+              "startLine": 9,
+              "startColumn": 5,
+              "endColumn": 6
+             }
+            },
+            "logicalLocations": [
+             {
+              "index": 1,
+              "fullyQualifiedName": "reset"
+             }
+            ],
+            "message": {
+             "text": "inlined call to 'boot_copy' from 'reset'"
+            }
+           },
+           "kinds": [
+            "call",
+            "function"
+           ],
+           "nestingLevel": 2,
+           "executionOrder": 3
+          },
+          {
+           "location": {
+            "physicalLocation": {
+             "artifactLocation": {
+              "uri": "/src/boot.c"
+             },
+             "region": {
+              "startLine": 5,
+              "startColumn": 12,
+              "endColumn": 13
+             }
+            },
+            "logicalLocations": [
+             {
+              "index": 2,
+              "fullyQualifiedName": "boot_copy"
+             }
+            ],
+            "message": {
+             "text": "following 'true' branch..."
+            }
+           },
+           "kinds": [
+            "branch",
+            "true"
+           ],
+           "nestingLevel": 3,
+           "executionOrder": 4
+          },
+          {
+           "location": {
+            "physicalLocation": {
+             "artifactLocation": {
+              "uri": "/src/boot.c"
+             },
+             "region": {
+              "startLine": 5,
+              "startColumn": 25,
+              "endColumn": 28
+             }
+            },
+            "logicalLocations": [
+             {
+              "index": 2,
+              "fullyQualifiedName": "boot_copy"
+             }
+            ],
+            "message": {
+             "text": "...to here"
+            }
+           },
+           "nestingLevel": 3,
+           "executionOrder": 5
+          },
+          {
+           "location": {
+            "physicalLocation": {
+             "artifactLocation": {
+              "uri": "/src/boot.c"
+             },
+             "region": {
+              "startLine": 5,
+              "startColumn": 17,
+              "endColumn": 28
+             }
+            },
+            "logicalLocations": [
+             {
+              "index": 2,
+              "fullyQualifiedName": "boot_copy"
+             }
+            ],
+            "message": {
+             "text": "out-of-bounds write from byte 4 till byte 7 but '_data_start' ends at byte 4"
+            }
+           },
+           "kinds": [
+            "danger"
+           ],
+           "nestingLevel": 2,
+           "executionOrder": 6
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "relatedLocations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "/src/boot.c"
+        },
+        "region": {
+         "startLine": 5,
+         "startColumn": 17,
+         "endColumn": 28
+        }
+       },
+       "message": {
+        "text": "write of 4 bytes to beyond the end of '_data_start'"
+       }
+      },
+      {
+       "message": {
+        "text": "Diagram visualizing the predicted out-of-bounds access",
+        "markdown": "                                          \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n                                          \u2502write of 'volatile unsigned int' (4 bytes)\u2502\n                                          \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n                                                               \u2502\n                                                               \u2502\n                                                               v\n    \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n    \u2502'_data_start' (type: 'unsigned int')\u2502\u2502            after valid range             \u2502\n    \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n    \u251c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u252c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2524\u251c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u252c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2524\n                      \u2502                                        \u2502\n             \u256d\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2534\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u256e                   \u256d\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2534\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u256e\n             \u2502capacity: 4 bytes\u2502                   \u2502\u26a0\ufe0f  overflow of 4 bytes\u2502\n             \u2570\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u256f                   \u2570\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u256f\n"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

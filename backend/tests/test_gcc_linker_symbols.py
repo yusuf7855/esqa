@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import json
+import os
 import shutil
 from pathlib import Path
 
 import pytest
 
 from conftest import write_tree
+from esqa.core.utils import which
 from esqa.service import AnalysisRequest, analyze
 
 _SRC = {
@@ -47,3 +50,56 @@ def test_linker_symbol_out_of_bounds_is_dropped(tmp_path: Path) -> None:
     tool = next(t for t in run.tools if t.name == "gcc")
     assert any("linker" in n for n in tool.notes)
     assert any(f.location.line in (15, 16) for f in run.findings)   # the t[4] read past the array is still reported
+
+
+# --------------------------------------------------------------------------- tool-independent checks
+# GCC 16 removed -fdiagnostics-format=json; its SARIF output is converted to the same structure. The recorded result
+# below keeps the check deterministic whatever GCC version runs the test suite.
+_DATA = Path(__file__).parent / "data"
+
+
+def test_gcc16_sarif_is_converted_to_the_json_structure() -> None:
+    from esqa.analyzers.gcc import sarif_to_gcc_json
+
+    doc = json.loads((_DATA / "gcc16-analyzer-oob.sarif").read_text(encoding="utf-8"))
+    (d,) = sarif_to_gcc_json(doc)
+    assert d["kind"] == "warning" and d["option"] == "-Wanalyzer-out-of-bounds"
+    assert d["message"] == "buffer overflow"
+    # SARIF gives the start of the highlighted range ('*d++ = *s++'), the JSON format gave the caret ('=')
+    assert d["locations"][0]["caret"] == {"file": "/src/boot.c", "line": 5, "column": 17}
+    assert d["metadata"] == {"cwe": 787}
+    assert "write of 4 bytes to beyond the end of '_data_start'" in [c["message"] for c in d["children"]]
+    assert d["path"][-1]["function"] == "boot_copy"
+    assert "'_data_start' ends at byte 4" in d["path"][-1]["description"]
+
+
+def test_gcc16_linker_symbol_report_is_recognised(tmp_path: Path) -> None:
+    from esqa.analyzers.gcc import sarif_to_gcc_json
+    from esqa.core.linkersyms import linker_script_symbols, mentions_linker_symbol
+
+    root = write_tree(tmp_path / "fw", _SRC)
+    (d,) = sarif_to_gcc_json(json.loads((_DATA / "gcc16-analyzer-oob.sarif").read_text(encoding="utf-8")))
+    texts = [d["message"]] + [c["message"] for c in d["children"]]
+    assert mentions_linker_symbol(texts, linker_script_symbols(root))
+    # an overflow of an ordinary object is not mistaken for one
+    assert not mentions_linker_symbol(["write of 4 bytes to beyond the end of 'rx_buf'"], linker_script_symbols(root))
+
+
+def test_compiler_failing_without_diagnostics_is_a_tool_error(tmp_path: Path) -> None:
+    """A compiler that rejects ESQA's options must not read as "no warnings" (GCC 16 and the json format)."""
+    fake = tmp_path / "bin" / "gcc"
+    fake.parent.mkdir()
+    fake.write_text("#!/bin/sh\necho \"gcc: error: unrecognized command-line option '-fnew-thing'\" >&2\nexit 1\n")
+    fake.chmod(0o755)
+    root = write_tree(tmp_path / "fw", {"src/a.c": "int a(void) { return 0; }\n"})
+    (root / "esqa.yml").write_text("target:\n  toolchain: host\n", encoding="utf-8")
+    old = os.environ["PATH"]
+    os.environ["PATH"] = f"{fake.parent}{os.pathsep}{old}"
+    which.cache_clear()
+    try:
+        run, _ = analyze(AnalysisRequest(root=root, baseline="none", run_build=False, only=["gcc"]), store=None)
+    finally:
+        os.environ["PATH"] = old
+        which.cache_clear()
+    tool = next(t for t in run.tools if t.name == "gcc")
+    assert tool.error and "unrecognized command-line option" in tool.error

@@ -184,7 +184,7 @@ flowchart LR
 | `build` | `build.command` | Projeyi derler; ELF, map, `.su`, `.ci` üretir (sunucuda `ESQA_BUILD_POLICY`) | dönüş kodu, uyarı/hata sayısı |
 | `cppcheck` (+`misra`) | kaynak, `compile_commands` | cppcheck XML; MISRA eklentisi; kural → bilgi tabanı. `--cppcheck-build-dir` önbelleği proje kökü, tüm argümanlar, eklenti yapılandırması ve kural metinlerinden türetilen anahtarla ayrılır; seçenek değişince (örn. MISRA kapatılınca) eski sonuçlar yeniden kullanılmaz. Include yolu analiz edilen yapılandırmaya göre daraltılır, paralellik belleğe göre sınırlanır (aşağıda) | MISRA kural başına ihlal, include dizini sayısı, en büyük birim yükü |
 | `clang_tidy` | kaynak + bayraklar | CERT, bugprone, clang-analyzer (yol duyarlı) | – |
-| `gcc` (+`gcc_analyzer`) | kaynak + bayraklar | `-fdiagnostics-format=json`, katı uyarı seti, `-fanalyzer` | seviye bazında uyarı sayısı |
+| `gcc` (+`gcc_analyzer`) | kaynak + bayraklar | `-fdiagnostics-format=json` (GCC 16+ bu biçimi kaldırdı: `sarif-stderr` okunup aynı yapıya çevrilir), katı uyarı seti, `-fanalyzer`; tanılama üretmeden başarısız olan derleyici araç hatası sayılır | seviye bazında uyarı sayısı, kullanılan tanılama biçimi |
 | `semgrep` | kaynak | esqa kural seti (11 kural: protokol uzunluk alanı taint, format dizgisi, zayıf kripto ...); ayrıştırılamayan ve kısmen ayrıştırılan dosyalar dosya bazında notlara yazılır (bu dosyalarda kurallar çalışmamıştır) | ayrıştırma kapsamı |
 | `gitleaks` | kaynak (+git geçmişi) | gizli bilgi tespiti; değer raporda maskelenir | – |
 | `complexity` | kaynak | lizard: CCN, NLOC, parametre, iç içe derinlik | fonksiyon listesi, satır sayıları (KLOC) |
