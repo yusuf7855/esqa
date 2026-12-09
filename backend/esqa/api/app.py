@@ -37,7 +37,7 @@ from .. import __version__
 from ..analyzers.base import registry, tool_status_for
 from ..config import ProjectConfig, find_config_file, load_config
 from ..core.postprocess import diff_baseline
-from ..core.utils import safe_relpath
+from ..core.utils import run_cmd, safe_relpath
 from ..gate import evaluate_gate
 from ..models import RunResult, TriageState
 from ..pipeline import slugify
@@ -304,6 +304,12 @@ def create_app() -> FastAPI:
         except Exception as exc:  # noqa: BLE001
             raise HTTPException(422, f"invalid configuration: {exc}") from exc
         path = find_config_file(root) or root / "esqa.yml"
+        if root.is_relative_to(st.workspace) and (root / ".git").exists():
+            tracked = run_cmd(["git", "-C", str(root), "ls-files", "--error-unmatch", "--", path.name])
+            if tracked.returncode == 0:
+                # a managed clone is reset to the analysed commit before every run: the edit would be lost
+                raise HTTPException(409, f"{path.name} bu depoda sürüm kontrolünde; değişikliği depoya commit edin "
+                                         "(sunucudaki klon her analizde ilgili commit'e sıfırlanır)")
         path.write_text(body.content, encoding="utf-8")
         return {"path": str(path), "saved": True}
 
@@ -663,8 +669,6 @@ def create_app() -> FastAPI:
 
 
 def _head_commit(root: Path) -> str | None:
-    from ..core.utils import run_cmd
-
     r = run_cmd(["git", "-C", str(root), "rev-parse", "HEAD"], timeout=10)
     return r.stdout.strip() if r.returncode == 0 else None
 

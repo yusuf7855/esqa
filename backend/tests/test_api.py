@@ -330,3 +330,12 @@ def test_git_inputs_are_validated(monkeypatch: pytest.MonkeyPatch, client: TestC
     assert r.status_code == 403
     r = client.post("/api/projects", json={"repo_url": "/etc", "name": "y"})
     assert r.status_code == 403
+
+
+def test_config_edit_refused_for_tracked_file_in_managed_clone(client: TestClient, git_project: Path) -> None:
+    r = client.post("/api/projects", json={"repo_url": str(git_project), "name": "Cloned FW", "default_branch": "main"})
+    assert r.status_code == 201, r.text
+    pid = r.json()["id"]
+    content = client.get(f"/api/projects/{pid}/config").json()["content"]
+    r = client.put(f"/api/projects/{pid}/config", json={"content": content + "thresholds:\n  ccn_error: 15\n"})
+    assert r.status_code == 409 and "commit" in r.json()["detail"]
