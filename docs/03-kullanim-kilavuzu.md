@@ -216,6 +216,17 @@ tabloda "makro genişletilerek çözümlendi" notuyla gösterilir. Görev adı b
 dizgi değeri kullanılır. Derleme modelinde bulunmayan (ayrıştırılamayan) dosyalardaki görevler metinsel olarak
 eklenir; bu metinsel keşif `#ifdef` koşullarını değerlendirmez.
 
+**FreeRTOS port ve heap seçimi:** Projeye kopyalanmış bir FreeRTOS çekirdeği genellikle tüm portları (GCC/IAR/Keil,
+ARM_CM0 … ARM_CM85, MPU varyantları) ve beş heap uygulamasını birlikte taşır; derlemeye bunlardan yalnız biri girer.
+Kullanılmayanlar analize girerse çağrı grafiğine ve ISR/stack tablolarına yinelenen tanımlar (`PendSV_Handler`,
+`pvPortMalloc`) eklenir. esqa kullanılan portu `compile_commands.json`'daki dosyalardan veya include yolundaki
+`.../portable/<derleyici>/<port>` dizininden, heap'i derlenen `heap_N.c`'den, çekirdek dışındaki derleme
+tanımlarından (Makefile, Kbuild, CMakeLists.txt, `*.mk`, Eclipse/Keil/IAR proje dosyaları; yorum satırları hariç)
+veya ağaçtaki tek `heap_N.c`'den belirler. Diğer `portable/` dosyaları analiz dışı bırakılır ve FreeRTOS satırına
+"kullanılan port …, heap …; N kullanılmayan port/heap dosyası analiz dışı" notu düşülür. Kanıt yoksa hiçbir dosya
+çıkarılmaz ve heap şeması *belirlenemedi* olarak gösterilir. Bilinen zafiyetlerin port koşulları da bu seçime göre
+değerlendirilir.
+
 **FreeRTOS heap bütçesi** (`esqa:rtos.heap-budget`): yalnız heap'ten oluşturulan görevlerin (`xTaskCreate`,
 CMSIS `osThreadNew`/`osThreadDef`) stack + TCB toplamı `configTOTAL_HEAP_SIZE` ile karşılaştırılır.
 `xTaskCreateStatic` görevleri ("statik") heap kullanmaz. `configSUPPORT_STATIC_ALLOCATION == 1` iken boşta (idle) ve
@@ -232,6 +243,12 @@ görev stack'ini aşıyorsa `esqa:rtos.task-stack-fault-path` (orta) raporlanır
 tetiklenirse işleyicinin kendisi stack'i taşırıp hata kaydını bozabilir. Projeye özgü işleyiciler
 `analyzers.stack.options.fault_handlers` (düzenli ifade listesi) ile eklenir; varsayılan liste
 `default_fault_handlers: false` ile kapatılır.
+
+**Kesme (ISR) yığını:** Adı `_IRQHandler` / `_Handler` ile biten fonksiyonlar (Reset_Handler hariç) kesme işleyicisi
+kabul edilir. Raporda tek bir işleyicinin en kötü yığını ve iç içe kesmeler için kaba bir üst sınır (tüm işleyicilerin
+toplamı) verilir; NVIC öncelikleri statik olarak bilinmediği için gerçek üst sınır, öncelik seviyesi başına en büyük
+işleyicilerin toplamıdır ve elle daraltılmalıdır. Aynı adın birden fazla tanımı (yapılandırmaya göre seçilen alternatif
+sürücüler) tek vektör sayılır; en büyük tanım kullanılır ve diğer tanımlar listelenir.
 
 **CPU zamanlama değerlendirmesi:** Statik analiz WCET hesaplamaz. esqa; karmaşıklık, en kötü çağrı derinliği,
 görev öncelikleri ve (sağlanmışsa) hedeften alınan `vTaskGetRunTimeStats` çıktısıyla görev başına CPU yükünü gösterir
@@ -408,7 +425,8 @@ misra:
 * Yalnızca saf MISRA kural ihlalleri (cppcheck MISRA eklentisi) etkilenir; başka bir aracın bulup bir MISRA kuralına
   eşlediği hata (ör. NULL dereference) planla gizlenmez.
 * Plan, uygunluk beyanının bir parçasıdır: raporlarda (HTML/PDF, arayüzdeki MISRA matrisi) listelenir. MISRA'yı hiç
-  hedeflemeyen bir projede `analyzers.misra: false` ile eklenti tamamen kapatılabilir.
+  hedeflemeyen bir projede `analyzers.misra: false` ile eklenti tamamen kapatılabilir. Eklenti kapatıldığında veya seçenekleri değiştiğinde cppcheck önbelleği
+  yeniden kullanılmaz (önbellek anahtarı tüm analiz seçeneklerini içerir); önceki yapılandırmanın MISRA bulguları geri gelmez.
 
 ---
 

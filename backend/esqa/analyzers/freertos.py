@@ -88,10 +88,11 @@ class FreeRTOSAnalyzer(Analyzer):
             "use_timers": cv("configUSE_TIMERS"), "assert_defined": "configASSERT" in all_macros or bool(re.search(r"#\s*define\s+configASSERT\s*\(", cfg_path.read_text(errors="replace") if cfg_path else "")),
             "run_time_stats": cv("configGENERATE_RUN_TIME_STATS"), "trace_facility": cv("configUSE_TRACE_FACILITY"),
             "max_syscall_prio": cv("configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY"),
-            "heap_scheme": next((Path(f.rel).stem for f in p.files if re.search(r"heap_[1-5]\.c$", f.rel)), None),
+            **_heap_scheme(p),
             "static_allocation": cv("configSUPPORT_STATIC_ALLOCATION") == 1,
             "version": None,
         }
+        out.notes.extend(sel.note() for sel in p.rtos_ports)
         for f in p.files:
             if f.rel.endswith("task.h") and "FreeRTOS" in f.rel or f.rel.endswith("FreeRTOS/Source/include/task.h"):
                 m = re.search(r'tskKERNEL_VERSION_NUMBER\s+"V?([\d.]+)', f.path.read_text(errors="replace"))
@@ -271,3 +272,18 @@ class FreeRTOSAnalyzer(Analyzer):
             "runtime": runtime, "cpu_load_pct": cpu, "runtime_source": rt_path if runtime else None,
         }
         return out
+
+
+def _heap_scheme(p) -> dict:
+    """The heap implementation the build uses: the port selection's evidence (compile database, build files,
+    a single heap_N.c), else the only heap_N.c among the analysed files. Several candidates and no evidence:
+    unknown, rather than the first file found."""
+    for sel in p.rtos_ports:
+        if sel.heap:
+            return {"heap_scheme": sel.heap, "heap_scheme_source": sel.heap_source,
+                    "port": ", ".join(sel.ports) or None}
+    heaps = sorted({Path(f.rel).stem for f in p.files if re.search(r"(^|/)heap_[1-5]\.c$", f.rel)})
+    return {"heap_scheme": heaps[0] if len(heaps) == 1 else None,
+            "heap_scheme_source": "analiz edilen tek heap dosyası" if len(heaps) == 1 else
+                                  (f"belirlenemedi: {', '.join(heaps)}" if heaps else None),
+            "port": next((", ".join(sel.ports) for sel in p.rtos_ports if sel.ports), None)}

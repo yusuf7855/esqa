@@ -144,7 +144,8 @@ export default function Memory() {
                     <h3 className="mb-2 text-[12px] font-semibold text-muted">FreeRTOSConfig.h</h3>
                     <KeyValue rows={[
                       ["Kernel sürümü", kernel.version ?? "–"],
-                      ["Heap şeması / boyutu", `${kernel.heap_scheme ?? "–"} · ${bytes(kernel.total_heap)}`],
+                      ["Port", kernel.port ?? "–"],
+                      ["Heap şeması / boyutu", <span>{`${kernel.heap_scheme ?? "belirlenemedi"} · ${bytes(kernel.total_heap)}`}{kernel.heap_scheme_source ? <span className="text-muted"> ({kernel.heap_scheme_source})</span> : null}</span>],
                       ["configCHECK_FOR_STACK_OVERFLOW", <span className={kernel.check_stack_overflow ? "" : "text-bad"}>{String(kernel.check_stack_overflow ?? "–")}</span>],
                       ["configUSE_MALLOC_FAILED_HOOK", String(kernel.malloc_failed_hook ?? "–")],
                       ["configASSERT", kernel.assert_defined ? "tanımlı" : <span className="text-bad">tanımsız</span>],
@@ -195,7 +196,7 @@ export default function Memory() {
             {st.isr?.handlers && (
               <div className="mt-4">
                 <h3 className="mb-2 text-[12px] font-semibold text-muted">Kesme servis rutinleri (MSP üzerinde)</h3>
-                <div className="flex flex-wrap gap-1.5">{st.isr.handlers.map((h: { name: string; worst_case: number }) => <span key={h.name} className="chip mono">{h.name} · {bytes(h.worst_case)}</span>)}</div>
+                <div className="flex flex-wrap gap-1.5">{st.isr.handlers.map((h: { name: string; worst_case: number; definitions?: string[] }) => <span key={h.name} className="chip mono" title={(h.definitions ?? []).join("\n") || undefined}>{h.name} · {bytes(h.worst_case)}{(h.definitions?.length ?? 0) > 1 ? ` (${h.definitions!.length} tanım)` : ""}</span>)}</div>
               </div>
             )}
           </div>

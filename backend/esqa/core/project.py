@@ -101,6 +101,100 @@ def _reroot(value: str, remap: tuple[str, str]) -> str:
     return value
 
 
+# Build descriptions that name the sources a build compiles (make/Kbuild/CMake/meson/SCons, Eclipse/Keil/IAR projects)
+_BUILD_FILE_RE = re.compile(
+    r"^(?:(?:GNU)?[Mm]akefile.*|Kbuild.*|CMakeLists\.txt|meson\.build|SCons(?:truct|cript)|\.cproject"
+    r"|.*\.(?:mk|mak|cmake|uvprojx|uvproj|ewp))$")
+_HEAP_RE = re.compile(r"\bheap_([1-5])(?![0-9A-Za-z_])")
+
+
+@dataclass
+class RtosPortSelection:
+    """The part of a vendored FreeRTOS kernel's ``portable/`` layer that the build uses.
+
+    A kernel tree carries every port (GCC/IAR/Keil, ARM_CM0 ... ARM_CM85, MPU variants) and all five heap
+    implementations; only one port and one heap are compiled. Analysing the others would add duplicate
+    definitions (``PendSV_Handler``, ``pvPortMalloc``) to the call graph and to the ISR and stack tables.
+    """
+    kernel: str                      # project relative kernel directory ("" for the root)
+    ports: list[str]                 # "GCC/ARM_CM4F" - from the include path or the compile database
+    heap: str | None                 # "heap_4"
+    heap_source: str | None          # where the heap choice comes from
+    excluded: list[str] = field(default_factory=list)
+
+    def note(self) -> str:
+        where = f"{self.kernel}/portable" if self.kernel else "portable"
+        heap = f"{self.heap} ({self.heap_source})" if self.heap else "belirlenemedi"
+        return (f"FreeRTOS {where}: kullanılan port {', '.join(self.ports) or 'belirlenemedi'}, heap {heap}; "
+                f"{len(self.excluded)} kullanılmayan port/heap dosyası analiz dışı")
+
+
+def _strip_build_comments(name: str, text: str) -> str:
+    if name.endswith((".cproject", ".uvprojx", ".uvproj", ".ewp")):
+        return re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    return "\n".join(line.split("#", 1)[0] for line in text.splitlines())
+
+
+def select_freertos_ports(rels: list[str], include_dirs: list[str], compiled: set[str],
+                          build_texts: dict[str, str]) -> list[RtosPortSelection]:
+    """Decide which files of each FreeRTOS ``portable/`` directory belong to the build.
+
+    Evidence, strongest first: the compile database (files it compiles, include directories it uses), the
+    configured include directories (``.../portable/GCC/ARM_CM4F``), build descriptions outside the kernel that
+    name one ``heap_N`` and, for the heap, a tree with a single ``heap_N.c``. Without evidence nothing is
+    dropped, so analysing the kernel repository itself keeps every port.
+    """
+    files = set(rels)
+    kernels = sorted({r[: -len("tasks.c")].rstrip("/") for r in rels
+                      if (r == "tasks.c" or r.endswith("/tasks.c"))
+                      and any(x.startswith(r[: -len("tasks.c")] + "portable/") for x in files)})
+    out: list[RtosPortSelection] = []
+    for kernel in kernels:
+        base = f"{kernel}/portable/" if kernel else "portable/"
+        ports: set[str] = set()
+        for d in include_dirs:
+            d = d.replace("\\", "/").strip("/")
+            d = d[2:] if d.startswith("./") else d
+            if d.startswith(base) and not d[len(base):].startswith(("MemMang", "Common")):
+                ports.add(d[len(base):].strip("/"))
+        for c in compiled:
+            if c.startswith(base) and c.endswith("/port.c"):
+                ports.add(c[len(base):-len("/port.c")])
+        heaps = sorted(r for r in files if r.startswith(base + "MemMang/") and re.search(r"/heap_[1-5]\.c$", r))
+        heap = source = None
+        built = sorted({Path(c).stem for c in compiled if c in heaps})
+        if len(built) == 1:
+            heap, source = built[0], "compile_commands.json"
+        if heap is None:
+            named: dict[str, str] = {}
+            for name, text in sorted(build_texts.items()):
+                if kernel and (name.startswith(kernel + "/")):
+                    continue  # the kernel's own build files list every heap
+                for m in _HEAP_RE.finditer(_strip_build_comments(name, text)):
+                    named.setdefault(f"heap_{m.group(1)}", name)
+            if len(named) == 1:
+                heap, source = next(iter(named.items()))
+        if heap is None and len(heaps) == 1:
+            heap, source = Path(heaps[0]).stem, "ağaçtaki tek heap dosyası"
+        excluded: list[str] = []
+        mpu = any("MPU" in p.upper() for p in ports)
+        for r in sorted(files):
+            if not r.startswith(base):
+                continue
+            sub = r[len(base):]
+            if sub.startswith("MemMang/"):
+                keep = heap is None or not re.search(r"/heap_[1-5]\.c$", r) or Path(r).stem == heap
+            elif sub.startswith("Common/"):
+                keep = not ports or mpu or r in compiled
+            else:
+                keep = not ports or any(sub.startswith(p + "/") for p in ports) or r in compiled
+            if not keep:
+                excluded.append(r)
+        if ports or heap:
+            out.append(RtosPortSelection(kernel, sorted(ports), heap, source, excluded))
+    return out
+
+
 class Project:
     """A C/C++ embedded project rooted at ``root``."""
 
@@ -113,6 +207,7 @@ class Project:
         self._compile_db: dict[str, CompileEntry] | None = None
         self._lines_cache: dict[str, list[str]] = {}
         self._toolchain: Toolchain | None = None
+        self.rtos_ports: list[RtosPortSelection] = []
 
     # ------------------------------------------------------------------ files
     @property
@@ -134,6 +229,7 @@ class Project:
     def _discover(self) -> list[SourceFile]:
         exts = {e.lower() for e in self.config.sources.extensions}
         result: list[SourceFile] = []
+        build_files: list[str] = []
         for dirpath, dirnames, filenames in os.walk(self.root):
             rel_dir = os.path.relpath(dirpath, self.root).replace(os.sep, "/")
             rel_dir = "" if rel_dir == "." else rel_dir
@@ -147,6 +243,8 @@ class Project:
             dirnames[:] = keep
             for fn in sorted(filenames):
                 ext = os.path.splitext(fn)[1].lower()
+                if _BUILD_FILE_RE.match(fn):
+                    build_files.append(f"{rel_dir}/{fn}" if rel_dir else fn)
                 if ext not in exts:
                     continue
                 rel = f"{rel_dir}/{fn}" if rel_dir else fn
@@ -163,7 +261,28 @@ class Project:
                         size=p.stat().st_size,
                     )
                 )
-        return result
+        self.rtos_ports = self._select_rtos_ports([f.rel for f in result], build_files)
+        dropped = {rel for sel in self.rtos_ports for rel in sel.excluded}
+        return [f for f in result if f.rel not in dropped] if dropped else result
+
+    def _select_rtos_ports(self, rels: list[str], build_files: list[str]) -> list[RtosPortSelection]:
+        inc_rel: list[str] = list(self.config.sources.include_dirs)
+        compiled: set[str] = set()
+        for e in self._raw_compile_db.values():
+            compiled.add(e.file)
+            for d in e.include_dirs:
+                r = os.path.relpath(d, self.root).replace(os.sep, "/")
+                if not r.startswith(".."):
+                    inc_rel.append(r)
+        texts: dict[str, str] = {}
+        for bf in build_files:
+            try:
+                path = self.root / bf
+                if path.stat().st_size <= 2_000_000:
+                    texts[bf] = path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+        return select_freertos_ports(rels, inc_rel, compiled, texts)
 
     def sources(self, include_third_party: bool | None = None, headers: bool = False) -> list[SourceFile]:
         if include_third_party is None:
@@ -274,6 +393,21 @@ class Project:
         return self._compile_db
 
     def _load_compile_db(self) -> dict[str, CompileEntry]:
+        self.__dict__.pop("_raw_compile_db", None)   # re-read: a build may have produced a new database
+        db = dict(self._raw_compile_db)
+        # synthesize entries for sources missing from the database
+        for f in self.sources(include_third_party=True):
+            if f.rel in db:
+                continue
+            incs = list(self.include_dirs)
+            defs = list(self.config.sources.defines)
+            other = list(self.config.build.cflags)
+            db[f.rel] = CompileEntry(f.rel, str(self.root), [], incs, defs, other)
+        return db
+
+    @functools.cached_property
+    def _raw_compile_db(self) -> dict[str, CompileEntry]:
+        """Entries of compile_commands.json only (no synthesized entries); independent of file discovery."""
         db: dict[str, CompileEntry] = {}
         path = self.find_compile_commands()
         if path:
@@ -300,14 +434,6 @@ class Project:
                 log.info("loaded %d compile commands from %s", len(db), path)
             except (OSError, ValueError) as exc:
                 log.warning("cannot read %s: %s", path, exc)
-        # synthesize entries for sources missing from the database
-        for f in self.sources(include_third_party=True):
-            if f.rel in db:
-                continue
-            incs = list(self.include_dirs)
-            defs = list(self.config.sources.defines)
-            other = list(self.config.build.cflags)
-            db[f.rel] = CompileEntry(f.rel, str(self.root), [], incs, defs, other)
         return db
 
     def _foreign_prefix(self, absf: str) -> tuple[str, str] | None:

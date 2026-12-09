@@ -269,7 +269,16 @@ class StackAnalyzer(Analyzer):
                     cwe=[770], standards={"MISRA C:2012": ["Rule 18.8"]}, recommendation=advice_for("vla"),
                     confidence=Confidence.HIGH, function=r["name"],
                 ))
-        isr_rows = [r for r in results if re.match(r".*(_IRQHandler|_Handler)$", r["name"]) and r["name"] != "Reset_Handler"]
+        # One vector per handler name: several definitions (alternative drivers selected by configuration,
+        # e.g. two files defining DMA1_Stream3_IRQHandler) are one entry with the largest worst case.
+        isr_rows: list[dict] = []
+        isr_defs: dict[str, list[str]] = {}
+        for r in results:   # sorted by worst case: the first definition of a name is the largest
+            if not re.match(r".*(_IRQHandler|_Handler)$", r["name"]) or r["name"] == "Reset_Handler":
+                continue
+            if r["name"] not in isr_defs:
+                isr_rows.append(r)
+            isr_defs.setdefault(r["name"], []).append(r["file"])
         isr_max = max((r["worst_case"] for r in isr_rows), default=0)
         isr_sum = sum(r["worst_case"] for r in isr_rows)
         main_row = by_name.get("main")
@@ -278,7 +287,9 @@ class StackAnalyzer(Analyzer):
             "max_frame": max((r["frame"] for r in results if not r["third_party"]), default=0),
             "max_worst_case": max((r["worst_case"] for r in results if not r["third_party"]), default=0),
             "unbounded": [r["name"] for r in results if r["unbounded"] and not r["third_party"]],
-            "isr": {"max_single": isr_max, "nested_upper_bound": isr_sum, "handlers": [{"name": r["name"], "worst_case": r["worst_case"]} for r in isr_rows]},
+            "isr": {"max_single": isr_max, "nested_upper_bound": isr_sum,
+                    "handlers": [{"name": r["name"], "worst_case": r["worst_case"], "file": r["file"],
+                                  "definitions": sorted(set(isr_defs[r["name"]]))} for r in isr_rows]},
             "main_worst_case": main_row["worst_case"] if main_row else None,
             "external_estimates": ext_stack,
             "fault_handler_patterns": [r.pattern for r in fault_res],

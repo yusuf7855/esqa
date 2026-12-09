@@ -164,7 +164,7 @@ class DependencyVulnAnalyzer(Analyzer):
         included; the advisories that only affect some ports must be judged on the port actually built."""
         if comp.key != "freertos-kernel":
             return ""
-        ports: set[str] = set()
+        ports: set[str] = {port for sel in self.project.rtos_ports for port in sel.ports}
         for d in self.project.all_include_dirs:
             m = re.search(r"[/\\]portable[/\\](.+)$", d.replace("\\", "/"))
             if m and "MemMang" not in m.group(1):

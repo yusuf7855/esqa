@@ -228,3 +228,91 @@ def test_stack_fault_handler_paths_are_reported_separately(tmp_path: Path):
     assert "esqa:rtos.task-stack-overflow" not in rules
     fault = rules["esqa:rtos.task-stack-fault-path"]
     assert fault.severity.value == "medium" and "assertFail" in fault.message
+
+
+_KERNEL_TREE = [
+    "vendor/FreeRTOS/tasks.c", "vendor/FreeRTOS/queue.c", "vendor/FreeRTOS/include/task.h",
+    "vendor/FreeRTOS/portable/GCC/ARM_CM4F/port.c", "vendor/FreeRTOS/portable/GCC/ARM_CM4F/portmacro.h",
+    "vendor/FreeRTOS/portable/GCC/ARM_CM0/port.c", "vendor/FreeRTOS/portable/GCC/ARM_CM4_MPU/port.c",
+    "vendor/FreeRTOS/portable/IAR/ARM_CM4F/port.c", "vendor/FreeRTOS/portable/Common/mpu_wrappers.c",
+    "vendor/FreeRTOS/portable/ThirdParty/GCC/Posix/port.c",
+    *[f"vendor/FreeRTOS/portable/MemMang/heap_{i}.c" for i in range(1, 6)],
+    "src/main.c",
+]
+
+
+def test_port_selection_keeps_the_built_port_and_heap():
+    from esqa.core.project import select_freertos_ports
+
+    build = {"vendor/Kbuild": "obj-y += FreeRTOS/portable/GCC/ARM_CM4F/port.o\n"
+                              "# obj-y += FreeRTOS/portable/MemMang/heap_2.o\n"
+                              "obj-y += FreeRTOS/portable/MemMang/heap_4.o\n",
+             # the kernel's own build description names every heap: not evidence of the product's choice
+             "vendor/FreeRTOS/portable/CMakeLists.txt": "heap_1.c heap_2.c heap_3.c heap_4.c heap_5.c"}
+    [sel] = select_freertos_ports(_KERNEL_TREE, ["src", "vendor/FreeRTOS/portable/GCC/ARM_CM4F/"], set(), build)
+    assert (sel.kernel, sel.ports, sel.heap, sel.heap_source) == ("vendor/FreeRTOS", ["GCC/ARM_CM4F"], "heap_4", "vendor/Kbuild")
+    kept = set(_KERNEL_TREE) - set(sel.excluded)
+    assert {"vendor/FreeRTOS/portable/GCC/ARM_CM4F/port.c", "vendor/FreeRTOS/portable/GCC/ARM_CM4F/portmacro.h",
+            "vendor/FreeRTOS/portable/MemMang/heap_4.c", "vendor/FreeRTOS/tasks.c", "src/main.c"} <= kept
+    assert {"vendor/FreeRTOS/portable/GCC/ARM_CM0/port.c", "vendor/FreeRTOS/portable/IAR/ARM_CM4F/port.c",
+            "vendor/FreeRTOS/portable/Common/mpu_wrappers.c", "vendor/FreeRTOS/portable/ThirdParty/GCC/Posix/port.c",
+            "vendor/FreeRTOS/portable/MemMang/heap_1.c"} <= set(sel.excluded)
+    assert "GCC/ARM_CM4F" in sel.note() and "heap_4" in sel.note()
+
+
+def test_port_selection_from_compile_database_and_without_evidence():
+    from esqa.core.project import select_freertos_ports
+
+    compiled = {"vendor/FreeRTOS/portable/GCC/ARM_CM4_MPU/port.c", "vendor/FreeRTOS/portable/MemMang/heap_5.c",
+                "vendor/FreeRTOS/portable/Common/mpu_wrappers.c"}
+    [sel] = select_freertos_ports(_KERNEL_TREE, [], compiled, {})
+    assert (sel.ports, sel.heap, sel.heap_source) == (["GCC/ARM_CM4_MPU"], "heap_5", "compile_commands.json")
+    assert "vendor/FreeRTOS/portable/Common/mpu_wrappers.c" not in sel.excluded    # MPU port: wrappers are built
+    # no include path, no build file, several heaps: nothing is dropped (e.g. analysing the kernel repository)
+    assert select_freertos_ports(_KERNEL_TREE, ["src"], set(), {"Makefile": "SRC += main.c\n"}) == []
+
+
+def test_unused_ports_are_not_analysed_and_heap_scheme_follows_the_build(tmp_path: Path):
+    from esqa.service import AnalysisRequest, analyze
+
+    files = {rel: "/* */\n" for rel in _KERNEL_TREE}
+    files["vendor/FreeRTOS/include/task.h"] = '#define tskKERNEL_VERSION_NUMBER "V10.4.1"\n'
+    files["inc/FreeRTOSConfig.h"] = "#define configTOTAL_HEAP_SIZE 4096\n#define configMINIMAL_STACK_SIZE 128\n"
+    files["Makefile"] = "SRCS += vendor/FreeRTOS/portable/MemMang/heap_4.c\n"
+    files["esqa.yml"] = "sources:\n  include_dirs: [inc, vendor/FreeRTOS/include, vendor/FreeRTOS/portable/GCC/ARM_CM4F]\n"
+    root = tmp_path / "fw"
+    make_project(root, files)
+    run, _ = analyze(AnalysisRequest(root=root, baseline="none", run_build=False, only=["freertos"]), store=None)
+    kernel = run.metrics["freertos"]["kernel"]
+    assert (kernel["heap_scheme"], kernel["heap_scheme_source"], kernel["port"]) == ("heap_4", "Makefile", "GCC/ARM_CM4F")
+    from esqa.core.project import Project
+    rels = {f.rel for f in Project(root).files}
+    assert "vendor/FreeRTOS/portable/GCC/ARM_CM0/port.c" not in rels and "vendor/FreeRTOS/portable/MemMang/heap_1.c" not in rels
+    assert "vendor/FreeRTOS/portable/GCC/ARM_CM4F/port.c" in rels
+    tool = next(t for t in run.tools if t.name == "freertos")
+    assert any("kullanılan port GCC/ARM_CM4F" in n for n in tool.notes)
+
+
+def test_isr_with_alternative_definitions_is_one_vector(tmp_path: Path):
+    """Two drivers selected by configuration may both define a handler: it is one vector, counted once."""
+    import shutil
+
+    from esqa.service import AnalysisRequest, analyze
+
+    if not shutil.which("gcc"):
+        pytest.skip("gcc not available for -fstack-usage")
+    small = "void DMA1_Stream3_IRQHandler(void) { volatile int a = 0; (void)a; }\n"
+    big = "void DMA1_Stream3_IRQHandler(void) { volatile char b[64]; b[0] = 1; (void)b; }\n"
+    other = "void USART1_IRQHandler(void) { volatile int c = 0; (void)c; }\n"
+    root = tmp_path / "fw"
+    make_project(root, {"src/uart1.c": small, "src/spi.c": big, "src/usart.c": other,
+                        "esqa.yml": "target: {toolchain: host}\n"})
+    run, _ = analyze(AnalysisRequest(root=root, baseline="none", run_build=False, only=["architecture", "stack"]),
+                     store=None)
+    isr = run.metrics["stack"]["isr"]
+    by = {h["name"]: h for h in isr["handlers"]}
+    assert len(isr["handlers"]) == 2
+    dma = by["DMA1_Stream3_IRQHandler"]
+    assert dma["definitions"] == ["src/spi.c", "src/uart1.c"] and dma["file"] == "src/spi.c"
+    assert isr["max_single"] == dma["worst_case"]
+    assert isr["nested_upper_bound"] == dma["worst_case"] + by["USART1_IRQHandler"]["worst_case"]
