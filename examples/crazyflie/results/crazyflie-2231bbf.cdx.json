@@ -1,0 +1,497 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "serialNumber": "urn:uuid:6ee9dcc3-53c1-41f2-ba87-733261aca94b",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-09T10:47:57Z",
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "name": "esqa",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    "component": {
+      "type": "firmware",
+      "name": "crazyflie-firmware",
+      "bom-ref": "root",
+      "version": "2231bbf"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "cmsis-core@5.4:vendor/CMSIS/CMSIS/Core/Include",
+      "name": "CMSIS-Core",
+      "supplier": {
+        "name": "Arm Limited"
+      },
+      "version": "5.4",
+      "description": "Cortex Microcontroller Software Interface Standard",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:github/ARM-software/CMSIS_5@5.4",
+      "properties": [
+        {
+          "name": "esqa:path",
+          "value": "vendor/CMSIS/CMSIS/Core/Include"
+        },
+        {
+          "name": "esqa:evidence",
+          "value": "vendor/CMSIS/CMSIS/Core/Include/cmsis_version.h"
+        },
+        {
+          "name": "esqa:source",
+          "value": "detected"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "fatfs@R0.14a:src/lib/FatFS",
+      "name": "FatFs",
+      "supplier": {
+        "name": "ChaN"
+      },
+      "version": "R0.14a",
+      "description": "Generic FAT file system module",
+      "licenses": [
+        {
+          "license": {
+            "name": "LicenseRef-FatFs"
+          }
+        }
+      ],
+      "purl": "pkg:generic/fatfs@R0.14a",
+      "properties": [
+        {
+          "name": "esqa:path",
+          "value": "src/lib/FatFS"
+        },
+        {
+          "name": "esqa:evidence",
+          "value": "src/lib/FatFS/ff.h"
+        },
+        {
+          "name": "esqa:source",
+          "value": "detected"
+        },
+        {
+          "name": "fatfs:revision_id",
+          "value": "80196"
+        }
+      ]
+    },
+    {
+      "type": "framework",
+      "bom-ref": "freertos-kernel@10.4.1:vendor/FreeRTOS",
+      "name": "FreeRTOS-Kernel",
+      "supplier": {
+        "name": "Amazon Web Services / FreeRTOS"
+      },
+      "version": "10.4.1",
+      "description": "Real-time operating system kernel",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:github/FreeRTOS/FreeRTOS-Kernel@V10.4.1",
+      "cpe": "cpe:2.3:o:amazon:freertos:10.4.1:*:*:*:*:*:*:*",
+      "properties": [
+        {
+          "name": "esqa:path",
+          "value": "vendor/FreeRTOS"
+        },
+        {
+          "name": "esqa:evidence",
+          "value": "vendor/FreeRTOS/include/task.h"
+        },
+        {
+          "name": "esqa:source",
+          "value": "detected"
+        },
+        {
+          "name": "freertos:port",
+          "value": "GCC/ARM_CM4F"
+        },
+        {
+          "name": "freertos:heap",
+          "value": "heap_4"
+        },
+        {
+          "name": "freertos:ports_in_tree",
+          "value": "ARMv8M/non_secure;BCC/16BitDOS/Flsh186;BCC/16BitDOS/PC;CCS/ARM_CM3;CCS/ARM_CM4F;CCS/ARM_Cortex-R4;CCS/MSP430X;CodeWarrior/ColdFire_V1;CodeWarrior/ColdFire_V2;CodeWarrior/HCS12;GCC/ARM7_AT91FR40008;GCC/ARM7_AT91SAM7S;GCC/ARM7_LPC2000;GCC/ARM7_LPC23xx;GCC/ARM_CA53_64_BIT;GCC/ARM_CA9;GCC/ARM_CM0;GCC/ARM_CM23/non_secure;GCC/ARM_CM23_NTZ/non_secure;GCC/ARM_CM3;GCC/ARM_CM33/non_secure;GCC/ARM_CM33_NTZ/non_secure;GCC/ARM_CM3_MPU;GCC/ARM_CM4F;GCC/ARM_CM4_MPU;GCC/ARM_CM7/r0p1;GCC/ARM_CR5;GCC/ARM_CRx_No_GIC;GCC/ATMega323;GCC/AVR32_UC3;GCC/AVR_AVRDx;GCC/AVR_Mega0;GCC/CORTUS_APS3;GCC/ColdFire_V2;GCC/H8S2329;GCC/HCS12;GCC/IA32_flat;GCC/MCF5235;GCC/MSP430F449;GCC/MicroBlaze;GCC/MicroBlazeV8;GCC/MicroBlazeV9;GCC/NiosII;GCC/PPC405_Xilinx;GCC/PPC440_Xilinx;GCC/RISC-V;GCC/RL78;GCC/RX100;GCC/RX200;GCC/RX600;GCC/RX600v2;GCC/RX700v3_DPFPU;GCC/STR75x;GCC/TriCore_1782;IAR/78K0R;IAR/ARM_CA5_No_GIC;IAR/ARM_CA9;IAR/ARM_CM0;IAR/ARM_CM23/non_secure;IAR/ARM_CM23_NTZ/non_secure;IAR/ARM_CM3;IAR/ARM_CM33/non_secure;IAR/ARM_CM33_NTZ/non_secure;IAR/ARM_CM4F;IAR/ARM_CM4F_MPU;IAR/ARM_CM7/r0p1;IAR/ARM_CRx_No_GIC;IAR/ATMega323;IAR/AVR32_UC3;IAR/AVR_AVRDx;IAR/AVR_Mega0;IAR/AtmelSAM7S64;IAR/AtmelSAM9XE;IAR/LPC2000;IAR/MSP430;IAR/MSP430X;IAR/RISC-V;IAR/RL78;IAR/RX100;IAR/RX600;IAR/RX700v3_DPFPU;IAR/RXv2;IAR/STR71x;IAR/STR75x;IAR/STR91x;IAR/V850ES;MPLAB/PIC18F;MPLAB/PIC24_dsPIC;MPLAB/PIC32MEC14xx;MPLAB/PIC32MX;MPLAB/PIC32MZ;MSVC-MingW;MikroC/ARM_CM4F;Paradigm/Tern_EE/large_untested;Paradigm/Tern_EE/small;RVDS/ARM7_LPC21xx;RVDS/ARM_CA9;RVDS/ARM_CM0;RVDS/ARM_CM3;RVDS/ARM_CM4F;RVDS/ARM_CM4_MPU;RVDS/ARM_CM7/r0p1;Renesas/RX100;Renesas/RX200;Renesas/RX600;Renesas/RX600v2;Renesas/RX700v3_DPFPU;Renesas/SH2A_FPU;Rowley/MSP430F449;SDCC/Cygnal;Softune/MB91460;Softune/MB96340;Tasking/ARM_CM4F;ThirdParty/CDK/T-HEAD_CK802;ThirdParty/GCC/ARC_EM_HS;ThirdParty/GCC/ARC_v1;ThirdParty/GCC/ATmega;ThirdParty/GCC/Posix;ThirdParty/GCC/Xtensa_ESP32;ThirdParty/XCC/Xtensa;WizC/PIC18;oWatcom/16BitDOS/Flsh186;oWatcom/16BitDOS/PC"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "libdw1000@1.0:vendor/libdw1000",
+      "name": "libdw1000",
+      "supplier": {
+        "name": "unknown"
+      },
+      "version": "1.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:generic/libdw1000@1.0",
+      "properties": [
+        {
+          "name": "esqa:path",
+          "value": "vendor/libdw1000"
+        },
+        {
+          "name": "esqa:evidence",
+          "value": "vendor/libdw1000/module.json"
+        },
+        {
+          "name": "esqa:source",
+          "value": "detected"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "st-usb-device-library@1.2.1:src/lib/STM32_USB_Device_Library",
+      "name": "STM32 USB Device Library",
+      "supplier": {
+        "name": "STMicroelectronics"
+      },
+      "version": "1.2.1",
+      "description": "USB device stack",
+      "licenses": [
+        {
+          "license": {
+            "name": "LicenseRef-ST-SLA0044"
+          }
+        }
+      ],
+      "purl": "pkg:generic/stmicroelectronics/stm32-usb-device-library@1.2.1",
+      "properties": [
+        {
+          "name": "esqa:path",
+          "value": "src/lib/STM32_USB_Device_Library"
+        },
+        {
+          "name": "esqa:evidence",
+          "value": "src/lib/STM32_USB_Device_Library/Core/src/usbd_core.c"
+        },
+        {
+          "name": "esqa:source",
+          "value": "detected"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "st-usb-otg-driver@2.2.1:src/lib/STM32_USB_OTG_Driver",
+      "name": "STM32 USB OTG Driver",
+      "supplier": {
+        "name": "STMicroelectronics"
+      },
+      "version": "2.2.1",
+      "description": "USB OTG low-level driver",
+      "licenses": [
+        {
+          "license": {
+            "name": "LicenseRef-ST-SLA0044"
+          }
+        }
+      ],
+      "purl": "pkg:generic/stmicroelectronics/stm32-usb-otg-driver@2.2.1",
+      "properties": [
+        {
+          "name": "esqa:path",
+          "value": "src/lib/STM32_USB_OTG_Driver"
+        },
+        {
+          "name": "esqa:evidence",
+          "value": "src/lib/STM32_USB_OTG_Driver/src/usb_core.c"
+        },
+        {
+          "name": "esqa:source",
+          "value": "detected"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "st-vl53l1-api@2.2.1:src/lib/vl53l1",
+      "name": "ST VL53L1 Time-of-Flight API",
+      "supplier": {
+        "name": "STMicroelectronics"
+      },
+      "version": "2.2.1",
+      "description": "Sensor driver API",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause OR LicenseRef-ST-Proprietary"
+        }
+      ],
+      "purl": "pkg:generic/stmicroelectronics/vl53l1-api@2.2.1",
+      "properties": [
+        {
+          "name": "esqa:path",
+          "value": "src/lib/vl53l1"
+        },
+        {
+          "name": "esqa:evidence",
+          "value": "src/lib/vl53l1/core/inc/vl53l1_def.h"
+        },
+        {
+          "name": "esqa:source",
+          "value": "detected"
+        },
+        {
+          "name": "vl53l1:revision",
+          "value": "1798"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "stm32f10x-stdperiph@3.1.2:src/lib/CMSIS/Core/CM3",
+      "name": "STM32F10X Standard Peripheral Library",
+      "supplier": {
+        "name": "STMicroelectronics"
+      },
+      "version": "3.1.2",
+      "description": "Legacy vendor peripheral library",
+      "purl": "pkg:generic/stmicroelectronics/stm32f10x-stdperiph@3.1.2",
+      "properties": [
+        {
+          "name": "esqa:path",
+          "value": "src/lib/CMSIS/Core/CM3"
+        },
+        {
+          "name": "esqa:evidence",
+          "value": "src/lib/CMSIS/Core/CM3/stm32f10x.h"
+        },
+        {
+          "name": "esqa:source",
+          "value": "detected"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "stm32f4xx-stdperiph@1.8.0:src/lib/STM32F4xx_StdPeriph_Driver",
+      "name": "STM32F4XX Standard Peripheral Library",
+      "supplier": {
+        "name": "STMicroelectronics"
+      },
+      "version": "1.8.0",
+      "description": "Legacy vendor peripheral library",
+      "licenses": [
+        {
+          "license": {
+            "name": "LicenseRef-ST-MCD-ST-Liberty-SW-2"
+          }
+        }
+      ],
+      "purl": "pkg:generic/stmicroelectronics/stm32f4xx-stdperiph@1.8.0",
+      "properties": [
+        {
+          "name": "esqa:path",
+          "value": "src/lib/STM32F4xx_StdPeriph_Driver"
+        },
+        {
+          "name": "esqa:evidence",
+          "value": "src/lib/CMSIS/STM32F4xx/Include/stm32f4xx.h"
+        },
+        {
+          "name": "esqa:source",
+          "value": "detected"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "toolchain-arm-none-eabi-gcc@13.2:",
+      "name": "arm-none-eabi-gcc",
+      "supplier": {
+        "name": "GNU / Arm"
+      },
+      "version": "13.2",
+      "description": "Compiler toolchain (runtime library linked into the firmware: libgcc, newlib)",
+      "licenses": [
+        {
+          "expression": "GPL-3.0-or-later WITH GCC-exception-3.1"
+        }
+      ],
+      "properties": [
+        {
+          "name": "esqa:path",
+          "value": ""
+        },
+        {
+          "name": "esqa:evidence",
+          "value": "arm-none-eabi-gcc (15:13.2.rel1-2) 13.2.1 20231009"
+        },
+        {
+          "name": "esqa:source",
+          "value": "toolchain"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "root",
+      "dependsOn": [
+        "cmsis-core@5.4:vendor/CMSIS/CMSIS/Core/Include",
+        "fatfs@R0.14a:src/lib/FatFS",
+        "freertos-kernel@10.4.1:vendor/FreeRTOS",
+        "libdw1000@1.0:vendor/libdw1000",
+        "st-usb-device-library@1.2.1:src/lib/STM32_USB_Device_Library",
+        "st-usb-otg-driver@2.2.1:src/lib/STM32_USB_OTG_Driver",
+        "st-vl53l1-api@2.2.1:src/lib/vl53l1",
+        "stm32f10x-stdperiph@3.1.2:src/lib/CMSIS/Core/CM3",
+        "stm32f4xx-stdperiph@1.8.0:src/lib/STM32F4xx_StdPeriph_Driver",
+        "toolchain-arm-none-eabi-gcc@13.2:"
+      ]
+    }
+  ],
+  "vulnerabilities": [
+    {
+      "id": "CVE-2021-31571",
+      "source": {
+        "name": "NVD",
+        "url": "https://nvd.nist.gov/vuln/detail/CVE-2021-31571"
+      },
+      "ratings": [
+        {
+          "score": 9.8,
+          "severity": "critical",
+          "method": "CVSSv31"
+        }
+      ],
+      "description": "Integer overflow in queue.c (xQueueGenericCreate) when computing the queue storage size; a large item size / length wraps and a too small buffer is allocated.",
+      "recommendation": "Upgrade to 10.4.3",
+      "affects": [
+        {
+          "ref": "freertos-kernel@10.4.1:vendor/FreeRTOS"
+        }
+      ],
+      "analysis": {
+        "state": "exploitable"
+      }
+    },
+    {
+      "id": "CVE-2021-31572",
+      "source": {
+        "name": "NVD",
+        "url": "https://nvd.nist.gov/vuln/detail/CVE-2021-31572"
+      },
+      "ratings": [
+        {
+          "score": 9.8,
+          "severity": "critical",
+          "method": "CVSSv31"
+        }
+      ],
+      "description": "Integer overflow in stream_buffer.c when creating a stream/message buffer with a very large size.",
+      "recommendation": "Upgrade to 10.4.3",
+      "affects": [
+        {
+          "ref": "freertos-kernel@10.4.1:vendor/FreeRTOS"
+        }
+      ],
+      "analysis": {
+        "state": "exploitable"
+      }
+    },
+    {
+      "id": "CVE-2021-32020",
+      "source": {
+        "name": "NVD",
+        "url": "https://nvd.nist.gov/vuln/detail/CVE-2021-32020"
+      },
+      "ratings": [
+        {
+          "score": 9.8,
+          "severity": "critical",
+          "method": "CVSSv31"
+        }
+      ],
+      "description": "Insufficient bounds checking in heap management (heap_2/heap_4/heap_5 pvPortMalloc) for very large allocation requests.",
+      "recommendation": "Upgrade to 10.4.3",
+      "affects": [
+        {
+          "ref": "freertos-kernel@10.4.1:vendor/FreeRTOS"
+        }
+      ],
+      "analysis": {
+        "state": "exploitable"
+      }
+    },
+    {
+      "id": "CVE-2021-43997",
+      "source": {
+        "name": "NVD",
+        "url": "https://nvd.nist.gov/vuln/detail/CVE-2021-43997"
+      },
+      "ratings": [
+        {
+          "score": 7.8,
+          "severity": "none",
+          "method": "CVSSv31"
+        }
+      ],
+      "description": "Non-kernel code can call xPortRaisePrivilege / vPortResetPrivilege and escalate privileges (MPU / ARMv8-M ports).",
+      "recommendation": "Upgrade to 10.4.6",
+      "affects": [
+        {
+          "ref": "freertos-kernel@10.4.1:vendor/FreeRTOS"
+        }
+      ],
+      "analysis": {
+        "state": "not_affected",
+        "justification": "code_not_reachable",
+        "detail": "vulnerable port / feature not compiled in"
+      }
+    },
+    {
+      "id": "CVE-2024-28115",
+      "source": {
+        "name": "NVD",
+        "url": "https://nvd.nist.gov/vuln/detail/CVE-2024-28115"
+      },
+      "ratings": [
+        {
+          "score": 7.8,
+          "severity": "none",
+          "method": "CVSSv31"
+        }
+      ],
+      "description": "Privilege escalation in ARMv7-M MPU ports: unprivileged task can raise privilege via the system call entry.",
+      "recommendation": "Upgrade to 10.6.2",
+      "affects": [
+        {
+          "ref": "freertos-kernel@10.4.1:vendor/FreeRTOS"
+        }
+      ],
+      "analysis": {
+        "state": "not_affected",
+        "justification": "code_not_reachable",
+        "detail": "vulnerable port / feature not compiled in"
+      }
+    }
+  ]
+}
