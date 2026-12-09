@@ -335,7 +335,7 @@ Toplam süre: 75–85 s (4 çekirdekli analiz makinesi, cppcheck önbelleği sı
 | Ölçüt | Değer |
 |---|---|
 | Kalite skoru | **49,1 (E)** – kalite 1,3 · güvenlik 46,7 · mimari 98,7 · bellek 93,6 · uyumluluk 39,4 |
-| Aktif bulgu (birinci taraf) | 8677: kritik 3 · yüksek 121 · orta 2300 · düşük 5654 · bilgi 599 |
+| Aktif bulgu (birinci taraf) | 8654: kritik 3 · yüksek 121 · orta 2300 · düşük 5631 · bilgi 599 |
 | Üçüncü taraf bulgusu (skora girmez) | 249 |
 | Gerekçeli bastırma | 6 bulgu (2 kural, son geçerlilik 2027-06-30) |
 | Kategori dağılımı | kalite 8165 · mimari 290 · güvenlik 197 · bellek 25 |
@@ -428,7 +428,7 @@ değerlendirilmelidir.
 | MISRA ihlal kayıtları (tüm araçların MISRA eşlemeleri) | Mandatory 41 (Rule 9.1: 32, 17.3: 7, 21.17: 2) · Required 4391 · Advisory 1663 |
 | En sık MISRA kuralları | 10.4 (596), 15.5 (531), 17.7 (394), 12.1 (317), 10.1 (288) |
 | Derleyici uyarısı | 3376 |
-| Ölü kod / kullanılmayan | 641 bulgu; çağrı grafiğinde hiç çağrılmayan 324 fonksiyon |
+| Ölü kod / kullanılmayan | 618 bulgu; çağrı grafiğinde hiç çağrılmayan 301 fonksiyon |
 | Döngüsel karmaşıklık | ortalama 2,92; eşiği aşan 96 fonksiyon; en yüksek: `updateQueuedMeasurements` (`estimator_ukf.c`, 58), `validUtf8` (47), `healthRunTests` (36), `usdWriteTask` (34), `postTransitionActions` (34) |
 | Kod tekrarı | %9,37 (541 kod klonunda 4549 satır); 219 veri tablosu klonu (584 satır) orana katılmaz |
 | Yorum oranı | %31,1 |
@@ -543,6 +543,7 @@ esqa'ya eklendi ve regresyon testiyle korunmaktadır.
 | `analyzers.misra: false` iken cppcheck önbelleği eski MISRA bulgularını geri getiriyordu | Önbellek anahtarı tüm analiz seçeneklerini içerir | MISRA kapatma beklenen şekilde çalışır |
 | Kod tekrarı %54 görünüyordu (veri tabloları, yorum satırları) | Veri tablosu klonları ayrı sınıf; oran yalnız kod satırları | %9,37 |
 | ISR'den güvensiz çağrı her ISR için ayrı ve zincirsiz raporlanıyordu | Çağrı yeri başına tek bulgu, tam zincirle | Doğrulanabilir bulgular |
+| Fonksiyon tablosundaki denetleyiciler, `STATIC_MEM_TASK_CREATE` ile kaydedilen görevler ve `__attribute__((used))` fonksiyonlar "kullanılmıyor" görünüyordu (Klipper değerlendirmesinde bulundu, Kısım C) | AST'nin göremediği kullanımlar: makro argümanı, hatalı ayrıştırılan birim, aynı adın birden fazla tanımı, başlangıç öznitelikleri | 324 → 301 kullanılmayan fonksiyon |
 | semgrep kurallarında kaynak/sınır denetimi kalıpları | Kural paketi iyileştirildi | Gerçek firmware'de yanlış pozitifler azaldı |
 | Bulgu kimlikleri çalıştırmadan çalıştırmaya değişebiliyordu (özyineleme döngüsü seçimi) | Belirlenimci grafik dolaşımı | Değişmeyen kodda "0 yeni, 0 düzeltilen" |
 
@@ -573,7 +574,7 @@ Skorun hafif düşmesi beklenen bir sonuçtur: araçlar artık daha fazla kodu d
 * CVE listesi esqa ile gelen çevrim dışı listedir; güncel tarama için `online: true` (OSV.dev) kullanılmalıdır.
 * Eşzamanlılık analizi sezgiseldir; kilit sırası ve bellek modeli doğrulanmaz.
 * Gereksinim ihlalleri (B.11) statik analizin kapsamı dışındadır.
-* Elle doğrulama, en yüksek önemdeki bulgulardan bir örneklem üzerinde yapılmıştır; tüm 8677 bulgu tek tek
+* Elle doğrulama, en yüksek önemdeki bulgulardan bir örneklem üzerinde yapılmıştır; tüm 8654 bulgu tek tek
   incelenmemiştir.
 
 ### B.14 Sonuç
