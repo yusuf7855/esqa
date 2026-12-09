@@ -65,6 +65,24 @@ def test_cppcheck_cache_does_not_leak_paths_of_a_moved_checkout(tmp_path: Path) 
     assert {f.fingerprint for f in first.findings} == {f.fingerprint for f in second.findings}
 
 
+@pytest.mark.skipif(shutil.which("cppcheck") is None, reason="cppcheck not installed")
+def test_cppcheck_cache_follows_configuration_changes(tmp_path: Path) -> None:
+    """cppcheck replays stored per-file results for unchanged files: turning the MISRA add-on off must not
+    bring back the add-on results of the previous run (the incremental directory is keyed by the options)."""
+    files = {"esqa.yml": "name: misra-toggle\n", "src/main.c": MAIN_C, "src/util.c": UTIL_C, "src/util.h": UTIL_H,
+             "src/rule.c": "int f(int a) { if (a) return 1; return 2; }\n"}
+    root = write_tree(tmp_path / "fw", files)
+    with_misra, _ = analyze(AnalysisRequest(root=root, baseline="none", only=["cppcheck"], run_build=False))
+    assert with_misra.status == "completed", with_misra.error
+    if not any(f.tool == "cppcheck-misra" for f in with_misra.findings):
+        pytest.skip("cppcheck MISRA add-on not available")
+    (root / "esqa.yml").write_text("name: misra-toggle\nanalyzers:\n  misra: false\n")
+    without, _ = analyze(AnalysisRequest(root=root, baseline="none", only=["cppcheck"], run_build=False))
+    assert without.status == "completed", without.error
+    assert not [f for f in without.findings if f.tool == "cppcheck-misra"]
+    assert len(list((root / ".esqa" / "cache" / "cppcheck").iterdir())) == 1   # the old configuration's cache is dropped
+
+
 def test_generated_headers_are_searched_last_and_kept_in_sync(tmp_path: Path) -> None:
     from esqa.config import ProjectConfig, SourcesConfig
 

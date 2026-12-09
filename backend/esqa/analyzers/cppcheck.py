@@ -61,6 +61,40 @@ class CppcheckAnalyzer(Analyzer):
     executable = "cppcheck"
     after = ("build",)
 
+    def _build_dir(self, cmd: list[str], work: Path) -> Path:
+        """Incremental-analysis directory, keyed by the checkout location and the analysis configuration.
+
+        cppcheck's build directory replays stored per-file results (add-on results included) when a file is
+        unchanged, even if the command line changed. Keying the directory by every option (add-ons and their
+        rule texts, defines, include paths, platform, standard) makes a configuration change - e.g. turning
+        the MISRA add-on off - analyse afresh instead of reusing results of the old configuration. The results
+        also contain absolute paths, so a moved checkout never reuses them either.
+        """
+        p = self.project
+        h = hashlib.sha1(str(p.root.resolve()).encode())
+        for arg in cmd:
+            h.update(b"\0" + arg.encode())
+            if arg.startswith("--addon="):
+                addon = Path(arg.split("=", 1)[1])
+                try:
+                    h.update(addon.read_bytes())
+                    for a in json.loads(addon.read_text()).get("args", []):
+                        if a.startswith("--rule-texts="):
+                            h.update(Path(a.split("=", 1)[1]).read_bytes())
+                except (OSError, ValueError):
+                    pass
+        cache_root = p.root / ".esqa" / "cache" / "cppcheck"
+        build_dir = cache_root / h.hexdigest()[:16]
+        try:
+            build_dir.mkdir(parents=True, exist_ok=True)
+            for old in cache_root.iterdir():
+                if old != build_dir:
+                    shutil.rmtree(old, ignore_errors=True) if old.is_dir() else old.unlink(missing_ok=True)
+        except OSError:
+            build_dir = work / "build"
+            build_dir.mkdir(parents=True, exist_ok=True)
+        return build_dir
+
     def run(self) -> AnalyzerOutput:
         out = AnalyzerOutput()
         p = self.project
@@ -71,26 +105,12 @@ class CppcheckAnalyzer(Analyzer):
         misra = p.config.is_enabled("misra")
         work = self.ctx.work_dir / "cppcheck"
         work.mkdir(parents=True, exist_ok=True)
-        # cppcheck's incremental results contain absolute paths: key the cache by the checkout location so
-        # that a moved checkout (CI workspaces, restored caches) never reuses results with foreign paths.
-        cache_root = p.root / ".esqa" / "cache" / "cppcheck"
-        key = hashlib.sha1(str(p.root.resolve()).encode()).hexdigest()[:12]
-        build_dir = cache_root / key
-        try:
-            build_dir.mkdir(parents=True, exist_ok=True)
-            for old in cache_root.iterdir():
-                if old != build_dir:
-                    shutil.rmtree(old, ignore_errors=True) if old.is_dir() else old.unlink(missing_ok=True)
-        except OSError:
-            build_dir = work / "build"
-            build_dir.mkdir(parents=True, exist_ok=True)
-
         platform = "arm32-wchar_t4" if p.is_embedded_target() else "native"
         cmd = [
             "cppcheck", "--xml", "--xml-version=2", "--enable=warning,style,performance,portability",
             "--inconclusive", f"--std={_std_flag(p)}", f"--platform={platform}", "--inline-suppr",
             "--suppress=missingIncludeSystem", "--suppress=missingInclude", "--suppress=unmatchedSuppression",
-            "--suppress=checkersReport", f"-j{max(1, self.ctx.jobs)}", f"--cppcheck-build-dir={build_dir}",
+            "--suppress=checkersReport",
         ]
         if self.options.get("exhaustive", False):
             cmd.append("--check-level=exhaustive")
@@ -113,6 +133,7 @@ class CppcheckAnalyzer(Analyzer):
             addon_json = work / "misra.json"
             addon_json.write_text(json.dumps(addon))
             cmd.append(f"--addon={addon_json}")
+        cmd += [f"-j{max(1, self.ctx.jobs)}", f"--cppcheck-build-dir={self._build_dir(cmd, work)}"]
         # file list via a list file (avoids command line length limits)
         lst = work / "files.txt"
         lst.write_text("\n".join(str(p.root / f) for f in files))
