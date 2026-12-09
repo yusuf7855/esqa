@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import os
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -29,11 +30,33 @@ def _wait(client: TestClient, run_id: str, timeout: float = 60.0) -> dict:
     raise AssertionError(f"run {run_id} did not finish in {timeout}s")
 
 
+POSTGRES_URL = os.environ.get("ESQA_TEST_POSTGRES_URL")  # e.g. postgresql+psycopg://esqa:esqa@localhost/esqa_test
+
+
+@pytest.fixture(params=["sqlite", "postgresql"])
+def db_url(request: pytest.FixtureRequest, tmp_path: Path):
+    """Every API test runs on SQLite and - when ESQA_TEST_POSTGRES_URL is set - on PostgreSQL."""
+    if request.param == "sqlite":
+        yield f"sqlite:///{tmp_path / 'esqa.db'}"
+        return
+    if not POSTGRES_URL:
+        pytest.skip("set ESQA_TEST_POSTGRES_URL to run the API tests on PostgreSQL")
+    from sqlalchemy import create_engine
+
+    from esqa.storage.db import Base
+
+    engine = create_engine(POSTGRES_URL)
+    Base.metadata.drop_all(engine)
+    engine.dispose()
+    yield POSTGRES_URL
+
+
 @pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
-    monkeypatch.setenv("ESQA_DB_URL", f"sqlite:///{tmp_path / 'esqa.db'}")
+def client(monkeypatch: pytest.MonkeyPatch, db_url: str):
+    monkeypatch.setenv("ESQA_DB_URL", db_url)
     with TestClient(create_app()) as c:
         yield c
+        c.app.state.esqa.store.engine.dispose()
 
 
 @pytest.fixture

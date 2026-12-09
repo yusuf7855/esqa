@@ -58,27 +58,27 @@ defects:
     match: { cwe: [457, 908, 909], kinds: [uninitialized] }
   - id: D08
     title: "find_command() may return NULL and is dereferenced without a check"
-    requirement: "Hatali pointer kullanimi"
+    requirement: "Hatalı pointer kullanımı"
     category: security
     match: { cwe: [476, 690], kinds: [null-dereference] }
   - id: D09
     title: "Write through tmp after free (use after free)"
-    requirement: "Hatali pointer kullanimi"
+    requirement: "Hatalı pointer kullanımı"
     category: security
     match: { cwe: [416, 825], kinds: [use-after-free] }
   - id: D10
     title: "Double free of tmp"
-    requirement: "Hatali pointer kullanimi"
+    requirement: "Hatalı pointer kullanımı"
     category: security
     match: { cwe: [415, 416], kinds: [double-free, use-after-free] }
   - id: D11
     title: "Function returns the address of a local variable"
-    requirement: "Hatali pointer kullanimi"
+    requirement: "Hatalı pointer kullanımı"
     category: security
     match: { cwe: [562, 825], kinds: [dangling-pointer] }
   - id: D12
     title: "Memory leak - 'tmp' is not freed on the early return path"
-    requirement: "Hatali pointer kullanimi"
+    requirement: "Hatalı pointer kullanımı"
     category: quality
     match: { cwe: [401, 772], kinds: [memory-leak] }
   - id: D13
@@ -115,24 +115,24 @@ defects:
     files: [App/Src/control.c, App/Inc/control.h, App/Inc/motor.h, App/Src/motor.c]
   - id: D19
     title: "4 KB local array in logger_flush()"
-    requirement: "Asiri stack kullanimi"
+    requirement: "Aşırı stack kullanımı"
     category: memory
     tolerance: 2
     match: { cwe: [770, 400, 121], kinds: [stack-usage, excessive-stack] }
   - id: D20
     title: "Unbounded recursion in config_checksum()"
-    requirement: "Asiri stack kullanimi"
+    requirement: "Aşırı stack kullanımı"
     category: memory
     tolerance: 6
     match: { cwe: [674], kinds: [recursion] }
   - id: D21
     title: "g_rx_count is modified in USART3_IRQHandler and read-modify-written in comm_task without critical section or volatile"
-    requirement: "Guvensiz veri paylasimi"
+    requirement: "Güvensiz veri paylaşımı"
     category: security
     match: { cwe: [362, 366, 667, 820, 821], kinds: [race-condition, missing-volatile] }
   - id: D22
     title: "logger_write() updates the shared log ring from several tasks without a mutex"
-    requirement: "Guvensiz veri paylasimi"
+    requirement: "Güvensiz veri paylaşımı"
     category: security
     tolerance: 3
     match: { cwe: [362, 366, 667, 820, 821], kinds: [race-condition] }
@@ -143,63 +143,63 @@ defects:
     match: { cwe: [120, 121, 676, 787, 134], kinds: [buffer-overflow, insecure-api] }
   - id: D24
     title: "Externally controlled format string passed to snprintf"
-    requirement: "Guvensiz fonksiyon"
+    requirement: "Güvensiz fonksiyon"
     category: security
     match: { cwe: [134], kinds: [format-string] }
   - id: D25
     title: "Hard-coded maintenance API key"
-    requirement: "Siber guvenlik"
+    requirement: "Siber güvenlik"
     category: security
     match: { cwe: [798, 259, 321], kinds: [secret, hardcoded-credential] }
   - id: D26
     title: "rand() used to generate a security nonce"
-    requirement: "Siber guvenlik"
+    requirement: "Siber güvenlik"
     category: security
     match: { cwe: [330, 338], kinds: [weak-random, insecure-api] }
   - id: D27
     title: "memcpy length taken from the received frame without validation (32 byte destination)"
-    requirement: "Haberlesme protokolu veri dogrulama"
+    requirement: "Haberleşme protokolü veri doğrulama"
     category: security
     match: { cwe: [20, 120, 130, 787, 805, 1284], kinds: [unchecked-input, buffer-overflow] }
   - id: D28
     title: "Handler table indexed with an unvalidated command byte from the frame"
-    requirement: "Haberlesme protokolu veri dogrulama"
+    requirement: "Haberleşme protokolü veri doğrulama"
     category: security
     match: { cwe: [129, 20, 125, 1284], kinds: [unchecked-input, out-of-bounds] }
   - id: D29
     title: "Return value of config_write() is ignored"
-    requirement: "Kodlama standardi"
+    requirement: "Kodlama standardı"
     category: quality
     match: { cwe: [252, 754], kinds: [unchecked-return], rules: ['misra-c2012-17\.7', 'cert-err33-c'] }
   - id: D30
     title: "protocol_state_machine() has a cyclomatic complexity far above the limit"
-    requirement: "Fonksiyon karmasikligi"
+    requirement: "Fonksiyon karmaşıklığı"
     category: quality
     match: { kinds: [complexity] }
   - id: D31
     title: "sensor_filter_channel_a/b are duplicated code"
-    requirement: "Kod tekrari"
+    requirement: "Kod tekrarı"
     category: quality
     tolerance: 40
     match: { kinds: [duplication] }
   - id: D32
     title: "Signed/unsigned comparison"
-    requirement: "Kodlama standardi"
+    requirement: "Kodlama standardı"
     category: quality
     match: { cwe: [195, 697, 704], kinds: [sign-compare, integer-conversion], rules: ['misra-c2012-10\.4'] }
   - id: D33
     title: "memset uses sizeof(pointer) instead of sizeof(*s)"
-    requirement: "Hatali pointer kullanimi"
+    requirement: "Hatalı pointer kullanımı"
     category: security
     match: { cwe: [467], kinds: [sizeof-pointer] }
   - id: D34
     title: "Assignment used as condition (s_state = CTRL_STOP)"
-    requirement: "Kodlama standardi"
+    requirement: "Kodlama standardı"
     category: quality
     match: { cwe: [481], kinds: [assignment-in-condition], rules: ['misra-c2012-13\.4'] }
   - id: D35
     title: "Missing break - implicit fallthrough from CTRL_RAMP to CTRL_HOLD"
-    requirement: "Kodlama standardi"
+    requirement: "Kodlama standardı"
     category: quality
     tolerance: 2
     match: { cwe: [484], kinds: [fallthrough], rules: ['misra-c2012-16\.3'] }
@@ -210,17 +210,17 @@ defects:
     match: { cwe: [1335, 190, 758], kinds: [shift-overflow, integer-overflow] }
   - id: D39
     title: "Possible division by zero when count == 0"
-    requirement: "Kodlama standardi"
+    requirement: "Kodlama standardı"
     category: quality
     match: { cwe: [369], kinds: [division-by-zero] }
   - id: D40
     title: "Variable length array sized from untrusted frame byte"
-    requirement: "Asiri stack kullanimi"
+    requirement: "Aşırı stack kullanımı"
     category: memory
     match: { cwe: [770, 789, 1284, 20], kinds: [vla, unchecked-input], rules: ['misra-c2012-18\.8'] }
   - id: D41
     title: "ISR-written flag g_tx_done polled in a busy loop without volatile"
-    requirement: "Guvensiz veri paylasimi"
+    requirement: "Güvensiz veri paylaşımı"
     category: security
     match: { cwe: [362, 366, 667, 820, 821, 1239], kinds: [missing-volatile, race-condition] }
   - id: D43
@@ -230,32 +230,32 @@ defects:
     match: { cwe: [170, 120, 787], kinds: [unterminated-string, buffer-overflow, insecure-api] }
   - id: D44
     title: "Hard-coded administrator password"
-    requirement: "Siber guvenlik"
+    requirement: "Siber güvenlik"
     category: security
     match: { cwe: [798, 259], kinds: [secret, hardcoded-credential] }
   - id: D45
     title: "Password compared with non constant-time strcmp"
-    requirement: "Siber guvenlik"
+    requirement: "Siber güvenlik"
     category: security
     match: { cwe: [208], kinds: [timing-attack] }
   - id: D46
     title: "logger task gets 128 words (512 B) of stack but its worst case call chain needs > 4 KB"
-    requirement: "Asiri stack kullanimi"
+    requirement: "Aşırı stack kullanımı"
     category: memory
     match: { kinds: [task-stack-overflow] }
   - id: D47
     title: "g_error_count incremented from TIM2 ISR and from control task without protection"
-    requirement: "Guvensiz veri paylasimi"
+    requirement: "Güvensiz veri paylaşımı"
     category: security
     match: { cwe: [362, 366, 667, 820, 821], kinds: [race-condition, missing-volatile] }
   - id: D48
     title: "Memory obtained with malloc() is released with vPortFree() (mismatched allocator)"
-    requirement: "Hatali pointer kullanimi"
+    requirement: "Hatalı pointer kullanımı"
     category: security
     match: { cwe: [762, 590], kinds: [mismatched-dealloc] }
   - id: D49
     title: "Vendored FreeRTOS kernel V10.4.1 is affected by CVE-2021-31571 / CVE-2021-31572 / CVE-2021-32020 (CVE-2021-43997 concerns MPU ports only and must be reported as not applicable)"
-    requirement: "Bagimlilik zafiyetleri"
+    requirement: "Bağımlılık zafiyetleri"
     category: security
     match: { kinds: [vulnerable-dependency] }
     files: [Middlewares/Third_Party/FreeRTOS/Source/include/task.h]

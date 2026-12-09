@@ -1,9 +1,12 @@
 """REST API + web UI server.
 
 Environment:
-  ESQA_DB_URL            database URL (default SQLite in the data dir)
+  ESQA_DATA_DIR          data directory (default ~/.local/share/esqa)
+  ESQA_DB_URL            SQLAlchemy database URL (default SQLite in the data dir; PostgreSQL:
+                         postgresql+psycopg://user:pass@host/db with the 'postgres' extra)
   ESQA_WORKSPACE         directory for managed git clones (default <data dir>/workspace)
-  ESQA_API_TOKEN         if set, every mutating request needs 'Authorization: Bearer <token>'
+  ESQA_API_TOKEN         if set, every API call except /api/health and signed webhooks needs
+                         'Authorization: Bearer <token>' (or ?token=<token> for downloads / SSE)
   ESQA_ALLOWED_ROOTS     ':'-separated directories under which local projects may be registered
   ESQA_MAX_PARALLEL_RUNS number of analyses executed in parallel (default 1)
 """

@@ -1,0 +1,45 @@
+# esqa server: web UI + REST API + analysis workers.
+#
+#   ESQA_API_TOKEN=$(openssl rand -hex 24) docker compose up -d --build
+#   -> http://localhost:8000
+#
+# Local firmware checkouts placed under ./projects are visible to the server
+# as /projects/<name>; register them in the UI with that path. The analysis
+# builds the firmware and writes .esqa/ into the checkout, so the directory
+# must be writable for the container user (uid 10001 by default, or the
+# uid/gid given in ESQA_UID / ESQA_GID, e.g. ESQA_UID=$(id -u) ESQA_GID=$(id -g)).
+# Remote git repositories can also be registered by URL: they are cloned into
+# the data volume (ESQA_WORKSPACE).
+services:
+  esqa:
+    build:
+      context: .
+      # behind a TLS-inspecting proxy:
+      # secrets: [extra_ca]
+    image: esqa:1.0.0
+    restart: unless-stopped
+    user: "${ESQA_UID:-10001}:${ESQA_GID:-10001}"
+    ports:
+      - "8000:8000"
+    environment:
+      ESQA_DATA_DIR: /data
+      ESQA_WORKSPACE: /data/workspace
+      ESQA_ALLOWED_ROOTS: /projects:/data/workspace
+      ESQA_MAX_PARALLEL_RUNS: "2"
+      # every API call except /api/health and signed webhooks needs this token when set
+      ESQA_API_TOKEN: ${ESQA_API_TOKEN:-}
+    volumes:
+      - esqa-data:/data
+      - ./projects:/projects
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  esqa-data:
+
+# secrets:
+#   extra_ca:
+#     file: ./corporate-root-ca.crt

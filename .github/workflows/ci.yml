@@ -1,0 +1,128 @@
+# CI of the esqa repository itself (the templates for analysed firmware projects are in ci/).
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: backend tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - name: Install esqa
+        run: pip install -e "backend[dev,pdf]"
+      - name: Unit and integration tests
+        working-directory: backend
+        run: pytest
+
+  postgres:
+    name: API tests on PostgreSQL
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: esqa
+          POSTGRES_PASSWORD: esqa
+          POSTGRES_DB: esqa_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U esqa" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - run: pip install -e "backend[dev,postgres]"
+      - name: API tests
+        working-directory: backend
+        env:
+          ESQA_TEST_POSTGRES_URL: postgresql+psycopg://esqa:esqa@localhost:5432/esqa_test
+        run: pytest tests/test_api.py -k postgresql
+
+  accuracy:
+    name: accuracy regression (full tool chain)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - name: Install analysis tool chain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cppcheck clang-tidy gcc-arm-none-eabi \
+            libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib make
+          curl -fsSL -o /tmp/gl.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz
+          echo "5bc41815076e6ed6ef8fbecc9d9b75bcae31f39029ceb55da08086315316e3ba  /tmp/gl.tgz" | sha256sum -c -
+          sudo tar -xzf /tmp/gl.tgz -C /usr/local/bin gitleaks
+          pip install "semgrep==1.188.0"
+      - name: Install esqa
+        run: pip install -e "backend[dev]"
+      - run: esqa doctor
+      - name: Ground-truth evaluation of the sample firmware
+        working-directory: backend
+        run: pytest --run-slow tests/test_accuracy.py
+      - name: Accuracy report
+        if: always()
+        run: esqa evaluate samples/demo-firmware --out accuracy-report.md --min-recall 100
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: accuracy-report
+          path: accuracy-report.md
+
+  frontend:
+    name: web UI
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+
+  image:
+    name: docker image
+    runs-on: ubuntu-24.04
+    needs: [backend, postgres, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: esqa:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Smoke test (CI mode on the sample firmware)
+        run: |
+          docker run --rm -v "$PWD/samples/demo-firmware:/src" -w /src --user root esqa:ci \
+            analyze . --baseline none --format json,sarif --out /tmp/out --no-store --no-fail

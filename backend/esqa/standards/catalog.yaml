@@ -464,8 +464,8 @@ standards:
         type: analyzer
         analyzers: [gcc, clang_tidy, cppcheck]
       - id: 61508.b9-modular
-        title: "Modüler yaklaşım: modül boyutu ve parametre sayısı sınırlı (Tablo B.9)"
-        clause: "Tablo B.9 madde 1, 3"
+        title: "Modüler yaklaşım: modül boyutu, karmaşıklığı ve parametre sayısı sınırlı (Tablo B.9)"
+        clause: "Tablo B.9 madde 1, 2, 4"
         type: findings
         select: { rules: ["esqa:complexity.length", "esqa:complexity.params", "esqa:complexity.ccn"], min_severity: high }
         severity_on_fail: warning

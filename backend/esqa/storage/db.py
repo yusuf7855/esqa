@@ -7,11 +7,17 @@
 * ``triage``          current triage decision per (project, fingerprint)
 * ``triage_events``   audit trail of triage changes (who / when / what)
 * ``manual_reviews``  human review records for standards checks
+* ``esqa_meta``       key/value metadata (schema version)
+
+Schema evolution is additive: :func:`upgrade_schema` adds tables, columns and
+indexes that a newer esqa version introduced to an existing database. A database
+written by a *newer* schema version is refused instead of being silently misread.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import os
 import secrets
 import threading
@@ -21,10 +27,16 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from sqlalchemy import (JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text,
-                        UniqueConstraint, create_engine, delete, event, func, select, update)
+                        UniqueConstraint, create_engine, delete, event, func, inspect, literal, select, text, update)
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 from ..models import Finding, RunResult, Severity, TriageState
+
+log = logging.getLogger(__name__)
+
+#: incremented whenever tables / columns are added; see upgrade_schema()
+SCHEMA_VERSION = 1
 
 
 def _now() -> datetime:
@@ -131,6 +143,63 @@ class TriageEventRow(Base):
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class MetaRow(Base):
+    __tablename__ = "esqa_meta"
+    key: Mapped[str] = mapped_column(String(60), primary_key=True)
+    value: Mapped[str] = mapped_column(Text)
+
+
+class SchemaTooNewError(RuntimeError):
+    pass
+
+
+def upgrade_schema(engine: Engine) -> list[str]:
+    """Create missing tables, add missing columns and indexes; returns the applied changes."""
+    changes: list[str] = []
+    insp = inspect(engine)
+    existing_tables = set(insp.get_table_names())
+    if "esqa_meta" in existing_tables:
+        with engine.connect() as conn:
+            row = conn.execute(select(MetaRow.value).where(MetaRow.key == "schema_version")).first()
+        if row is not None and int(row[0]) > SCHEMA_VERSION:
+            raise SchemaTooNewError(
+                f"database schema version {row[0]} is newer than this esqa version supports ({SCHEMA_VERSION}); "
+                "upgrade esqa or use another database")
+    Base.metadata.create_all(engine)
+    changes += [f"create table {t}" for t in Base.metadata.tables if t not in existing_tables]
+    prep = engine.dialect.identifier_preparer
+    with engine.begin() as conn:
+        for table in Base.metadata.sorted_tables:
+            if table.name not in existing_tables:
+                continue
+            have = {c["name"] for c in insp.get_columns(table.name)}
+            for col in table.columns:
+                if col.name in have:
+                    continue
+                ddl = f"ALTER TABLE {prep.quote(table.name)} ADD COLUMN {prep.quote(col.name)} " \
+                      f"{col.type.compile(dialect=engine.dialect)}"
+                default = col.default.arg if col.default is not None and not callable(col.default.arg) else None
+                if default is not None:
+                    lit = literal(default, col.type).compile(dialect=engine.dialect, compile_kwargs={"literal_binds": True})
+                    ddl += f" DEFAULT {lit}"
+                conn.execute(text(ddl))
+                changes.append(f"add column {table.name}.{col.name}")
+            have_idx = {i["name"] for i in insp.get_indexes(table.name)}
+            for idx in table.indexes:
+                if idx.name not in have_idx:
+                    idx.create(conn, checkfirst=True)
+                    changes.append(f"create index {idx.name}")
+        cur = conn.execute(select(MetaRow.value).where(MetaRow.key == "schema_version")).first()
+        if cur is None:
+            conn.execute(MetaRow.__table__.insert().values(key="schema_version", value=str(SCHEMA_VERSION)))
+        elif int(cur[0]) != SCHEMA_VERSION:
+            conn.execute(MetaRow.__table__.update().where(MetaRow.key == "schema_version")
+                         .values(value=str(SCHEMA_VERSION)))
+    if changes and existing_tables:
+        log.info("database schema upgraded: %s", "; ".join(changes))
+    return changes
+
+
 class ManualReviewRow(Base):
     __tablename__ = "manual_reviews"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -187,7 +256,7 @@ class Store:
                 cur.execute("PRAGMA foreign_keys=ON")
                 cur.execute("PRAGMA synchronous=NORMAL")
                 cur.close()
-        Base.metadata.create_all(self.engine)
+        self.schema_changes = upgrade_schema(self.engine)
         self.Session = sessionmaker(self.engine, expire_on_commit=False)
         self._lock = threading.RLock()
 
