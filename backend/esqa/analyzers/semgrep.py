@@ -8,7 +8,7 @@ from pathlib import Path
 
 from ..knowledge import SECURITY_KINDS, advice_for
 from ..models import Category, Confidence
-from ..core.utils import run_cmd
+from ..core.utils import clip_text, run_cmd
 from .base import Analyzer, AnalyzerOutput, register
 
 RULES_DIR = Path(__file__).resolve().parent.parent / "rules" / "semgrep"
@@ -66,7 +66,7 @@ class SemgrepAnalyzer(Analyzer):
             msg = " ".join(r.get("extra", {}).get("message", "").split())
             by_rule[rid] = by_rule.get(rid, 0) + 1
             out.findings.append(self.finding(
-                rule_id=f"semgrep:{rid}", title=msg.split(". ")[0][:160], message=msg,
+                rule_id=f"semgrep:{rid}", title=msg.split(". ")[0], message=msg,
                 file=r.get("path", ""), line=r.get("start", {}).get("line", 0), column=r.get("start", {}).get("col", 0),
                 end_line=r.get("end", {}).get("line"), severity=md.get("severity", "medium"), kind=kind,
                 category=Category.SECURITY if kind in SECURITY_KINDS else Category.QUALITY, cwe=cwe, standards=std,
@@ -106,7 +106,7 @@ def _parse_coverage(errors: list, root: Path) -> dict:
             partial.add(_rel(path, root))
         else:
             msg = " ".join(str(err.get("message", err)).split())
-            other.append(msg.replace(str(root.resolve()) + "/", "").replace(str(root) + "/", "")[:200])
+            other.append(clip_text(msg.replace(str(root.resolve()) + "/", "").replace(str(root) + "/", ""), 200))
     partial -= unparsed
     notes: list[str] = []
     if unparsed:

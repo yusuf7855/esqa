@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ..core.project import Project
+from ..core.utils import clip_text
 from ..models import Category, Confidence, Finding, Location, Severity, ToolStatus
 
 
@@ -127,7 +128,7 @@ class Analyzer(ABC):
         return Finding(
             tool=tool or self.name,
             rule_id=rule_id,
-            title=title,
+            title=clip_text(title, 160),
             message=message,
             category=category or self.category,
             kind=kind,

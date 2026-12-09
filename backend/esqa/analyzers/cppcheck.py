@@ -211,7 +211,7 @@ class CppcheckAnalyzer(Analyzer):
             cat = Category.SECURITY if kind in SECURITY_KINDS else Category.QUALITY
             out.findings.append(
                 self.finding(
-                    rule_id=f"cppcheck:{cid}", title=err.get("msg", cid)[:160], message=msg, file=file, line=line,
+                    rule_id=f"cppcheck:{cid}", title=err.get("msg", cid), message=msg, file=file, line=line,
                     column=col, severity=sev, kind=kind, category=cat, cwe=cwe, standards=standards,
                     recommendation=advice_for(kind), confidence=conf, related=related, tool="cppcheck",
                     extra={"cppcheck_id": cid, "cppcheck_severity": err.get("severity")},

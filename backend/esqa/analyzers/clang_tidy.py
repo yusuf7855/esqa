@@ -7,7 +7,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 
 from ..core.project import target_flags
-from ..core.utils import run_cmd
+from ..core.utils import clip_text, run_cmd
 from ..knowledge import SECURITY_KINDS, advice_for, cert_from_check, clang_tidy_rule
 from ..models import Category, Confidence, Location
 from .base import Analyzer, AnalyzerOutput, register
@@ -106,7 +106,7 @@ class ClangTidyAnalyzer(Analyzer):
                     if sev == "error":
                         errors += 1
                         if errors <= 10:
-                            out.notes.append(f"clang error {relf}:{line}: {m.group('msg')[:160]}")
+                            out.notes.append(f"clang error {relf}:{line}: {clip_text(m.group('msg'), 160)}")
                         current = None
                         continue
                     if relf.startswith("/") or relf.startswith(".."):
@@ -129,7 +129,7 @@ class ClangTidyAnalyzer(Analyzer):
                     by_check[check] = by_check.get(check, 0) + 1
                     cat = Category.SECURITY if info.kind in SECURITY_KINDS else Category.QUALITY
                     current = self.finding(
-                        rule_id=f"clang-tidy:{check}", title=m.group("msg")[:160], message=f"{m.group('msg')} [{check}]",
+                        rule_id=f"clang-tidy:{check}", title=m.group("msg"), message=f"{m.group('msg')} [{check}]",
                         file=absf, line=line, column=int(m.group("col")), severity=info.severity or "low",
                         kind=info.kind, category=cat, cwe=list(info.cwe), standards=standards,
                         recommendation=advice_for(info.kind),

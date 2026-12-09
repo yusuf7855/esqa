@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from ..core.argpolicy import gcc_warning_args, rejected_note
 from ..core.project import target_flags
-from ..core.utils import run_cmd, tool_version, which
+from ..core.utils import clip_text, run_cmd, tool_version, which
 from ..knowledge import GCC_STRICT_WARNINGS, SECURITY_KINDS, advice_for, gcc_rule, gcc_warning_level
 from ..models import Category, Confidence, Location
 from .base import Analyzer, AnalyzerOutput, register
@@ -111,7 +111,7 @@ class GccAnalyzer(Analyzer):
                     if kind == "error":
                         compile_errors += 1
                         loc = (d.get("locations") or [{}])[0].get("caret", {})
-                        out.notes.append(f"compile error {loc.get('file')}:{loc.get('line')}: {d.get('message', '')[:200]}")
+                        out.notes.append(f"compile error {loc.get('file')}:{loc.get('line')}: {clip_text(d.get('message', ''), 200)}")
                         continue
                     if kind != "warning":
                         continue
@@ -161,7 +161,7 @@ class GccAnalyzer(Analyzer):
                     out.findings.append(
                         self.finding(
                             rule_id=f"gcc:{option or 'warning'}",
-                            title=d.get("message", "")[:160],
+                            title=d.get("message", ""),
                             message=d.get("message", "") + (f" [{option}]" if option else ""),
                             file=absf, line=line, column=int(caret.get("column", 0)),
                             severity=info.severity or "low", kind=info.kind, category=cat, cwe=cwe,

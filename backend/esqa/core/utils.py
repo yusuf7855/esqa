@@ -128,6 +128,22 @@ def tool_version(exe: str, arg: str = "--version") -> str | None:
     return m.group(1) if m else text[0][:60]
 
 
+def clip_text(text: str, limit: int = 160) -> str:
+    """Shorten ``text`` to at most ``limit`` characters at a word boundary, ending in an ellipsis.
+
+    Tool messages become finding titles and note lines; a hard slice cuts words in half
+    ("functions that suppo") and hides that the text continues.
+    """
+    text = " ".join(str(text).split())
+    if len(text) <= limit:
+        return text
+    cut = text[: limit - 1]
+    space = cut.rfind(" ")
+    if space >= limit * 0.6:
+        cut = cut[:space]
+    return cut.rstrip(" ,;:.-") + "\u2026"
+
+
 def sha1(text: str) -> str:
     return hashlib.sha1(text.encode("utf-8", "replace")).hexdigest()
 

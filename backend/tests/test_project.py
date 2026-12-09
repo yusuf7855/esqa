@@ -149,3 +149,32 @@ def test_gcc_flags_keep_char_signedness_and_enum_size(tmp_path: Path) -> None:
         pytest.skip("arm-none-eabi toolchain not installed")
     flags = _flags_for(project, "src/main.c")
     assert "-funsigned-char" in flags and "-fshort-enums" in flags and "-mcpu=cortex-m4" in flags
+
+
+def test_clip_text_cuts_at_a_word_and_marks_the_cut():
+    from esqa.core.utils import clip_text
+
+    msg = ("Call to function 'strcpy' is insecure as it does not provide bounding of the memory buffer. "
+           "Replace unbounded copy functions with analogous functions that support length arguments such as 'strlcpy'.")
+    out = clip_text(msg, 160)
+    assert len(out) <= 160 and out.endswith("…")
+    assert msg.startswith(out[:-1])
+    assert msg[len(out) - 1] == " "  # the cut falls between words
+    assert clip_text("short  text\n", 160) == "short text"
+    # one very long token still gets clipped to the limit
+    assert len(clip_text("x" * 500, 40)) == 40
+
+
+def test_finding_titles_are_clipped_by_the_factory(tmp_path):
+    from esqa.analyzers.base import AnalysisContext, Analyzer
+
+    proj = make_project(tmp_path / "p", {"src/main.c": MAIN_C})
+
+    class _Probe(Analyzer):
+        name = "probe"
+
+        def run(self):  # pragma: no cover - not called
+            raise NotImplementedError
+
+    f = _Probe(AnalysisContext(project=proj, work_dir=tmp_path / "w")).finding(rule_id="probe:x", title="word " * 80, message="m", file="src/main.c", line=1)
+    assert len(f.title) <= 160 and f.title.endswith("…")
