@@ -134,6 +134,13 @@ sequenceDiagram
   düzeyi bulgular (bellek bütçesi, SBOM zafiyeti) bu işaretlemeden muaftır.
 * **Derleme bayrakları:** `compile_commands.json` (CMake/Bear/STM32CubeIDE) varsa dosya başına `-I`, `-D`, `-std`,
   hedef CPU bayrakları alınır; yoksa `esqa.yml`'deki `include_dirs`/`defines`/`cflags` ile sentezlenir.
+* **FreeRTOS port ve heap seçimi:** çekirdek ağacı `portable/` altında onlarca port ve beş `heap_N.c` taşır; hepsi
+  analiz edilirse aynı `xPortStartScheduler`/`pvPortMalloc` tanımları çakışır ve yanlış heap şeması raporlanır.
+  Kullanılan port ve heap şu kanıt sırasıyla belirlenir: `compile_commands.json`'daki derlenen dosyalar,
+  include yolundaki `portable/<derleyici>/<port>`, çekirdek dışındaki derleme dosyaları (Makefile, Kbuild, CMake,
+  `.mk`, IDE projeleri; yorumlar ayıklanır) ve ağaçta tek bir `heap_N.c` bulunması. Seçilmeyen port/heap dosyaları
+  analizden çıkarılır (`Common/` yalnızca MPU portlarında tutulur); kanıt yoksa hiçbir dosya çıkarılmaz. Seçim
+  ve kaynağı `freertos` notlarında, SBOM'da (`freertos:port`, `freertos:heap`) ve CVE port koşullarında kullanılır.
 * **Araç zinciri:** proje ARM görünüyorsa (`-mcpu`, `startup_*.s`, `.ld`, CMSIS) `arm-none-eabi-gcc`, değilse host
   GCC. Sistem include dizinleri derleyiciden sorgulanır; clang tabanlı araçlara `--target=arm-none-eabi` verilir.
 
@@ -175,10 +182,10 @@ flowchart LR
 | Analizör | Girdi | Yöntem | Ana metrikler |
 |---|---|---|---|
 | `build` | `build.command` | Projeyi derler; ELF, map, `.su`, `.ci` üretir (sunucuda `ESQA_BUILD_POLICY`) | dönüş kodu, uyarı/hata sayısı |
-| `cppcheck` (+`misra`) | kaynak, `compile_commands` | cppcheck XML; MISRA eklentisi; kural → bilgi tabanı | MISRA kural başına ihlal |
+| `cppcheck` (+`misra`) | kaynak, `compile_commands` | cppcheck XML; MISRA eklentisi; kural → bilgi tabanı. `--cppcheck-build-dir` önbelleği proje kökü, tüm argümanlar, eklenti yapılandırması ve kural metinlerinden türetilen anahtarla ayrılır; seçenek değişince (örn. MISRA kapatılınca) eski sonuçlar yeniden kullanılmaz | MISRA kural başına ihlal |
 | `clang_tidy` | kaynak + bayraklar | CERT, bugprone, clang-analyzer (yol duyarlı) | – |
 | `gcc` (+`gcc_analyzer`) | kaynak + bayraklar | `-fdiagnostics-format=json`, katı uyarı seti, `-fanalyzer` | seviye bazında uyarı sayısı |
-| `semgrep` | kaynak | esqa kural seti (11 kural: protokol uzunluk alanı taint, format dizgisi, zayıf kripto ...) | – |
+| `semgrep` | kaynak | esqa kural seti (11 kural: protokol uzunluk alanı taint, format dizgisi, zayıf kripto ...); ayrıştırılamayan ve kısmen ayrıştırılan dosyalar dosya bazında notlara yazılır (bu dosyalarda kurallar çalışmamıştır) | ayrıştırma kapsamı |
 | `gitleaks` | kaynak (+git geçmişi) | gizli bilgi tespiti; değer raporda maskelenir | – |
 | `complexity` | kaynak | lizard: CCN, NLOC, parametre, iç içe derinlik | fonksiyon listesi, satır sayıları (KLOC) |
 | `duplication` | kaynak | token tabanlı klon tespiti (tanımlayıcı normalizasyonu; veri tablolarında literaller ham değeriyle karşılaştırılır, yalnızca veri içeren klonlar ayrı sınıflanır) | kod satırı bazında tekrar oranı, klonlar, veri tablosu tekrarları |
@@ -186,7 +193,7 @@ flowchart LR
 | `insecure_api` | kod modeli | gerçek çağrı noktalarında yasaklı API (makro/yorum içi eşleşme yok) | – |
 | `concurrency` | kod modeli | yürütme bağlamları (ISR, görevler, timer) × paylaşılan değişken erişimi, kritik bölge/mutex, `volatile`, ISR'de ISR-güvenli olmayan RTOS API | paylaşılan değişkenler |
 | `memory` | ELF + map + linker betiği | bölge/bölüm/modül/sembol bazında RAM/Flash; heap/stack ayrımı | RAM/Flash kullanım yüzdesi |
-| `stack` | `.su` + `.ci` (+ yoksa kendi derlemesi) + kod modeli | çağrı grafiğinde en kötü yol toplamı; özyineleme/VLA/dolaylı çağrı → "sınırsız" | fonksiyon başına en kötü durum |
+| `stack` | `.su` + `.ci` (+ yoksa kendi derlemesi) + kod modeli | çağrı grafiğinde en kötü yol toplamı; özyineleme/VLA/dolaylı çağrı → "sınırsız". Kendi derlemesinde önceki çalıştırmanın `.o/.su/.ci` dosyaları önce silinir ve yalnızca başarılı derlemelerin çıktıları okunur (GCC başarısız derlemede de boş `.su` bırakır). Kesme işleyicileri ada göre tekilleştirilir; alternatif tanımlar listelenir | fonksiyon başına en kötü durum, ISR üst sınırı |
 | `freertos` | `FreeRTOSConfig.h`, görev oluşturma çağrıları, stack sonuçları, isteğe bağlı çalışma zamanı dökümü | görev stack ihtiyacı (+bağlam yükü) ↔ ayrılan; yapılandırma denetimi; heap bütçesi; ölçülen CPU yükü ve high-water mark | görev tablosu, CPU yükü |
 | `sbom` | sürüm başlıkları | FreeRTOS, CMSIS, HAL, lwIP, mbedTLS, FatFs, cJSON, TinyUSB + araç zinciri → CycloneDX 1.5 | bileşen listesi |
 | `dependency_vulns` | SBOM | çevrimdışı veritabanı (+`extra_db`, +OSV.dev); sürüm aralığı ve **port/yapılandırma koşulu** (örn. FreeRTOS MPU portları) | eşleşen CVE'ler |
@@ -258,7 +265,12 @@ bağlanmış* kontrollerden hesaplanır; *değerlendirilmedi* ve *manuel bekleye
 | `also_reported_by`, `extra` | Birleştirilen diğer kaynaklar; araca özgü ek veri |
 
 Bir bulgu **aktiftir** ⇔ birinci taraf, bastırılmamış ve triage durumu dışlayıcı değil (yanlış pozitif, kabul
-edilen risk, düzeltilmeyecek, düzeltildi). Skor, kapı ve uyumluluk yalnız aktif bulguları kullanır.
+edilen risk, düzeltilmeyecek). *Düzeltildi* dışlayıcı değildir: araç bulguyu hâlâ raporluyorsa düzeltme
+doğrulanmamıştır ve bulgu aktif kalır; gerçekten düzeltilen bulgu sonraki analizde baseline karşılaştırmasında
+*fixed* olarak görünür. Skor, kapı ve uyumluluk yalnız aktif bulguları kullanır.
+
+`title` en fazla 160 karakterdir; uzun araç mesajları kelime sınırında kısaltılıp "…" ile biter, tam metin
+`message` alanında kalır.
 
 ### 4.2 `RunResult`
 
