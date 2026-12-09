@@ -26,6 +26,9 @@ jobs:
           cache-dependency-path: backend/pyproject.toml
       - name: Install esqa
         run: pip install -e "backend[dev,pdf]"
+      - name: Lint
+        working-directory: backend
+        run: ruff check .
       - name: Unit and integration tests
         working-directory: backend
         run: pytest

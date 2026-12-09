@@ -207,7 +207,6 @@ class ConcurrencyAnalyzer(Analyzer):
             if not task_ctx or (not isr_ctx and len(task_ctx) < 2):
                 continue
             isr_writes = [(a, k) for a, k, cs in enriched if k in ("write", "rmw") and any(c.startswith("isr:") for c in cs)]
-            isr_any = [(a, k) for a, k, cs in enriched if any(c.startswith("isr:") for c in cs)]
             task_side = [(a, k, cs) for a, k, cs in enriched if any(c.startswith("task:") for c in cs)]
             entry = {"variable": g.name, "file": g.file, "line": g.line, "volatile": g.is_volatile, "size": g.size,
                      "isr_contexts": sorted(c[4:] for c in isr_ctx), "task_contexts": sorted(c[5:] for c in task_ctx),

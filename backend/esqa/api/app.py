@@ -41,7 +41,7 @@ from ..core.utils import run_cmd, safe_relpath
 from ..gate import evaluate_gate
 from ..models import RunResult, TriageState
 from ..pipeline import slugify
-from ..service import AnalysisRequest, load_project, refresh_run
+from ..service import AnalysisRequest, refresh_run
 from ..standards.compliance import load_catalog
 from ..storage.db import Store, default_data_dir
 from .jobs import JobManager, checkout_revision, valid_ref

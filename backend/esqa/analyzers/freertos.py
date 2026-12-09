@@ -226,8 +226,8 @@ class FreeRTOSAnalyzer(Analyzer):
             text = cfg_path.read_text(errors="replace")
 
             def line_of(macro: str) -> int:
-                for i, l in enumerate(text.splitlines(), 1):
-                    if re.search(rf"#\s*define\s+{macro}\b", l):
+                for i, ln in enumerate(text.splitlines(), 1):
+                    if re.search(rf"#\s*define\s+{macro}\b", ln):
                         return i
                 return 1
 

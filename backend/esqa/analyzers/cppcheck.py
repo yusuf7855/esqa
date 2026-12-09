@@ -164,9 +164,9 @@ class CppcheckAnalyzer(Analyzer):
             line = int(l0.get("line", "0") or 0)
             col = int(l0.get("column", "0") or 0)
             related = [
-                Location(file=p.rel(l.get("file", "")), line=int(l.get("line", "0") or 0),
-                         column=int(l.get("column", "0") or 0), note=l.get("info"))
-                for l in locs[1:]
+                Location(file=p.rel(loc.get("file", "")), line=int(loc.get("line", "0") or 0),
+                         column=int(loc.get("column", "0") or 0), note=loc.get("info"))
+                for loc in locs[1:]
             ]
             msg = err.get("verbose") or err.get("msg") or cid
             info = cppcheck_rule(cid)

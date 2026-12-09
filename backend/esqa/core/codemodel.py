@@ -562,8 +562,8 @@ class _TUWalker:
         events = sorted(fi.lock_events)
         for a in fi.accesses:
             depth = 0
-            for (l, ccol, kind) in events:
-                if (l, ccol) > (a.line, a.column):
+            for (eline, ecol, kind) in events:
+                if (eline, ecol) > (a.line, a.column):
                     break
                 depth = depth + 1 if kind == "enter" else max(0, depth - 1)
             a.protected = depth > 0

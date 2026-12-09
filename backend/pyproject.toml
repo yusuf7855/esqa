@@ -25,7 +25,7 @@ dependencies = [
 pdf = ["weasyprint>=60"]
 postgres = ["psycopg[binary]>=3.1"]
 security = ["semgrep>=1.50"]
-dev = ["pytest>=7", "httpx>=0.25", "jsonschema>=4.18"]
+dev = ["pytest>=7", "httpx>=0.25", "jsonschema>=4.18", "ruff>=0.6"]
 
 [project.scripts]
 esqa = "esqa.cli:main"
@@ -35,6 +35,13 @@ include = ["esqa*"]
 
 [tool.setuptools.package-data]
 esqa = ["standards/*.yaml", "rules/**/*", "reporting/templates/*", "data/*", "web/**/*"]
+
+[tool.ruff]
+line-length = 130
+
+[tool.ruff.lint]
+# pyflakes and the pycodestyle error classes that point at bugs (no style-only rules)
+select = ["E4", "E7", "E9", "F"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

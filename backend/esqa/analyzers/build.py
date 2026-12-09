@@ -31,8 +31,9 @@ class BuildAnalyzer(Analyzer):
                       cwd=workdir, timeout=p.config.build.timeout_s)
         log_path = self.ctx.work_dir / "build.log"
         log_path.write_text(f"$ {cmd}\n\n{res.stdout}\n{res.stderr}")
-        warnings = sum(1 for l in (res.stdout + res.stderr).splitlines() if ": warning:" in l)
-        errors = sum(1 for l in (res.stdout + res.stderr).splitlines() if ": error:" in l)
+        out_lines = (res.stdout + res.stderr).splitlines()
+        warnings = sum(1 for ln in out_lines if ": warning:" in ln)
+        errors = sum(1 for ln in out_lines if ": error:" in ln)
         out.metrics = {"executed": True, "command": cmd, "returncode": res.returncode, "duration_s": round(res.duration_s, 2),
                        "warnings": warnings, "errors": errors, "log": "build.log", "timed_out": res.timed_out}
         # memory usage summary printed by --print-memory-usage
