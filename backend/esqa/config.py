@@ -244,6 +244,11 @@ def load_config(root: Path, explicit: Path | None = None) -> ProjectConfig:
     path = explicit or find_config_file(root)
     if path is None:
         cfg = ProjectConfig()
+        # zero-config run: treat vendored code the way 'esqa init' would propose it (git submodules, library
+        # directories whose README says they hold external code, well-known packages under lib/ or vendor/)
+        from .initconfig import vendored_dirs
+
+        cfg.sources.third_party = [f"{p}/**" for p, _ in vendored_dirs(root)]
     else:
         raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         if not isinstance(raw, dict):

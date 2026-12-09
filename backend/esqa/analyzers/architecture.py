@@ -22,9 +22,77 @@ from ..knowledge import advice_for
 from ..models import Category, Confidence, Location
 from .base import Analyzer, AnalyzerOutput, register
 
+_STRIP = re.compile(r"/\*.*?\*/|//[^\n]*|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'", re.S)
+_IDENT = re.compile(r"[A-Za-z_]\w*")
+_NOT_TYPE = {"return", "if", "while", "for", "switch", "else", "case", "goto", "sizeof", "do", "defined"}
+
+
+def _hidden_uses(p, model, candidates) -> dict[str, tuple[str, int]]:
+    """Uses of otherwise unreferenced functions that the AST cannot see.
+
+    * the name is an argument of a macro invocation (registration macros such as ``DECL_COMMAND(fn, ...)``,
+      ``SYS_INIT(fn, ...)``, shell command tables) that stringify or paste it, so no expression refers to it;
+    * the name appears in a translation unit clang parsed with errors (a missing generated header such as
+      autoconf.h makes expressions invalid, and clang drops the calls inside them).
+
+    Declarations and the definitions of every function of that name are not uses. Returns key -> first use site.
+    """
+    if not candidates:
+        return {}
+    wanted = {f.name for f in candidates}
+    defs: dict[str, set[tuple[str, int]]] = defaultdict(set)
+    for f in model.functions.values():
+        if f.name in wanted:
+            defs[f.name].add((f.file, f.line))
+    error_units = getattr(model, "error_units", set())
+    sites: dict[str, list[tuple[str, int]]] = defaultdict(list)
+    for sf in p.first_party_files():
+        text = "\n".join(p.lines(sf.rel))
+        if not any(n in text for n in wanted):
+            continue
+        text = _STRIP.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+        for no, line in enumerate(text.split("\n"), 1):
+            names = wanted.intersection(_IDENT.findall(line))
+            for name in names:
+                if (sf.rel, no) in defs[name]:
+                    continue
+                for m in re.finditer(rf"\b{re.escape(name)}\b", line):
+                    before = line[:m.start()]
+                    words = _IDENT.findall(before)
+                    after = line[m.end():].lstrip()
+                    if words and words[0] not in _NOT_TYPE and after.startswith("(") and \
+                            re.fullmatch(r"\s*(?:[A-Za-z_]\w*[\s*]+)+", before):
+                        continue                                # declaration or one-line definition
+                    in_macro = re.search(r"\b[A-Z_][A-Z0-9_]*\s*\([^()]*$", before) is not None
+                    # several definitions of one name are configuration alternatives (per-architecture files,
+                    # a static inline stub in a header for a disabled feature); a call bound to one of them in
+                    # the analysed configuration calls another in a different build
+                    if in_macro or sf.rel in error_units or len(defs[name]) > 1:
+                        sites[name].append((sf.rel, no))
+                        break
+    hidden: dict[str, tuple[str, int]] = {}
+    for f in candidates:
+        own = [s for s in sites.get(f.name, []) if not f.is_static or s[0] == f.file or not f.file.endswith((".c", ".cpp", ".cc"))]
+        if own:
+            hidden[f.key] = own[0]
+    return hidden
+
+
+# attributes that make a function reachable without a call: start-up sections run by the C runtime (AVR .initN,
+# .init_array, .preinit_array), constructors/destructors, 'used' / 'externally_visible' (and their usual macros)
+_ENTRY_ATTR = re.compile(r"section\s*\(\s*\"\.(?:init\d*|preinit_array|init_array|fini\d*|fini_array|ctors|dtors)\b"
+                         r"|\b(?:constructor|destructor|externally_visible|__visible|__used)\b|__attribute__\s*\(\(\s*used\b")
+
+
+def _entry_by_attribute(p, f) -> bool:
+    lines = p.lines(f.file)
+    head = " ".join(lines[max(0, f.line - 4):f.line])
+    return bool(_ENTRY_ATTR.search(head))
+
+
 ENTRY_PATTERNS = [
     r"^main$", r".*_IRQHandler$", r".*_Handler$", r"^SystemInit$", r"^vApplication\w*Hook$",
-    r"^vApplicationGet\w+Memory$", r"^_(sbrk|write|read|close|lseek|fstat|isatty|getpid|kill|exit|open|wait|unlink|times|stat|link|fork|execve|gettimeofday)$",
+    r"^vApplicationGet\w+Memory$", r"^(Default|Reset)_?Handler$", r"^_(sbrk|write|read|close|lseek|fstat|isatty|getpid|kill|exit|open|wait|unlink|times|stat|link|fork|execve|gettimeofday)$",
     r"^__io_(putchar|getchar)$", r"^HAL_\w*(Callback|MspInit|MspDeInit)$", r"^HAL_IncTick$", r"^HAL_InitTick$",
     r"^HAL_GetTick$", r"^assert_failed$", r"^Error_Handler$", r"^__libc_init_array$", r"^_init$", r"^_fini$",
     r"^SystemClock_Config$", r"^configureTimerForRunTimeStats$", r"^getRunTimeCounterValue$",
@@ -91,12 +159,11 @@ class ArchitectureAnalyzer(Analyzer):
         extra_entries = list(self.options.get("entry_points", []))
         entry_res = [re.compile(x) for x in ENTRY_PATTERNS + extra_entries]
         unused = []
-        for k, f in funcs.items():
-            if f.third_party:
-                continue
-            if callers.get(k) or f.address_taken:
-                continue
-            if any(r.match(f.name) for r in entry_res):
+        candidates = [f for k, f in funcs.items() if not f.third_party and not callers.get(k) and not f.address_taken
+                      and not any(r.match(f.name) for r in entry_res) and not _entry_by_attribute(p, f)]
+        hidden = _hidden_uses(p, model, candidates)
+        for f in candidates:
+            if hidden.get(f.key):
                 continue
             unused.append(f)
             out.findings.append(self.finding(

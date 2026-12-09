@@ -125,6 +125,7 @@ class CodeModel:
     used_headers: dict[str, dict[str, int]] = field(default_factory=dict)  # tu -> header -> refs
     module_refs: dict[tuple[str, str], int] = field(default_factory=dict)  # (from_module, to_module) -> refs
     parse_errors: list[str] = field(default_factory=list)
+    error_units: set[str] = field(default_factory=set)   # translation units clang parsed with errors
     tu_count: int = 0
     backend: str = "libclang"
 
@@ -601,6 +602,8 @@ def build_code_model(project: Project, jobs: int = 4, progress=None, cancel=None
             if progress:
                 progress(i / max(1, len(files)), f"AST: {rel}")
             model.parse_errors.extend(errs)
+            if errs:
+                model.error_units.add(rel)
             if tu is None:
                 continue
             model.tu_count += 1
