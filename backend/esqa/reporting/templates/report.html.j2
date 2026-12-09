@@ -396,6 +396,12 @@
   {% endfor %}
 </table>
 
+{% set expired_sup = (m.get('postprocess') or {}).get('expired_suppressions') or [] %}
+{% if expired_sup %}
+<div class="note small" style="margin-top:24px"><b>Süresi dolmuş / geçersiz bastırma kuralları ({{ expired_sup|length }}):</b>
+<ul>{% for e in expired_sup %}<li>{{ e }}</li>{% endfor %}</ul>
+Bu kurallar uygulanmamıştır; ilgili bulgular yeniden açık sayılır. <code>esqa.yml</code> içindeki <code>suppressions</code> kaydını yenileyin veya kaldırın.</div>
+{% endif %}
 {% if suppressed or dismissed %}
 <h2>Ek B – Bastırılan ve yanlış pozitif olarak işaretlenen bulgular</h2>
 <p class="small muted">Bu bulgular skora ve kalite kapısına dahil edilmez; gerekçeleriyle birlikte denetim izi için listelenmiştir.</p>

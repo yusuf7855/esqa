@@ -432,7 +432,10 @@ def create_app() -> FastAPI:
     @app.post("/api/projects/{pid}/triage", dependencies=auth)
     def set_triage(pid: str, body: TriageIn) -> dict:
         _get_project(pid)
-        res = st.store.set_triage(pid, body.fingerprint, body.state.value, body.comment, body.author)
+        try:
+            res = st.store.set_triage(pid, body.fingerprint, body.state.value, body.comment, body.author)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
         st.bump(pid)
         return res
 

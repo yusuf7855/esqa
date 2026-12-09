@@ -1,0 +1,438 @@
+# Kullanım Kılavuzu
+
+## İçindekiler
+
+1. [Temel kavramlar](#1-temel-kavramlar)
+2. [Hızlı başlangıç](#2-hızlı-başlangıç)
+3. [Proje yapılandırması (`esqa.yml`)](#3-proje-yapılandırması-esqayml)
+4. [Analizörler](#4-analizörler)
+5. [Derleme ve bellek analizi](#5-derleme-ve-bellek-analizi)
+6. [Komut satırı](#6-komut-satırı)
+7. [Web arayüzü](#7-web-arayüzü)
+8. [Bulgu yönetimi: triage, bastırma, sapma, yanlış pozitif](#8-bulgu-yönetimi)
+9. [Kalite skoru](#9-kalite-skoru)
+10. [Kalite kapısı](#10-kalite-kapısı)
+11. [Raporlar](#11-raporlar)
+12. [Standart uyumluluğu ve manuel inceleme](#12-standart-uyumluluğu-ve-manuel-inceleme)
+13. [Sınırlamalar](#13-sınırlamalar)
+
+---
+
+## 1. Temel kavramlar
+
+| Kavram | Açıklama |
+|---|---|
+| **Proje** | Analiz edilen firmware kaynak ağacı (yerel dizin veya git deposu) ve `esqa.yml` yapılandırması. |
+| **Analiz (run)** | Bir projenin belirli bir anda (tercihen bir commit'te) tüm analizörlerle incelenmesi. Sonuç; bulgular, metrikler, skor, standart durumu ve kalite kapısı kararıdır. |
+| **Bulgu (finding)** | Bir aracın raporladığı tek bir sorun: dosya, satır, açıklama, önem, güven, CWE / MISRA / CERT eşlemesi ve düzeltme önerisi. |
+| **Parmak izi** | Bulgunun kalıcı kimliği: kural + dosya + fonksiyon + *normalleştirilmiş kaynak satırı* (satır numarası değil). Kod yukarı/aşağı kaydığında değişmez; triage kararları ve baseline karşılaştırması bu kimlikle yapılır. |
+| **Baseline** | Karşılaştırma için kullanılan önceki analiz. Bulgular **yeni**, **mevcut** veya **düzeltilmiş** olarak işaretlenir. |
+| **Kalite kapısı** | Bir analizin (genellikle bir birleştirme isteğinin) geçip geçmediğine karar veren kurallar. CI'da başarısızlık birleştirmeyi engeller. |
+| **Triage** | Bir bulgu için insan kararı: *Açık, Onaylandı, Yanlış pozitif, Kabul edilen risk, Düzeltilmeyecek, Düzeltildi*. |
+| **Sapma (deviation)** | MISRA anlamında gerekçeli, onaylı kural ihlali kaydı. |
+| **Üçüncü taraf kod** | HAL, CMSIS, FreeRTOS, lwIP vb. Varsayılan olarak kalite bulguları raporlanmaz (skora ve kapıya girmez), fakat SBOM'a ve bilinen zafiyet analizine dahildir. |
+
+---
+
+## 2. Hızlı başlangıç
+
+### Komut satırı
+
+```bash
+cd firmware/
+esqa init                       # proje yapısını algılayıp esqa.yml oluşturur
+esqa analyze . --format html,pdf,sarif
+```
+
+Konsolda özet, en önemli bulgular ve kalite kapısı sonucu yazılır; raporlar `.esqa/reports/` altına üretilir.
+Sonuçlar yerel veritabanına kaydedilir; sonraki analiz otomatik olarak öncekiyle karşılaştırılır.
+
+### Web arayüzü
+
+```bash
+esqa serve --host 0.0.0.0 --port 8000       # veya: docker compose up -d
+```
+
+1. **Projeler** ekranında *Proje ekle*: yerel dizin yolu veya git deposu URL'si (+ dal).
+2. Üst çubuktaki **Analizi Çalıştır** düğmesi: baseline seçimi (önceki analiz, ana dalın son analizi, `origin/<ana dal>`
+   ile birleşme tabanı, bir önceki commit), derleme açık/kapalı, depo projelerinde dal/commit.
+3. İlerleme çubuğu analizör bazında canlı ilerler; bitince Genel Bakış sayfası açılır.
+
+---
+
+## 3. Proje yapılandırması (`esqa.yml`)
+
+Dosya proje kökündedir (`esqa.yml`, `esqa.yaml`, `.esqa.yml`) ve firmware ile birlikte git'te tutulmalıdır; böylece
+geliştirici, CI ve sunucu aynı kuralları kullanır. Tüm alanlar isteğe bağlıdır. Arayüzde **Ayarlar → Yapılandırma**
+sekmesinden de düzenlenebilir (kaydetmeden önce doğrulanır).
+
+```yaml
+project:
+  name: wmu-firmware
+  version: 1.4.0
+  target:
+    mcu: STM32F767ZI
+    cpu: cortex-m7            # derleyici/clang hedef bayrakları buradan türetilir
+    toolchain: arm-none-eabi  # auto | arm-none-eabi | host
+
+sources:
+  include: ["Core/**", "App/**", "Middlewares/**"]
+  exclude: ["Tests/**"]
+  third_party: ["Middlewares/**", "Drivers/**"]
+  include_dirs: [Core/Inc, App/Inc]        # boşsa compile_commands.json'dan / otomatik
+  defines: [STM32F767xx, USE_HAL_DRIVER]
+  analyze_third_party: false
+  module_depth: 0             # 0: dosya kökü = modül (uart.c + uart.h); N: dizin derinliği
+
+build:
+  command: make -j8 all       # ELF, map ve .su/.ci dosyalarını üreten komut
+  compile_commands: build/compile_commands.json
+  elf: build/fw.elf
+  map: build/fw.map
+  stack_usage_dir: build/obj
+
+memory:
+  freertos_config: Core/Inc/FreeRTOSConfig.h
+  runtime_stats: test/vTaskList.txt   # isteğe bağlı: hedeften alınmış vTaskList / run-time stats
+  regions: []                 # linker betiği dışındaki bellek bölgelerini elle tanımlama
+
+thresholds:
+  ccn_warning: 10
+  ccn_error: 20
+  function_stack_warning: 512
+  task_stack_margin_pct: 20
+  ram_warning_pct: 80
+  flash_warning_pct: 85
+
+analyzers:
+  semgrep: true
+  gitleaks: { enabled: true, options: { scan_history: true } }
+  clang_tidy: { timeout_s: 1800 }
+
+standards: [MISRA-C:2012, CERT-C, CWE, EN-50716, IEC-62443]
+
+quality_gate:
+  only_new: true
+  max_new: { critical: 0, high: 0 }
+  max_total: { critical: 0 }
+  min_score: 60
+  max_ram_pct: 90
+  max_flash_pct: 90
+  block_on_secrets: true
+  block_on_cycles: false
+
+suppressions:
+  - rule: "misra-c2012-11.4"
+    path: "Core/Src/stm32f7xx_hal_msp.c"
+    reason: "Donanım yazmaç erişimi – DEV-012 sapma kaydı"
+    author: "a.yilmaz"
+    expires: "2027-06-30"
+```
+
+### Alan başvurusu
+
+| Bölüm / alan | Varsayılan | Açıklama |
+|---|---|---|
+| `sources.include` / `exclude` | `["**"]` / `[]` | Glob kalıpları. `build/`, `Debug/`, `Release/`, `.git/`, `.esqa/` her zaman hariçtir. |
+| `sources.third_party` | `[]` | Ek üçüncü taraf kalıpları. Varsayılanlar: `Middlewares/`, `Drivers/CMSIS`, `Drivers/STM32*_HAL_Driver`, `FreeRTOS/Source`, `lwip`, `mbedtls`, `third_party`, `vendor`, `external`. |
+| `sources.extensions` | `.c .h .cpp .hpp .cc .cxx .hh .hxx` | Analiz edilen uzantılar. |
+| `build.command` | – | Analiz başında çalışan derleme komutu (`build.workdir` içinde, `build.timeout_s` süre sınırıyla). |
+| `build.cflags` | `[]` | compile_commands.json yoksa analizörlere verilen ek bayraklar. |
+| `memory.stack_type_size` | `4` | `sizeof(StackType_t)` – FreeRTOS görev stack'i kelime cinsinden verildiği için. |
+| `memory.isr_stack_bytes` | otomatik | Ana stack (MSP) boyutu; linker sembollerinden (`_Min_Stack_Size`, `_estack`) okunur. |
+| `thresholds.*` | yukarıdaki gibi | Karmaşıklık, fonksiyon uzunluğu (`nloc_warning`), parametre (`params_warning`), iç içe derinlik, tekrar (`duplication_min_tokens/lines`), stack, RAM/Flash, fan-out, global erişim eşikleri. |
+| `analyzers.<ad>` | hepsi açık | `true/false` veya `{enabled, options, timeout_s}`. |
+| `standards` | hepsi | Değerlendirilecek standartlar (rapor ve skor). |
+| `components` | `[]` | SBOM'a elle eklenecek bileşenler: `{name, version, supplier, license, path, purl}`. |
+
+---
+
+## 4. Analizörler
+
+Analizörler bağımlılık sırasına göre ve birbirinden bağımsız olanlar **paralel** çalışır. Kurulu olmayan bir araç
+analizi durdurmaz: o analizör "çalışmadı" olarak işaretlenir ve ona bağlı standart kontrolleri *değerlendirilmedi* olur.
+
+| Analizör | Araç | Ne bulur | Seçenekler (`options`) |
+|---|---|---|---|
+| `build` | proje derleme komutu | ELF/map/.su/.ci üretimi, derleyici uyarıları | – |
+| `cppcheck` | cppcheck | Bellek, sınır, NULL, başlatılmamış değişken, ölü kod, kullanılmayan fonksiyon | `exhaustive: true`, `extra_args: [...]` |
+| `misra` | cppcheck MISRA eklentisi | MISRA C:2012 kural ihlalleri (kategori ile) | – (cppcheck ile birlikte çalışır) |
+| `clang_tidy` | clang-tidy | CERT, bugprone, clang static analyzer (yol duyarlı) | `checks: "-*,cert-*,..."` |
+| `gcc` | GCC (hedef veya host) | Katı uyarı seti (`-Wconversion`, `-Wshadow`, `-Wcast-align` ...) | `strict`, `extra_warnings`, `cxx` |
+| `gcc_analyzer` | GCC `-fanalyzer` | Yol duyarlı: use-after-free, double free, sızıntı, NULL, taşma | – |
+| `semgrep` | semgrep + esqa kural seti | Güvensiz desenler, protokol uzunluk alanı doğrulaması, zayıf kripto/rastgele, format dizgisi, sabit anahtar | `extra_configs: [kurallar/]` |
+| `gitleaks` | gitleaks | Parola, anahtar, token (kaynak ve isteğe bağlı git geçmişi) | `scan_history: true` |
+| `complexity` | lizard | Döngüsel karmaşıklık, uzunluk, parametre, iç içe derinlik | – (eşikler `thresholds`) |
+| `duplication` | esqa (token tabanlı) | Kopyala-yapıştır kod blokları | `min_tokens`, `min_lines`, `normalize` |
+| `architecture` | esqa + libclang | Çağrı grafiği, modül bağımlılığı, döngüsel bağımlılık, global değişkenler, kullanılmayan fonksiyon, özyineleme, fan-out | `entry_points: [regex]` |
+| `insecure_api` | esqa | `gets`, `strcpy`, `sprintf`, `strtok`, `atoi` ... (CERT MSC24-C / STR07-C) | `banned: {fonksiyon: alternatif}` |
+| `concurrency` | esqa | ISR ↔ görev ve görev ↔ görev paylaşılan veri, `volatile` eksikliği, kritik bölge dışı erişim | `isr_patterns`, `task_entries` |
+| `memory` | esqa (ELF + map + linker betiği) | RAM/Flash kullanımı, bölge/bölüm/modül/sembol dağılımı, heap/stack ayrımı | – |
+| `stack` | esqa (`.su`/`.ci` + çağrı grafiği) | Fonksiyon başına ve en kötü yol stack kullanımı, özyineleme / dolaylı çağrı uyarıları | `optimization`, `external_stack` |
+| `freertos` | esqa | Görevler, stack boyutları ve marjları, öncelikler, heap şeması, CPU yükü (runtime stats ile) | `context_overhead`, `cpu_load_warning_pct` |
+| `sbom` | esqa | Üçüncü taraf bileşenler (FreeRTOS, CMSIS, HAL, lwIP, mbedTLS, FatFs, cJSON, TinyUSB) + araç zinciri, CycloneDX 1.5 | `include_toolchain` |
+| `dependency_vulns` | esqa çevrimdışı veritabanı (+ OSV.dev) | Bileşen sürümlerine göre bilinen CVE'ler, port koşulları | `extra_db`, `ignore`, `online` |
+
+Analizör sonuçları birleştirilir: aynı hatayı birden fazla araç raporlarsa tek bulgu olur ("ayrıca raporlayan"
+listesiyle) ve güven derecesi yükselir.
+
+---
+
+## 5. Derleme ve bellek analizi
+
+Bellek ve stack analizinin doğru olması için firmware'in **gerçekten derlenmesi** gerekir:
+
+1. **Derleme bayrakları** (GCC/ARM GCC):
+   * `-fstack-usage -fcallgraph-info=su` → her nesne dosyası için `.su` (fonksiyon stack'i) ve `.ci` (çağrı grafiği)
+   * `-Wl,-Map=build/fw.map,--cref` → bellek haritası
+2. `esqa.yml` → `build.command`, `build.elf`, `build.map`, `build.stack_usage_dir`.
+3. **compile_commands.json** önerilir (Make için `bear -- make`, CMake için `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON`);
+   clang-tidy, cppcheck ve kod modeli derleyicinin gördüğü include/define'larla çalışır.
+
+Derleme komutu verilmezse esqa, bilinen bayraklarla kendi kopyasında `.su/.ci` dosyalarını üretmeye çalışır
+(`stack` analizörü, yalnız derlenebilen dosyalar için), ELF yoksa RAM/Flash raporlanmaz.
+
+**FreeRTOS görev stack analizi:** `xTaskCreate` / `xTaskCreateStatic` çağrılarından görev giriş fonksiyonu, stack
+boyutu (kelime × `stack_type_size`) ve önceliği okunur; giriş fonksiyonundan başlayan en kötü çağrı yolunun stack
+kullanımı + bağlam saklama payı (`context_overhead`, FPU'lu çekirdekte 200 B) ile karşılaştırılır. Durumlar:
+*yeterli*, *düşük marj* (marj < `task_stack_margin_pct`), *taşma*, *bilinmiyor* (dolaylı çağrı / eksik veri),
+*sınırsız* (özyineleme).
+
+**CPU zamanlama değerlendirmesi:** Statik analiz WCET hesaplamaz. esqa; karmaşıklık, en kötü çağrı derinliği,
+görev öncelikleri ve (sağlanmışsa) hedeften alınan `vTaskGetRunTimeStats` çıktısıyla görev başına CPU yükünü gösterir
+ve `cpu_load_warning_pct` aşılırsa uyarır. Kesin zamanlama garantisi için ölçüm veya WCET aracı gerekir.
+
+---
+
+## 6. Komut satırı
+
+Genel seçenek: `--db <URL>` (varsayılan: `$ESQA_DB_URL` veya yerel SQLite).
+
+| Komut | Amaç | Örnek |
+|---|---|---|
+| `esqa init [yol]` | Proje yapısını algılayıp `esqa.yml` üretir (`--force` üzerine yazar) | `esqa init .` |
+| `esqa doctor` | Kurulu araçları ve sürümlerini gösterir | `esqa doctor` |
+| `esqa analyze [yol]` | Analiz + rapor + kalite kapısı (çıkış kodu) | `esqa analyze . -f html,sarif --baseline git:origin/main` |
+| `esqa ci [yol]` | CI için: sağlayıcıyı algılar, baseline seçer, sabit adlı raporlar, MR/PR yorumu | `esqa ci . -o esqa-reports` |
+| `esqa report <run>` | Kayıtlı analizden rapor üretir | `esqa report 20261209-083001-1289b1 -f pdf` |
+| `esqa gate <run>` | Kayıtlı analiz için kalite kapısı | `esqa gate fw:latest` |
+| `esqa compare <base> <head>` | İki analizi karşılaştırır (yeni / düzeltilen) | `esqa compare r1 r2 --top 30` |
+| `esqa serve` | Web arayüzü + REST API | `esqa serve --host 0.0.0.0` |
+| `esqa install-hook [yol]` | git kancası: `post-commit` (her commit'te analiz) veya `pre-push` (yeni kritik/yüksek bulguda push engeli) | `esqa install-hook --type pre-push` |
+| `esqa triage <proje> <parmak izi> <durum>` | Triage kararı (`--comment` zorunlu: yanlış pozitif / kabul edilen risk / düzeltilmeyecek) | `esqa triage fw 3f2a… false_positive --comment "..."` |
+| `esqa projects list|add|remove` | Kayıtlı projeler | `esqa projects add ./fw --repo https://... --branch main` |
+| `esqa runs <proje>` | Analiz geçmişi | `esqa runs fw --limit 20` |
+| `esqa evaluate [yol]` | `expected_findings.yaml`'a göre doğruluk ölçümü | `esqa evaluate samples/demo-firmware --out rapor.md` |
+
+`<run>` olarak şunlar verilebilir: çalıştırma kimliği (`20261209-083001-1289b1`), `<proje>:latest` (projenin son
+tamamlanmış analizi), `latest` (veritabanında yalnızca bir proje varsa) veya bir `*.esqa.json` rapor dosyası.
+
+**Çıkış kodları:** `0` geçti · `1` kalite kapısı başarısız · `2` hata (analiz hatası, bulunamayan çalıştırma, geçersiz
+argüman, gerekçesiz triage kararı). CI betiklerinde `1` ile `2` ayrı ele alınmalıdır: `2` bir yapılandırma/altyapı
+sorunudur, kod kalitesi kararı değildir.
+
+### `analyze` seçenekleri
+
+| Seçenek | Açıklama |
+|---|---|
+| `-f, --format` | `json, html, pdf, sarif, gitlab, junit, cyclonedx, csv, md, all` |
+| `-o, --out` | Rapor dizini (varsayılan `<proje>/.esqa/reports`) |
+| `--baseline` | `auto` (aynı dalın / ana dalın son analizi), `none`, `<run-id>`, `<run.json>`, `branch:<dal>`, `git:<ref>` |
+| `--only`, `--skip` | Analizör alt kümesi (virgülle) |
+| `--no-build` | `build.command` çalıştırılmaz |
+| `-j, --jobs` | Paralel iş sayısı |
+| `--no-store` | Sonuç veritabanına yazılmaz |
+| `--no-fail` | Kapı başarısız olsa da çıkış kodu 0 |
+| `--upload <URL>` / `--token` | Sonucu merkezi esqa sunucusuna gönderir (CI → sunucu) |
+| `--server <URL>` | `branch:<dal>` baseline'ını sunucudan alır |
+| `--json-summary <dosya>` | Özet + kapı sonucunu makine okunur yazar |
+
+**`git:<ref>` baseline:** `<ref>` ile mevcut HEAD'in birleşme tabanı (merge-base) geçici bir git worktree'de **aynı
+yapılandırmayla** analiz edilir ve sonuç `.esqa/baselines/` altında önbelleğe alınır. Birleştirme isteklerinde "bu
+dalın getirdiği yeni bulgular" için en doğru yöntemdir.
+
+---
+
+## 7. Web arayüzü
+
+Sol menüdeki sayfalar ve içerikleri:
+
+| Sayfa | İçerik |
+|---|---|
+| **Genel Bakış** | Kalite skoru ve harf notu, önceki analize göre değişim (KPI kartları: açık bulgu, kritik güvenlik, MISRA, derleyici uyarısı, ölü kod, tekrar, karmaşıklık), skor eğilimi, önem dağılımı, kategori dağılımı, RAM/Flash kullanım göstergeleri, standart durum listesi, en önemli bulgular, kalite kapısı kartı |
+| **Kod Kalitesi** | MISRA/CERT, derleyici uyarıları, ölü kod, işaretçi/bellek hataları, tekrar blokları, karmaşıklık tablosu (en karmaşık fonksiyonlar) |
+| **Mimari** | Modül bağımlılık grafiği (döngüler vurgulu), çağrı grafiği (fonksiyon odaklı, derinlik seçimli), global değişkenler ve erişen fonksiyonlar, mimari bulgular |
+| **Bellek Analizi** | Bellek bölgeleri (RAM/Flash/CCM/DTCM ...), modül bazında RAM/Flash, FreeRTOS görevleri (stack, marj, öncelik, durum), fonksiyon stack kullanımı ve en kötü yol, en büyük semboller, bölümler |
+| **Güvenlik** | CWE dağılımı, bulgu türleri, güvensiz API kullanımı, protokol doğrulama, eşzamanlılık, bağımlılık zafiyetleri, SBOM, gizli bilgiler, IEC 62443 kontrolleri |
+| **Standartlar** | Her standardın durumu (*uyumlu / kısmi / uyumsuz / değerlendirilmedi*), kontrol listesi (geçti / başarısız / uyarı / manuel / değerlendirilmedi / uygulanamaz), kanıt metni, ilgili bulgular, manuel inceleme formu, MISRA uyum matrisi |
+| **Bulgular** | Tüm bulgular: önem, kategori, araç, tür, dosya, CWE, standart, baseline durumu, triage durumuna göre filtre ve arama; filtreler URL'de saklanır (paylaşılabilir bağlantı). Satıra tıklayınca ayrıntı paneli: kod parçası, öneri, ilişkili konumlar, ayrıca raporlayan araçlar, triage formu ve geçmişi |
+| **Kaynak Kod** | Dosya ağacı (bulgu sayılarıyla) ve sözdizimi renklendirmeli kaynak; bulgular satır içinde gösterilir |
+| **Geçmiş** | Skor ve bulgu eğilimleri, analiz listesi (commit, dal, tetikleyici, kapı), iki analizi karşılaştırma (yeni / düzeltilen bulgular, metrik farkları) |
+| **Raporlar** | PDF / HTML / JSON / SARIF / GitLab / JUnit / CycloneDX / CSV indirme, CI şablonları, komut satırı örnekleri |
+| **Ayarlar** | Proje bilgileri, webhook URL'si, API anahtarı, `esqa.yml` düzenleyici, kurulu araçlar ve sürümleri |
+
+Önem dereceleri her yerde renk **ve** metinle gösterilir (renk körlüğü erişilebilirliği): Kritik, Yüksek, Orta,
+Düşük, Bilgi.
+
+---
+
+## 8. Bulgu yönetimi
+
+### 8.1 Önem ve güven
+
+| Önem | Anlam (örnek) |
+|---|---|
+| **Kritik** | Sömürülebilir bellek bozulması, bilinen kritik CVE, sabit anahtar, kesin stack taşması |
+| **Yüksek** | Use-after-free, NULL erişimi, tamsayı taşması, yarış durumu, güvensiz fonksiyon |
+| **Orta** | MISRA Required ihlali, şüpheli dönüşüm, yüksek karmaşıklık, düşük stack marjı |
+| **Düşük** | Advisory kurallar, stil, küçük bakım sorunları |
+| **Bilgi** | Bilgilendirme; ör. bu yapılandırmada uygulanamayan CVE |
+
+**Güven** (yüksek/orta/düşük) aracın kesinliğini gösterir; birden fazla aracın doğruladığı bulgular yüksek güvenlidir.
+Skor hesabında düşük güvenli bulgular daha az ağırlık taşır.
+
+### 8.2 Triage
+
+Bulgu ayrıntı panelinden (veya `esqa triage` ile) durum verilir. *Yanlış pozitif*, *Kabul edilen risk* ve
+*Düzeltilmeyecek* durumları **gerekçe zorunludur**; bu bulgular skora ve kalite kapısına girmez ama raporlarda
+gerekçesiyle görünür. Her değişiklik kim/ne zaman/eski-yeni durum/yorum olarak denetim izine yazılır. Karar parmak
+izine bağlıdır: kod kaydığında veya sonraki analizlerde geçerliliğini korur.
+
+### 8.3 Satır içi bastırma ve sapma
+
+Aynı satırda veya bir önceki satırda (yorum satırı olarak):
+
+```c
+strcpy(dst, src);   /* esqa-suppress(esqa:api.strcpy): kaynak 8 bayt sabit, hedef 16 bayt */
+
+/* esqa-deviation(Rule 11.4): Bellek eşlemli çevre birimi erişimi – DEV-012 */
+GPIOA->ODR = 1u;
+```
+
+* Parantez içinde kural kimliği, `tool:kural`, bulgu türü, `CWE-<n>`, `Rule x.y` / `MISRA x.y` veya `*` yazılabilir
+  (virgülle birden fazla). Gerekçe yazılmazsa "gerekçe belirtilmemiş" olarak raporlanır.
+* `esqa-deviation` MISRA uyum matrisinde ihlal yerine **sapma** olarak sayılır.
+* Araçların kendi sözdizimleri de tanınır: `NOLINT(...)` / `NOLINTNEXTLINE` (clang-tidy), `// cppcheck-suppress <id>`,
+  `nosemgrep`, `gitleaks:allow`.
+
+### 8.4 Yapılandırma ile bastırma
+
+`esqa.yml` → `suppressions`: kural/yol glob'u, isteğe bağlı satır, **gerekçe**, **yazar** ve **son geçerlilik tarihi**.
+Tarihi geçen (veya tarihi geçersiz yazılmış) bastırmalar uygulanmaz; analiz günlüğüne `UYARI:` satırı, HTML/PDF
+raporun ek bölümüne ve PR/MR özet yorumuna uyarı olarak yazılır – böylece geçici kabuller unutulmaz. Tarih
+`2027-06-30` veya `"2027-06-30"` biçiminde yazılabilir.
+
+### 8.5 Bilinen yanlış pozitif kalıpları
+
+`esqa/rules/false_positives.yaml` araçların gömülü kodda bilinen yanlış pozitiflerini tanımlar (ör. linker sembolleri
+arasında işaretçi karşılaştırması, vektör tablosundan çağrılan kesme işleyicilerinin "kullanılmıyor" görünmesi,
+CMSIS makro adları). Eşleşen bulgu ya **bastırılır** (gerekçesiyle raporda kalır) ya da **önemi düşürülür**.
+Projeye özel kalıplar:
+
+```yaml
+analyzers:
+  postprocess:
+    options:
+      false_positives:
+        - id: hal-tick-volatile
+          rule: "cppcheck:knownCondition*"
+          code: "HAL_GetTick\\(\\)"
+          reason: "HAL_GetTick() kesmede artan volatile sayaç döndürür"
+          action: suppress        # veya downgrade
+```
+
+Eşleme alanları: `rule` (glob), `path` (glob), `message`, `code` (kaynak satırı), `function` (düzenli ifade).
+
+---
+
+## 9. Kalite skoru
+
+Skor açıklanabilir ve denetlenebilir olacak şekilde basit tutulmuştur (hesap ayrıntısı her analizde "skor açıklaması"
+olarak saklanır):
+
+1. Her **aktif**, birinci taraf bulgu bir ceza üretir: `ağırlık(önem) × çarpan(güven)`
+   * ağırlık: Kritik 10, Yüksek 5, Orta 2, Düşük 0.5, Bilgi 0
+   * güven çarpanı: yüksek 1.0, orta 0.8, düşük 0.4
+2. Ceza kod boyutuna bölünür (KLOC, en az 1) ve kategori skoru `100 × e^(−yoğunluk / ölçek)` ile hesaplanır.
+   Ölçek: kalite 30, güvenlik 12, mimari 15, bellek 12 (güvenlik en katı).
+3. Bellek skoru RAM/Flash kullanımı uyarı eşiğini aşarsa ×0.85, hata eşiğini aşarsa ×0.6 ile çarpılır.
+4. Uyumluluk skoru seçili standartların kontrol geçme oranlarının ortalamasıdır.
+5. Genel skor ağırlıklı ortalamadır: güvenlik %30, kalite %25, bellek %15, mimari %15, uyumluluk %15.
+6. **Açık kritik güvenlik bulgusu varsa genel skor en fazla 59'dur** – bu durumdaki bir ürün diğer alanlar ne kadar
+   temiz olursa olsun "iyi" görünmemelidir.
+
+Notlar: A ≥ 90, B ≥ 80, C ≥ 70, D ≥ 60, E ≥ 40, F < 40.
+
+---
+
+## 10. Kalite kapısı
+
+| Ayar | Varsayılan | Anlam |
+|---|---|---|
+| `enabled` | `true` | |
+| `only_new` | `true` | Baseline varsa yalnızca **yeni** bulgular değerlendirilir (eski teknik borç birleştirmeyi engellemez). Baseline yoksa tüm bulgular. |
+| `max_new` | `{critical: 0, high: 0}` | Önem başına izin verilen yeni bulgu sayısı |
+| `max_total` | `{}` | Önem başına toplam sınır (baseline'dan bağımsız) |
+| `min_score` | – | En düşük genel skor |
+| `max_ram_pct`, `max_flash_pct` | – | Bellek kullanım sınırı (%) |
+| `block_on_secrets` | `true` | Gizli bilgi / sabit kimlik bilgisi bulgusu varsa başarısız |
+| `block_on_cycles` | `false` | Döngüsel modül bağımlılığı varsa başarısız |
+
+Kapı sonucu her koşul için gerçek değer ve sınırla birlikte raporlanır; engelleyen bulguların listesi JUnit, Markdown
+(MR yorumu) ve arayüzde gösterilir.
+
+---
+
+## 11. Raporlar
+
+| Biçim | Kullanım |
+|---|---|
+| **PDF / HTML** | Yönetim ve denetim raporu: özet, skor açıklaması, standart durumu ve uyarı notu, MISRA matrisi, bellek, mimari, güvenlik, SBOM, ayrıntılı bulgular (kod parçası ve öneriyle) |
+| **JSON** | Tam analiz sonucu (sunucuya yükleme, arşiv, baseline olarak kullanma) |
+| **SARIF 2.1.0** | GitHub code scanning, GitLab, Azure DevOps, IDE eklentileri, SonarQube içe aktarma |
+| **GitLab Code Quality** | MR diff görünümünde bulgular |
+| **JUnit XML** | CI test sekmesi (kapı koşulları ve bulgular test sonucu olarak) |
+| **CycloneDX 1.5** | SBOM + zafiyetler (VEX analiz durumuyla: *exploitable / not_affected*) |
+| **CSV** | Tablo işlemcide analiz |
+| **Markdown** | MR/PR yorumu, CI özet sayfası |
+
+SARIF ve CycloneDX çıktıları test paketinde resmî JSON şemalarına göre doğrulanır.
+
+---
+
+## 12. Standart uyumluluğu ve manuel inceleme
+
+Her standart, `esqa/standards/catalog.yaml` içinde **kontrollerden** oluşur:
+
+| Kontrol türü | Değerlendirme |
+|---|---|
+| `findings` | Seçiciye uyan aktif bulgu sayısı ≤ sınır → *geçti*; aksi halde *başarısız* (veya *uyarı*). Gerekli analizör çalışmadıysa **değerlendirilmedi**. |
+| `metric` | Ölçülen metrik hedefle karşılaştırılır (ör. en yüksek CCN ≤ `ccn_error`). Metrik yoksa *değerlendirilmedi*. |
+| `analyzer` | Gerekli analizörlerden en az biri çalıştı mı (süreç kanıtı). |
+| `manual` | İnsan incelemesi gerekir; kayıt yoksa **manuel**. |
+
+Manuel kontroller Standartlar sayfasında **İnceleme kaydet** ile kapatılır: sonuç (*geçti / başarısız / uygulanamaz*),
+inceleyen, yorum, kanıt bağlantısı (ör. doküman yönetim sistemindeki GEP). Kayıtlar projeye bağlıdır ve sonraki tüm
+analizlerde geçerlidir.
+
+Standart durumu: başarısız kontrol varsa **uyumsuz**; uyarı, manuel veya değerlendirilmemiş kontrol varsa **kısmi**;
+hepsi geçtiyse **uyumlu**; hiçbir kontrol değerlendirilemediyse **değerlendirilmedi**.
+
+> Bu durumlar bir *değerlendirme kanıtıdır*, sertifikasyon veya uygunluk beyanı değildir (bkz.
+> [standart araştırması](01-standartlar-arastirmasi.md)).
+
+---
+
+## 13. Sınırlamalar
+
+* Statik analiz tüm hataları bulamaz; "bulgu yok" hata olmadığını kanıtlamaz. Doğruluk ölçümü için bkz.
+  [doğruluk raporu](accuracy-report.md).
+* Derlenmeyen veya include/define bilgisi eksik projelerde araçlar daha az bulgu üretir ve daha çok yanlış pozitif verir;
+  `compile_commands.json` sağlanması önerilir.
+* İşlev işaretçileri ve dolaylı çağrılar çağrı grafiğinde çözümlenemeyebilir; bu durumda en kötü stack yolu
+  *bilinmiyor* olarak işaretlenir ve `stack.options.external_stack` ile elle tanımlanabilir.
+* Eşzamanlılık analizi sezgiseldir (FreeRTOS API'leri ve kesme işleyici adlandırma kuralları); kilitleme sırasını veya
+  bellek modelini tam doğrulamaz.
+* Bağımlılık zafiyet veritabanı esqa ile birlikte gelen seçilmiş bir listedir; güncel tarama için `online: true`
+  (OSV.dev) veya kurum veritabanı (`extra_db`) kullanılmalıdır.
+* CPU zamanlaması statik olarak kesin hesaplanmaz (bkz. bölüm 5).

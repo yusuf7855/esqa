@@ -19,6 +19,10 @@ from pathlib import Path
 from . import __version__
 
 EXIT_OK, EXIT_GATE, EXIT_ERROR = 0, 1, 2
+
+
+class UsageError(Exception):
+    """Invalid input or missing data: reported on stderr with exit code 2, never 1 (gate failure)."""
 FORMATS = ("json", "html", "pdf", "sarif", "gitlab", "junit", "cyclonedx", "csv", "md")
 _EXT = {"json": "esqa.json", "html": "html", "pdf": "pdf", "sarif": "sarif", "gitlab": "gl-code-quality.json",
         "junit": "junit.xml", "cyclonedx": "cdx.json", "csv": "csv", "md": "md"}
@@ -81,7 +85,7 @@ def _parse_formats(value: str | None) -> list[str]:
         return list(FORMATS)
     bad = [f for f in fmts if f not in FORMATS]
     if bad:
-        raise SystemExit(f"bilinmeyen rapor biçimi: {', '.join(bad)} (geçerli: {', '.join(FORMATS)}, all)")
+        raise UsageError(f"bilinmeyen rapor biçimi: {', '.join(bad)} (geçerli: {', '.join(FORMATS)}, all)")
     return fmts
 
 
@@ -255,9 +259,23 @@ def _load_run(spec: str, db: str | None):
     from .storage.db import Store
 
     store = Store(db)
+    if spec == "latest" or spec.endswith(":latest"):
+        pid = spec[:-len(":latest")] if spec != "latest" else None
+        if pid is None:
+            projects = store.list_projects()
+            if not projects:
+                raise UsageError("veritabanında kayıtlı proje yok; önce 'esqa analyze' çalıştırın")
+            if len(projects) > 1:
+                names = ", ".join(p.id for p in projects)
+                raise UsageError(f"birden fazla proje var; '<proje>:latest' kullanın (projeler: {names})")
+            pid = projects[0].id
+        row = store.latest_run(pid)
+        if row is None:
+            raise UsageError(f"'{pid}' projesinin tamamlanmış analizi yok")
+        spec = row.id
     run = store.get_run(spec)
     if run is None:
-        raise SystemExit(f"çalıştırma bulunamadı: {spec}")
+        raise UsageError(f"çalıştırma bulunamadı: {spec}")
     return refresh_run(run, store), store
 
 
@@ -469,7 +487,12 @@ def cmd_runs(args) -> int:
 
 def cmd_triage(args) -> int:
     store = _store(args)
-    res = store.set_triage(args.project, args.fingerprint, args.state, args.comment, args.author or os.environ.get("USER"))
+    try:
+        res = store.set_triage(args.project, args.fingerprint, args.state, args.comment,
+                               args.author or os.environ.get("USER"))
+    except ValueError as exc:
+        print(f"hata: {exc}", file=sys.stderr)
+        return EXIT_ERROR
     print(json.dumps(res, ensure_ascii=False))
     return EXIT_OK
 
@@ -551,19 +574,19 @@ def build_parser() -> argparse.ArgumentParser:
     ci_p.set_defaults(func=cmd_ci)
 
     r = sub.add_parser("report", help="kayıtlı bir analizden rapor üret")
-    r.add_argument("run", help="run kimliği veya run JSON dosyası")
+    r.add_argument("run", help="run kimliği, <proje>:latest, latest veya run JSON dosyası")
     r.add_argument("-f", "--format")
     r.add_argument("-o", "--out", default=".")
     r.add_argument("--name")
     r.set_defaults(func=cmd_report)
 
     g = sub.add_parser("gate", help="kalite kapısını değerlendir (çıkış kodu ile)")
-    g.add_argument("run", help="run kimliği veya run JSON dosyası")
+    g.add_argument("run", help="run kimliği, <proje>:latest, latest veya run JSON dosyası")
     g.set_defaults(func=cmd_gate)
 
     c = sub.add_parser("compare", help="iki analizi karşılaştır")
-    c.add_argument("base")
-    c.add_argument("head")
+    c.add_argument("base", help="run kimliği, <proje>:latest veya run JSON dosyası")
+    c.add_argument("head", help="run kimliği, <proje>:latest veya run JSON dosyası")
     c.add_argument("--top", type=int, default=30)
     c.set_defaults(func=cmd_compare)
 
@@ -626,6 +649,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return int(args.func(args) or 0)
+    except UsageError as exc:
+        print(f"hata: {exc}", file=sys.stderr)
+        return EXIT_ERROR
     except KeyboardInterrupt:
         return EXIT_ERROR
     except BrokenPipeError:

@@ -10,11 +10,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 CONFIG_FILENAMES = ("esqa.yml", "esqa.yaml", ".esqa.yml", ".esqa.yaml")
 
@@ -31,14 +32,19 @@ DEFAULT_THIRD_PARTY = [
 ]
 
 
-class TargetConfig(BaseModel):
+class _ConfigModel(BaseModel):
+    # YAML reads "version: 1.0" or "name: 2024" as numbers; configuration text fields accept them.
+    model_config = ConfigDict(coerce_numbers_to_str=True)
+
+
+class TargetConfig(_ConfigModel):
     mcu: str | None = None
     cpu: str | None = None  # e.g. cortex-m7
     toolchain: str = "auto"  # auto | arm-none-eabi | host
     word_size: int = 4
 
 
-class SourcesConfig(BaseModel):
+class SourcesConfig(_ConfigModel):
     include: list[str] = Field(default_factory=lambda: ["**"])
     exclude: list[str] = Field(default_factory=list)
     third_party: list[str] = Field(default_factory=list)
@@ -51,7 +57,7 @@ class SourcesConfig(BaseModel):
     module_depth: int = 0  # 0 = module per file stem (foo.c + foo.h); N = directory depth
 
 
-class BuildConfig(BaseModel):
+class BuildConfig(_ConfigModel):
     command: str | None = None  # optional build command executed before memory analysis
     workdir: str = "."
     timeout_s: int = 900
@@ -62,7 +68,7 @@ class BuildConfig(BaseModel):
     cflags: list[str] = Field(default_factory=list)
 
 
-class MemoryConfig(BaseModel):
+class MemoryConfig(_ConfigModel):
     regions: list[dict[str, Any]] = Field(default_factory=list)  # override MEMORY regions
     ram_regions: list[str] = Field(default_factory=lambda: ["RAM", "SRAM", "DTCM", "DTCMRAM", "RAM_D1", "RAM_D2", "RAM_D3", "SRAM1", "SRAM2", "CCMRAM", "ITCMRAM"])
     flash_regions: list[str] = Field(default_factory=lambda: ["FLASH", "ROM", "ITCM_FLASH", "FLASH_ITCM"])
@@ -72,7 +78,7 @@ class MemoryConfig(BaseModel):
     isr_stack_bytes: int | None = None  # main stack (MSP) size, auto from linker symbols
 
 
-class ThresholdConfig(BaseModel):
+class ThresholdConfig(_ConfigModel):
     ccn_warning: int = 10
     ccn_error: int = 20
     nloc_warning: int = 80
@@ -92,7 +98,7 @@ class ThresholdConfig(BaseModel):
     global_access_warning: int = 5
 
 
-class AnalyzerToggle(BaseModel):
+class AnalyzerToggle(_ConfigModel):
     enabled: bool = True
     options: dict[str, Any] = Field(default_factory=dict)
     timeout_s: int = 900
@@ -107,7 +113,7 @@ def _default_analyzers() -> dict[str, AnalyzerToggle]:
     return {n: AnalyzerToggle() for n in names}
 
 
-class QualityGateConfig(BaseModel):
+class QualityGateConfig(_ConfigModel):
     enabled: bool = True
     only_new: bool = True  # gate on findings that are new compared to the baseline
     max_new: dict[str, int] = Field(default_factory=lambda: {"critical": 0, "high": 0})
@@ -119,7 +125,7 @@ class QualityGateConfig(BaseModel):
     block_on_cycles: bool = False
 
 
-class SuppressionRule(BaseModel):
+class SuppressionRule(_ConfigModel):
     rule: str = "*"  # glob on rule_id
     path: str = "**"  # glob on file path
     line: int | None = None
@@ -127,8 +133,16 @@ class SuppressionRule(BaseModel):
     author: str | None = None
     expires: str | None = None  # ISO date, after which the suppression is ignored
 
+    @field_validator("expires", mode="before")
+    @classmethod
+    def _date_to_iso(cls, v: object) -> object:
+        # YAML turns an unquoted 2027-06-30 into a datetime.date; accept both spellings.
+        if isinstance(v, (date, datetime)):
+            return v.isoformat()[:10]
+        return v
 
-class ProjectConfig(BaseModel):
+
+class ProjectConfig(_ConfigModel):
     name: str | None = None
     description: str | None = None
     version: str | None = None

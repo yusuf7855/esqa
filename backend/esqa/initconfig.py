@@ -76,7 +76,7 @@ def generate_config(root: Path) -> str:
     defines = "\n".join(f"    - {x}" for x in d["defines"]) or "    []"
     elf_hint = '"Debug/*.elf"' if d["cubeide"] else "null"
     return f"""# esqa – Embedded Software Quality & Security Analyzer yapılandırması
-# Otomatik oluşturuldu (esqa init). Tüm alanlar isteğe bağlıdır; ayrıntı: docs/kullanim-kilavuzu.md
+# Otomatik oluşturuldu (esqa init). Tüm alanlar isteğe bağlıdır; ayrıntı: docs/03-kullanim-kilavuzu.md
 
 name: {d['name']}
 description: null

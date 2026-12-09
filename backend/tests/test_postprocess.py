@@ -182,7 +182,8 @@ def test_config_suppressions_with_expiry() -> None:
     assert [f.suppressed for f in fs] == [True, False, False, True]
     assert "(qa)" in fs[0].suppression_reason
     assert len(expired) == 2
-    assert any("expired" in e for e in expired) and any("invalid expiry" in e for e in expired)
+    assert any("süresi 2025" in e or "süresi" in e and "doldu" in e for e in expired)
+    assert any("geçersiz" in e for e in expired)
 
 
 def test_suppression_matches_misra_and_cwe_aliases() -> None:
@@ -260,3 +261,13 @@ def test_postprocess_end_to_end(tmp_path: Path) -> None:
     assert findings[0].severity == Severity.CRITICAL  # sorted by severity
     assert all(f.baseline_state == "new" for f in findings) and fixed == []
     assert by["esqa:api.strcpy"].snippet and by["esqa:api.strcpy"].extra["snippet_start"] == 2
+
+
+def test_config_accepts_yaml_scalars(tmp_path) -> None:
+    from esqa.config import load_config
+
+    (tmp_path / "esqa.yml").write_text(
+        "name: 2024\nversion: 1.0\nsuppressions:\n  - rule: esqa:api.gets\n    expires: 2027-06-30\n", encoding="utf-8")
+    cfg = load_config(tmp_path)
+    assert cfg.name == "2024" and cfg.version == "1.0"
+    assert cfg.suppressions[0].expires == "2027-06-30"

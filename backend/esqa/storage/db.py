@@ -496,6 +496,9 @@ class Store:
     def set_triage(self, project_id: str, fingerprint: str, state: str, comment: str | None = None,
                    author: str | None = None) -> dict:
         st = TriageState(state)
+        comment = (comment or "").strip() or None
+        if st.is_dismissed and not comment:
+            raise ValueError(f"'{st.value}' kararı için gerekçe (yorum) zorunludur")
         with self._lock, self.Session.begin() as s:
             row = s.scalars(select(TriageRow).where(TriageRow.project_id == project_id,
                                                     TriageRow.fingerprint == fingerprint)).first()

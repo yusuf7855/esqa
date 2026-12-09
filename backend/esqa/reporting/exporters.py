@@ -238,6 +238,11 @@ def to_markdown(run: RunResult, gate: GateResult | None = None, link: str | None
     if mem_parts:
         lines.append("")
         lines.append(" · ".join(mem_parts))
+    expired = (run.metrics.get("postprocess") or {}).get("expired_suppressions") or []
+    if expired:
+        lines.append("")
+        lines.append(f"⚠️ **{len(expired)} bastırma kuralının süresi dolmuş veya tarihi geçersiz** – ilgili bulgular yeniden açık:")
+        lines.extend(f"- {e}" for e in expired[:10])
     if gate:
         lines.append("")
         lines.append(f"**{gate.summary()}**")

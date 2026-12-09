@@ -138,6 +138,11 @@ def test_analysis_findings_triage_and_baseline(client: TestClient, project: dict
     assert one["total"] == 1
     assert client.get(f"/api/runs/{rid}/findings", params={"q": "gets"}).json()["total"] >= 1
 
+    # dismissing without a justification is refused (audit trail)
+    no_reason = client.post(f"/api/projects/{pid}/triage", json={"fingerprint": gets["fingerprint"],
+                                                                 "state": "false_positive", "comment": "  "})
+    assert no_reason.status_code == 422 and "gerekçe" in no_reason.json()["detail"]
+
     # triage: dismissing a finding removes it from the active list and from the gate
     t = client.post(f"/api/projects/{pid}/triage", json={"fingerprint": gets["fingerprint"],
                                                          "state": "accepted_risk", "comment": "bootloader only"})

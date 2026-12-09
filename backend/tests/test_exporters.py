@@ -28,7 +28,8 @@ jsonschema = pytest.importorskip("jsonschema")
 @pytest.fixture(scope="module")
 def run(tmp_path_factory: pytest.TempPathFactory) -> RunResult:
     root = write_tree(tmp_path_factory.mktemp("fw"), {
-        "esqa.yml": FAST_CONFIG + "suppressions:\n  - rule: esqa:api.strcpy\n    reason: reviewed\n",
+        "esqa.yml": FAST_CONFIG + "suppressions:\n  - rule: esqa:api.strcpy\n    reason: reviewed\n"
+                    "  - rule: esqa:api.gets\n    reason: old waiver\n    expires: 2020-01-31\n",
         "src/main.c": MAIN_C, "src/util.c": UTIL_C, "src/util.h": UTIL_H,
         "Middlewares/Third_Party/FreeRTOS/Source/include/task.h": '#define tskKERNEL_VERSION_NUMBER "V10.2.1"\n',
         "Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM4_MPU/port.c": "int p;\n",
@@ -125,6 +126,14 @@ def test_markdown_with_partial_memory_summary(run: RunResult) -> None:
     r.summary.ram_used, r.summary.ram_total = 1000, 4000
     r.summary.flash_used = r.summary.flash_total = None
     assert "RAM: 1,000 / 4,000 B (%25.0)" in ex.to_markdown(r)
+
+
+def test_expired_suppression_is_reported(run: RunResult, gate) -> None:
+    gets = next(f for f in run.findings if f.rule_id == "esqa:api.gets")
+    assert not gets.suppressed  # expired waiver no longer applies
+    assert any("UYARI" in line and "2020-01-31" in line for line in run.log)
+    assert "2020-01-31" in ex.to_markdown(run, gate)
+    assert "Süresi dolmuş" in render_html(run, gate)
 
 
 def test_json_roundtrip(run: RunResult) -> None:

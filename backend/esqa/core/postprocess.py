@@ -334,10 +334,11 @@ def apply_config_suppressions(config: ProjectConfig, findings: list[Finding], to
         if s.expires:
             try:
                 if date.fromisoformat(str(s.expires)) < today:
-                    expired.append(f"suppression '{s.rule}' on '{s.path}' expired on {s.expires}")
+                    expired.append(f"'{s.rule}' kuralı için '{s.path}' bastırmasının süresi {s.expires} tarihinde doldu; "
+                                   "bulgular yeniden etkin")
                     continue
             except ValueError:
-                expired.append(f"suppression '{s.rule}': invalid expiry date '{s.expires}'")
+                expired.append(f"'{s.rule}' kuralı için bastırmanın bitiş tarihi geçersiz ('{s.expires}'); bastırma uygulanmadı")
                 continue
         for f in findings:
             if f.suppressed:
