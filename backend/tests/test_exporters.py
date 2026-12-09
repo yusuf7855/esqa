@@ -154,3 +154,25 @@ def test_pdf_report(run: RunResult, gate) -> None:
 
     pdf = render_pdf(run, gate)
     assert pdf[:5] == b"%PDF-" and len(pdf) > 5000
+
+
+@pytest.mark.parametrize("url", ["file:///etc/passwd", "http://127.0.0.1:9/x.png", "https://example.invalid/a.css"])
+def test_pdf_renderer_fetches_no_external_resources(url: str) -> None:
+    pytest.importorskip("weasyprint")
+    from esqa.reporting.html import _offline_url_fetcher
+
+    with pytest.raises(ValueError):
+        _offline_url_fetcher()(url)
+
+
+def test_pdf_renderer_keeps_data_uris() -> None:
+    pytest.importorskip("weasyprint")
+    from esqa.reporting.html import _offline_url_fetcher
+
+    resource = _offline_url_fetcher()("data:text/plain;base64,aGk=")
+    try:
+        body = resource["string"] if isinstance(resource, dict) else resource.read()
+    finally:
+        if hasattr(resource, "close"):
+            resource.close()
+    assert body == b"hi"

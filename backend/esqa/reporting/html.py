@@ -148,4 +148,27 @@ def render_pdf(run: RunResult, gate: GateResult | None = None, detail_limit: int
     except ImportError as exc:  # pragma: no cover - optional dependency
         raise RuntimeError("PDF çıktısı için 'weasyprint' paketi gerekli: pip install 'esqa[pdf]'") from exc
     doc = render_html(run, gate, for_pdf=True, detail_limit=detail_limit)
-    return HTML(string=doc, base_url=str(_TEMPLATES)).write_pdf()
+    return HTML(string=doc, base_url=str(_TEMPLATES), url_fetcher=_offline_url_fetcher()).write_pdf()
+
+
+def _offline_url_fetcher():
+    """A WeasyPrint URL fetcher that loads nothing but ``data:`` URIs.
+
+    The report template is self-contained (inline CSS and SVG). Its text comes from the
+    analysed repository (file names, tool messages, code excerpts) and is escaped, but the
+    renderer must not open files or network connections even if markup slipped through:
+    on a report server that would read local files into the PDF or reach internal hosts,
+    and on an air-gapped runner every fetch waits for its connection to time out.
+    """
+    try:
+        from weasyprint.urls import URLFetcher  # weasyprint >= 70
+    except ImportError:  # pragma: no cover - weasyprint 60-69: plain function fetchers
+        from weasyprint import default_url_fetcher
+
+        def fetch(url, *args, **kwargs):
+            if not url.startswith("data:"):
+                raise ValueError(f"external resource blocked in report: {url[:80]}")
+            return default_url_fetcher(url, *args, **kwargs)
+
+        return fetch
+    return URLFetcher(allowed_protocols={"data"})

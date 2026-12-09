@@ -77,6 +77,18 @@ class ProcResult:
     timed_out: bool = False
 
 
+# Environment every external tool runs with. ESQA is used on air-gapped build servers and
+# in containers without a network route: a tool that "phones home" there waits for its
+# connection to time out. Semgrep's update check alone held every analysis 60-100 s in
+# the Docker image (``semgrep --version`` blocks on it). Values the caller's environment
+# already sets win, so an operator can still turn a check back on.
+_TOOL_ENV = {
+    "LC_ALL": "C.UTF-8",
+    "SEMGREP_ENABLE_VERSION_CHECK": "0",
+    "SEMGREP_SEND_METRICS": "off",
+}
+
+
 def run_cmd(
     cmd: list[str],
     cwd: Path | str | None = None,
@@ -87,7 +99,8 @@ def run_cmd(
     """Run a command, never raising for non-zero exit codes or timeouts."""
     t0 = time.monotonic()
     full_env = os.environ.copy()
-    full_env.setdefault("LC_ALL", "C.UTF-8")
+    for key, value in _TOOL_ENV.items():
+        full_env.setdefault(key, value)
     if env:
         full_env.update(env)
     log.debug("run: %s (cwd=%s)", " ".join(cmd), cwd)

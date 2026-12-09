@@ -125,7 +125,20 @@ jobs:
           tags: esqa:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Smoke test (CI mode on the sample firmware)
+      # --network none: an analysis must not need the network (air-gapped build servers). A tool
+      # that reaches out anyway waits for its connection to time out, so the step has a time
+      # limit and the check below fails on any tool error.
+      - name: Smoke test (sample firmware, no network)
         run: |
-          docker run --rm -v "$PWD/samples/demo-firmware:/src" -w /src --user root esqa:ci \
-            analyze . --baseline none --format json,sarif --out /tmp/out --no-store --no-fail
+          mkdir -p smoke && chmod 777 smoke
+          timeout 900 docker run --rm --network none -v "$PWD/samples/demo-firmware:/src" -v "$PWD/smoke:/out" \
+            -w /src --user root esqa:ci \
+            analyze . --baseline none --format json,sarif --out /out --no-store --no-fail
+          python3 - <<'EOF'
+          import glob, json, sys
+          run = json.load(open(glob.glob("smoke/*.esqa.json")[0]))
+          bad = {t["name"]: t.get("error") for t in run["tools"] if t.get("enabled") and (t.get("error") or not t.get("ran"))}
+          print(f"{len(run['findings'])} findings, score {run['score']['overall']}")
+          if run["status"] != "completed" or bad:
+              sys.exit(f"status={run['status']} tool problems: {bad}")
+          EOF

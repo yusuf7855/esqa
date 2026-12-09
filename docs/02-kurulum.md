@@ -283,6 +283,12 @@ esqa analiz sırasında **internete ihtiyaç duymaz**: zafiyet veritabanı (`esq
 kuralları pakete gömülüdür; semgrep yerel kural dosyalarıyla ve telemetri kapalı çalışır. OSV.dev sorgusu yalnızca
 `dependency_vulns.options.online: true` ile açılır.
 
+esqa, çağırdığı her araca `SEMGREP_ENABLE_VERSION_CHECK=0` ve `SEMGREP_SEND_METRICS=off` verir; Docker imajında
+da bu değişkenler tanımlıdır. Bunlar olmadan semgrep, sürüm sorgusunda (`semgrep --version`, araç keşfi ve
+`esqa doctor` bunu çağırır) güncelleme sunucusuna bağlanmaya çalışır. Dışarıya yolu olmayan bir ağda bağlantı zaman
+aşımına uğrayana kadar bekler ve her analiz 60–100 s gecikir. Ortamda aynı değişken önceden tanımlıysa esqa onu
+değiştirmez.
+
 İmajı internet erişimli bir makinede oluşturup taşıyın:
 
 ```bash
