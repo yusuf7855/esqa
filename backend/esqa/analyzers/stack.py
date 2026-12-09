@@ -85,21 +85,32 @@ class StackAnalyzer(Analyzer):
             (a for e in list(p.compile_db.values())[:20] for a in e.arguments if re.match(r"-O[0-3sgz]$", a)), "-Os")
         files = [f.rel for f in p.sources(include_third_party=True, headers=False)]
 
+        # The work directory persists between runs: outputs of files that are no longer analysed, or that fail to
+        # compile in this run, must not be read as current results.
+        for stale in out_dir.iterdir():
+            if stale.suffix in (".o", ".su", ".ci"):
+                stale.unlink(missing_ok=True)
+
         def one(rel: str):
             obj = out_dir / (rel.replace("/", "__") + ".o")
             cmd = [p.toolchain.cc or "gcc", "-c", opt, "-fstack-usage", "-fcallgraph-info=su", "-w",
                    "-ffunction-sections", "-o", str(obj)] + _flags_for(p, rel) + [str(p.root / rel)]
-            return rel, run_cmd(cmd, cwd=p.root, timeout=self.timeout)
+            return rel, obj, run_cmd(cmd, cwd=p.root, timeout=self.timeout)
 
         failures = 0
+        su: list[Path] = []
+        ci: list[Path] = []
         with ThreadPoolExecutor(max_workers=max(1, self.ctx.jobs)) as ex:
-            for i, (rel, res) in enumerate(ex.map(one, files)):
+            for i, (rel, obj, res) in enumerate(ex.map(one, files)):
                 self.ctx.progress(self.name, 0.5 * i / max(1, len(files)), f"stack: {rel}")
                 if res.returncode != 0:
                     failures += 1
+                    continue
+                su += [x for x in (obj.with_suffix(".su"),) if x.is_file()]
+                ci += [x for x in (obj.with_suffix(".ci"),) if x.is_file()]
         if failures:
             self._notes.append(f"{failures} translation unit(s) failed to compile for stack analysis")
-        return list(out_dir.glob("*.su")), list(out_dir.glob("*.ci"))
+        return su, ci
 
     def run(self) -> AnalyzerOutput:
         out = AnalyzerOutput()

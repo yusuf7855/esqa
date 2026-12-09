@@ -319,3 +319,28 @@ def test_isr_with_alternative_definitions_is_one_vector(tmp_path: Path):
     assert dma["definitions"] == ["src/spi.c", "src/uart1.c"] and dma["file"] == "src/spi.c"
     assert isr["max_single"] == dma["worst_case"]
     assert isr["nested_upper_bound"] == dma["worst_case"] + by["USART1_IRQHandler"]["worst_case"]
+
+
+def test_stack_results_of_a_previous_run_are_not_reused(tmp_path: Path):
+    """The work directory persists: a file that no longer compiles (or is no longer analysed) must not
+    contribute its old -fstack-usage output."""
+    import shutil
+
+    from esqa.service import AnalysisRequest, analyze
+
+    if not shutil.which("gcc"):
+        pytest.skip("gcc not available for -fstack-usage")
+    root = tmp_path / "fw"
+    make_project(root, {"src/a.c": "int alpha(void) { volatile int a = 0; return a; }\n",
+                        "src/b.c": "int beta(void) { volatile int b = 0; return b; }\n",
+                        "esqa.yml": "target: {toolchain: host}\n"})
+    req = AnalysisRequest(root=root, baseline="none", run_build=False, only=["architecture", "stack"])
+    first, _ = analyze(req, store=None)
+    assert {"alpha", "beta"} <= {r["name"] for r in first.metrics["stack"]["functions"]}
+    (root / "src/b.c").write_text("int beta(void) { return undeclared_symbol; }\n")
+    (root / "src/a.c").unlink()
+    (root / "src/c.c").write_text("int gamma_fn(void) { volatile int c = 0; return c; }\n")
+    second, _ = analyze(req, store=None)
+    names = {r["name"] for r in second.metrics["stack"]["functions"]}
+    assert "gamma_fn" in names and "alpha" not in names and "beta" not in names
+    assert any("1 translation unit(s) failed" in n for t in second.tools if t.name == "stack" for n in t.notes)
