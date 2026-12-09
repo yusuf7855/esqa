@@ -177,7 +177,8 @@ export interface Score {
   security: number;
   architecture: number;
   memory: number;
-  compliance: number;
+  /** null: no standard check could be decided; its weight is spread over the other parts */
+  compliance: number | null;
   explanation: string[];
 }
 

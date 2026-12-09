@@ -127,7 +127,11 @@
     <table class="t">
       {% for key, label in [('security','Güvenlik'),('quality','Kod kalitesi'),('memory','Bellek / performans'),('architecture','Mimari'),('compliance','Standart uyumu')] %}
       {% set v = run.score[key] %}
+      {% if v is none %}
+      <tr><td>{{ label }}</td><td class="small muted">değerlendirilmedi (ağırlığı diğer bileşenlere dağıtıldı)</td><td class="num">–</td></tr>
+      {% else %}
       <tr><td>{{ label }}</td><td>{{ bar(v, 100, score_color(v)) }}</td><td class="num"><b>{{ '%.1f'|format(v) }}</b></td></tr>
+      {% endif %}
       {% endfor %}
     </table>
     <div class="small muted">Puanlama: aktif bulguların önem × güven ağırlıklı yoğunluğu (KLOC başına) üstel olarak 0–100'e eşlenir; açık kritik güvenlik bulgusu genel skoru 59 ile sınırlar. Ayrıntı Ek C'dedir.</div>

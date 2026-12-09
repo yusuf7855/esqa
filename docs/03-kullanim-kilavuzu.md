@@ -363,8 +363,10 @@ olarak saklanır):
 2. Ceza kod boyutuna bölünür (KLOC, en az 1) ve kategori skoru `100 × e^(−yoğunluk / ölçek)` ile hesaplanır.
    Ölçek: kalite 30, güvenlik 12, mimari 15, bellek 12 (güvenlik en katı).
 3. Bellek skoru RAM/Flash kullanımı uyarı eşiğini aşarsa ×0.85, hata eşiğini aşarsa ×0.6 ile çarpılır.
-4. Uyumluluk skoru seçili standartların kontrol geçme oranlarının ortalamasıdır.
-5. Genel skor ağırlıklı ortalamadır: güvenlik %30, kalite %25, bellek %15, mimari %15, uyumluluk %15.
+4. Uyumluluk skoru seçili standartların kontrol geçme oranlarının ortalamasıdır. Hiçbir kontrol karara
+   bağlanamadıysa (standart seçilmemiş ya da hepsi *değerlendirilmedi*) uyumluluk "–" gösterilir ve %100 sayılmaz.
+5. Genel skor ağırlıklı ortalamadır: güvenlik %30, kalite %25, bellek %15, mimari %15, uyumluluk %15. Uyumluluk
+   yoksa ağırlıkları oranlanarak dağıtılır (güvenlik %35, kalite %29, bellek/mimari %18).
 6. **Açık kritik güvenlik bulgusu varsa genel skor en fazla 59'dur** – bu durumdaki bir ürün diğer alanlar ne kadar
    temiz olursa olsun "iyi" görünmemelidir.
 

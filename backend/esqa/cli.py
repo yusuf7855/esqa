@@ -99,7 +99,7 @@ def print_summary(run, gate, top: int = 10) -> None:
         return
     print(f"  Kalite skoru     : {_c('1', f'{s.score} ({s.grade})')}  "
           f"[güvenlik {run.score.security}, kalite {run.score.quality}, bellek {run.score.memory}, "
-          f"mimari {run.score.architecture}, uyum {run.score.compliance}]")
+          f"mimari {run.score.architecture}, uyum {run.score.compliance if run.score.compliance is not None else '-'}]")
     sev = " ".join(_c(SEV_CODE[k], f"{k}={s.by_severity.get(k, 0)}") for k in ("critical", "high", "medium", "low", "info"))
     print(f"  Açık bulgular    : {s.findings_total}  ({sev})")
     print(f"  Güvenlik / MISRA : {s.security_vulnerabilities} güvenlik ({s.critical_security} kritik), "

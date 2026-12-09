@@ -91,13 +91,22 @@ export default function Overview() {
             <ScoreDial score={run.score.overall} grade={run.score.grade} />
           </div>
           <div className="mt-3 space-y-2.5">
-            {(["security", "quality", "memory", "architecture", "compliance"] as const).map((k) => (
-              <div key={k} className="grid grid-cols-[110px_1fr_44px] items-center gap-3 text-[12.5px]">
-                <span className="text-ink-2">{CAT_TR[k]}</span>
-                <Meter value={run.score[k]} color={scoreColor(run.score[k])} />
-                <span className="text-right font-semibold text-ink">{num1(run.score[k])}</span>
-              </div>
-            ))}
+            {(["security", "quality", "memory", "architecture", "compliance"] as const).map((k) => {
+              const v = run.score[k];
+              return (
+                <div key={k} className="grid grid-cols-[110px_1fr_44px] items-center gap-3 text-[12.5px]">
+                  <span className="text-ink-2">{CAT_TR[k]}</span>
+                  {v === null ? (
+                    <span className="text-[11.5px] text-muted" title="Ağırlığı diğer bileşenlere dağıtıldı">
+                      değerlendirilmedi
+                    </span>
+                  ) : (
+                    <Meter value={v} color={scoreColor(v)} />
+                  )}
+                  <span className="text-right font-semibold text-ink">{v === null ? "–" : num1(v)}</span>
+                </div>
+              );
+            })}
           </div>
           {run.summary.critical_security > 0 && (
             <p className="mt-3 text-[11.5px] text-muted">Kritik güvenlik bulgusu varken genel skor en fazla 59 olabilir.</p>

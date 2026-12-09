@@ -60,6 +60,18 @@ def test_compliance_feeds_weighted_overall() -> None:
     assert s.compliance == 0.0 and s.overall == 85.0  # 15 % weight
 
 
+def test_missing_compliance_is_not_counted_as_perfect() -> None:
+    # quality 100*e^-1 = 36.8 with 30 penalty points per KLOC; nothing else
+    fs = [mk(f"Q{i}", severity=Severity.HIGH, category=Category.QUALITY) for i in range(6)]
+    with_comp = compute_score(fs, 1.0, ProjectConfig(), {}, 100.0)
+    without = compute_score(fs, 1.0, ProjectConfig(), {}, None)
+    assert without.compliance is None
+    assert without.overall < with_comp.overall  # no free 15 points for an unevaluated compliance part
+    expected = (0.30 * 100 + 0.25 * without.quality + 0.15 * 100 + 0.15 * 100) / 0.85
+    assert without.overall == pytest.approx(round(expected, 1))
+    assert any("dağıtıldı" in e for e in without.explanation)
+
+
 # --------------------------------------------------------------------------- quality gate
 def _run(findings, *, baseline: bool, score: float = 80.0, metrics: dict | None = None) -> RunResult:
     for i, f in enumerate(findings):

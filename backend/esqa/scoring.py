@@ -12,7 +12,9 @@ explained to an auditor:
 * The memory score is additionally reduced when RAM / Flash utilisation
   exceeds the configured warning / error thresholds.
 * The compliance score is the average check pass rate of the selected
-  standards.
+  standards. When no check could be decided (no standard selected, or every
+  check "not evaluated") it is reported as missing and its weight is spread
+  over the other categories instead of counting as 100.
 * The overall score is a weighted mean. An open critical security finding
   caps the overall score at 59 (grade D) - a product with such a defect must
   not look "good" however clean the rest is.
@@ -67,17 +69,22 @@ def compute_score(findings: list[Finding], kloc: float, config: ProjectConfig, m
         elif pct >= warn:
             scores["memory"] *= 0.85
             expl.append(f"memory: {kind.upper()} %{pct:.1f} >= uyarı eşiği %{warn} -> x0.85")
-    comp = compliance_pct if compliance_pct is not None else 100.0
-    scores["compliance"] = comp
-    overall = sum(WEIGHTS[k] * scores[k] for k in WEIGHTS)
+    weights = dict(WEIGHTS)
+    if compliance_pct is None:
+        weights.pop("compliance")
+        expl.append("compliance: değerlendirilen standart kontrolü yok -> ağırlığı diğer bileşenlere dağıtıldı")
+    else:
+        scores["compliance"] = compliance_pct
+    total_w = sum(weights.values())
+    overall = sum(w * scores[k] for k, w in weights.items()) / total_w
     crit_sec = sum(1 for f in findings if f.is_active and f.category == Category.SECURITY and f.severity == Severity.CRITICAL)
     if crit_sec and overall > 59.0:
         expl.append(f"genel skor {overall:.1f} -> 59 ile sınırlandı: {crit_sec} açık kritik güvenlik bulgusu")
         overall = 59.0
-    expl.append("ağırlıklar: " + ", ".join(f"{k} %{int(v * 100)}" for k, v in WEIGHTS.items()))
+    expl.append("ağırlıklar: " + ", ".join(f"{k} %{round(100 * v / total_w)}" for k, v in weights.items()))
     return ScoreBreakdown(
         overall=round(overall, 1), grade=grade_for(overall),
         quality=round(scores["quality"], 1), security=round(scores["security"], 1),
         architecture=round(scores["architecture"], 1), memory=round(scores["memory"], 1),
-        compliance=round(comp, 1), explanation=expl,
+        compliance=round(compliance_pct, 1) if compliance_pct is not None else None, explanation=expl,
     )

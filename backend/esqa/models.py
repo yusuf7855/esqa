@@ -162,7 +162,7 @@ class ScoreBreakdown(BaseModel):
     security: float = 100.0
     architecture: float = 100.0
     memory: float = 100.0
-    compliance: float = 100.0
+    compliance: float | None = 100.0  # None: no standard check could be decided (weight redistributed)
     explanation: list[str] = Field(default_factory=list)
 
 
