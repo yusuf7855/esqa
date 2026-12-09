@@ -39,6 +39,7 @@ class AnalysisRequest:
     only: list[str] | None = None
     skip: list[str] | None = None
     run_build: bool = True
+    build_skip_reason: str | None = None  # shown in the tool table when run_build is False
     jobs: int | None = None
     run_id: str | None = None
     branch: str | None = None  # branch hint for detached checkouts (webhooks / CI)
@@ -201,6 +202,7 @@ def analyze(req: AnalysisRequest, store: Store | None = None, progress: Progress
     else:
         baseline = resolve_baseline(store, pid, req.baseline, branch, default_branch, exclude=req.run_id)
     opts = RunOptions(only=req.only, skip=list(req.skip or []), run_build=req.run_build, baseline=baseline,
+                      build_skip_reason=req.build_skip_reason or "build disabled for this run",
                       triage=triage, manual_reviews=manual, project_id=pid, run_id=req.run_id, progress=main_progress,
                       cancel_event=cancel_event, work_dir=project.root / ".esqa" / "work")
     if req.jobs:

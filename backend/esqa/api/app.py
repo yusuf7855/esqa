@@ -9,6 +9,10 @@ Environment:
                          'Authorization: Bearer <token>' (or ?token=<token> for downloads / SSE)
   ESQA_ALLOWED_ROOTS     ':'-separated directories under which local projects may be registered
   ESQA_MAX_PARALLEL_RUNS number of analyses executed in parallel (default 1)
+  ESQA_BUILD_POLICY      when the project's build.command (from the analysed checkout's esqa.yml) may run
+                         on this server: manual (default; analyses started through the UI/API, not
+                         webhook-triggered ones), always, never. A build command is arbitrary code chosen
+                         by whoever can push to the repository.
 """
 
 from __future__ import annotations
@@ -94,6 +98,16 @@ class ConfigIn(BaseModel):
     content: str = Field(max_length=200_000)
 
 
+BUILD_POLICIES = ("manual", "always", "never")
+
+
+def build_policy() -> str:
+    value = (os.environ.get("ESQA_BUILD_POLICY") or "manual").strip().lower()
+    if value not in BUILD_POLICIES:
+        raise RuntimeError(f"ESQA_BUILD_POLICY must be one of {', '.join(BUILD_POLICIES)} (got {value!r})")
+    return value
+
+
 # --------------------------------------------------------------------------- app state
 class State:
     def __init__(self) -> None:
@@ -103,6 +117,7 @@ class State:
         self.workspace = Path(os.environ.get("ESQA_WORKSPACE") or (default_data_dir() / "workspace")).resolve()
         self.workspace.mkdir(parents=True, exist_ok=True)
         self.token = os.environ.get("ESQA_API_TOKEN") or None
+        self.build_policy = build_policy()
         roots = os.environ.get("ESQA_ALLOWED_ROOTS")
         self.allowed_roots = [Path(r).resolve() for r in roots.split(os.pathsep) if r] if roots else None
         self.versions: dict[str, int] = {}  # project -> triage/review version (cache invalidation)
@@ -172,7 +187,8 @@ def create_app() -> FastAPI:
     # ------------------------------------------------------------------ meta
     @app.get("/api/health")
     def health() -> dict:
-        return {"status": "ok", "version": __version__, "auth": st.token is not None, "active_jobs": st.jobs.active()}
+        return {"status": "ok", "version": __version__, "auth": st.token is not None, "build_policy": st.build_policy,
+                "active_jobs": st.jobs.active()}
 
     @app.get("/api/tools")
     def tools() -> list[dict]:
@@ -311,8 +327,10 @@ def create_app() -> FastAPI:
         p = _get_project(pid)
         root = Path(p.root_path)
         managed = root.is_relative_to(st.workspace)
+        allowed = st.build_policy != "never"
         req = AnalysisRequest(root=root, project_id=pid, trigger="manual", baseline=body.baseline, only=body.only,
-                              skip=body.skip, run_build=body.build, branch=body.ref)
+                              skip=body.skip, run_build=body.build and allowed, branch=body.ref,
+                              build_skip_reason=None if allowed else "build.command disabled by server policy (ESQA_BUILD_POLICY=never)")
         prepare = None
         if managed and (body.ref or p.repo_url):
             ref = body.ref or p.default_branch
@@ -600,7 +618,10 @@ def create_app() -> FastAPI:
             baseline = f"git:origin/{info['target']}" if managed else f"branch:{info['target']}"
         else:
             baseline = "auto"
-        req = AnalysisRequest(root=root, project_id=pid, trigger="webhook", baseline=baseline, branch=info.get("branch"))
+        allowed = st.build_policy == "always"
+        req = AnalysisRequest(root=root, project_id=pid, trigger="webhook", baseline=baseline, branch=info.get("branch"),
+                              run_build=allowed, build_skip_reason=None if allowed else
+                              f"build.command not run for webhook-triggered analyses (ESQA_BUILD_POLICY={st.build_policy})")
         prepare = None
         if managed:
             def prepare(job, root=root, url=p.repo_url, ref=info.get("commit") or info.get("branch")):  # noqa: ANN001

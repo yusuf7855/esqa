@@ -26,6 +26,9 @@ services:
       ESQA_WORKSPACE: /data/workspace
       ESQA_ALLOWED_ROOTS: /projects:/data/workspace
       ESQA_MAX_PARALLEL_RUNS: "2"
+      # build.command from the analysed branch is repository-controlled code:
+      # manual = only for analyses started from the UI/API, never for webhook-triggered ones
+      ESQA_BUILD_POLICY: manual
       # every API call except /api/health and signed webhooks needs this token when set
       ESQA_API_TOKEN: ${ESQA_API_TOKEN:-}
     volumes:

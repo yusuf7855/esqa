@@ -41,6 +41,7 @@ class RunOptions:
     skip: list[str] = field(default_factory=list)
     jobs: int = field(default_factory=lambda: max(1, (os.cpu_count() or 2)))
     run_build: bool = True
+    build_skip_reason: str = "build disabled for this run"
     work_dir: Path | None = None
     baseline: RunResult | None = None
     triage: dict[str, dict] | None = None  # fingerprint -> {state, comment}
@@ -68,7 +69,7 @@ def plan_analyzers(project: Project, opts: RunOptions) -> tuple[list[type[Analyz
     wanted: set[str] = set()
     for name in reg:
         if name == "build" and not opts.run_build:
-            skipped[name] = "build disabled for this run"
+            skipped[name] = opts.build_skip_reason
             continue
         if not cfg.is_enabled(name):
             skipped[name] = "disabled in configuration"

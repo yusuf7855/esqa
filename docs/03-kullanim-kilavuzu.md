@@ -176,6 +176,13 @@ analizi durdurmaz: o analizör "çalışmadı" olarak işaretlenir ve ona bağl�
 Analizör sonuçları birleştirilir: aynı hatayı birden fazla araç raporlarsa tek bulgu olur ("ayrıca raporlayan"
 listesiyle) ve güven derecesi yükselir.
 
+**Araç argümanları izin listesine tabidir.** `esqa.yml` analiz edilen depoda durduğu için push yetkisi olan herkes
+onu değiştirebilir. Bu nedenle `gcc.extra_warnings` yalnızca uyarı seçeneklerini (`-W…`, `-Wno-…`, `-pedantic`;
+`-Wl,`/`-Wa,`/`-Wp,` hariç), `cppcheck.extra_args` yalnızca analiz ayarlarını (`--enable=`, `--suppress=`,
+`--std=`, `--platform=`, `--library=`, `-D`, `-U`, `-I` ...) ve cppcheck ile gelen eklentileri adıyla (`--addon=cert`,
+`threadsafety`, `y2038`, `naming`, `findcasts`, `misc`) kabul eder. `-fplugin=`, `-wrapper`, `-specs=`,
+`--addon=betik.py` gibi kod yükleyen/çalıştıran argümanlar uygulanmaz ve araç tablosunda not olarak gösterilir.
+
 ---
 
 ## 5. Derleme ve bellek analizi

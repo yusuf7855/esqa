@@ -308,6 +308,15 @@ def cmd_serve(args) -> int:
         os.environ.pop("ESQA_DB_URL")
     if args.workspace:
         os.environ["ESQA_WORKSPACE"] = str(Path(args.workspace).resolve())
+    from .api.app import build_policy
+
+    try:
+        policy = build_policy()
+    except RuntimeError as exc:
+        raise UsageError(str(exc)) from exc
+    if args.host not in ("127.0.0.1", "localhost", "::1") and not os.environ.get("ESQA_API_TOKEN"):
+        print(f"UYARI: sunucu {args.host} adresinde ESQA_API_TOKEN olmadan açılıyor; ağdaki herkes proje ekleyebilir,\n"
+              f"       analiz başlatabilir ve (ESQA_BUILD_POLICY={policy} ile) build komutu çalıştırabilir.", file=sys.stderr)
     uvicorn.run("esqa.api.app:create_app", factory=True, host=args.host, port=args.port, log_level="info",
                 reload=args.reload)
     return EXIT_OK

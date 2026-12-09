@@ -225,10 +225,19 @@ pytest --run-slow                    # + tam araç zinciriyle doğruluk regresyo
 | `ESQA_API_TOKEN` | – | Tanımlıysa `/api/health` ve imzalı webhook'lar dışındaki tüm API çağrıları `Authorization: Bearer <anahtar>` ister |
 | `ESQA_ALLOWED_ROOTS` | – (kısıt yok) | `:` ile ayrılmış dizinler; yerel projeler yalnızca bunların altından eklenebilir |
 | `ESQA_MAX_PARALLEL_RUNS` | `1` | Aynı anda çalışan analiz sayısı |
+| `ESQA_BUILD_POLICY` | `manual` | Analiz edilen dalın `esqa.yml` → `build.command` komutunun sunucuda ne zaman çalışacağı: `manual` (yalnız UI/API'den başlatılan analizlerde; webhook ile tetiklenenlerde çalışmaz), `always`, `never` |
 
 **Güvenlik önerileri**
 
-* Sunucuyu ağa açıyorsanız mutlaka `ESQA_API_TOKEN` ve `ESQA_ALLOWED_ROOTS` tanımlayın.
+* Sunucuyu ağa açıyorsanız mutlaka `ESQA_API_TOKEN` ve `ESQA_ALLOWED_ROOTS` tanımlayın. Anahtarsız ve
+  loopback dışı bir adreste `esqa serve` başlangıçta uyarı verir.
+* **Build komutu = depodan gelen kod.** `build.command` analiz edilen dalın `esqa.yml` dosyasından okunur; depoya
+  push yetkisi olan herkes onu değiştirebilir. Bu yüzden varsayılan `ESQA_BUILD_POLICY=manual` webhook ile
+  tetiklenen analizlerde build'i çalıştırmaz (bellek analizi mevcut ELF/map dosyalarını, stack analizi esqa'nın
+  kendi derlemesini kullanır; araç tablosunda neden belirtilir). `always` seçecekseniz sunucuyu Docker
+  konteynerinde, sırsız (git kimlik bilgisi yalnız okuma yetkili) ve ayrı bir kullanıcıyla çalıştırın. Derleyici
+  bayrakları `compile_commands.json`'dan yalnızca beyaz listeyle (`-std`, `-mcpu/-mthumb/-mfpu/-mfloat-abi`,
+  `-I`, `-D`) alınır; `-fplugin`, `-wrapper`, `-specs` gibi kod yükleyen bayraklar hiçbir zaman aktarılmaz.
 * TLS için önüne bir ters vekil (nginx, Traefik) koyun. Analiz ilerlemesi Server-Sent Events ile aktığından
   tamponlamayı kapatın:
 

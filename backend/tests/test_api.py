@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 
 from esqa.api.app import create_app
 
-from conftest import FAST_ANALYZERS
+from conftest import FAST_ANALYZERS, FAST_CONFIG, UTIL_C, UTIL_H, write_tree
 
 
 def _wait(client: TestClient, run_id: str, timeout: float = 60.0) -> dict:
@@ -263,3 +263,51 @@ def test_webhooks(client: TestClient, project: dict) -> None:
         "action": "close", "source_branch": "f", "target_branch": "main", "iid": 3}}
     r = client.post(url, json=mr, headers={"X-Gitlab-Event": "Merge Request Hook", "X-Gitlab-Token": token})
     assert r.status_code == 200 and r.json()["ignored"]
+
+
+@pytest.fixture
+def build_project(client: TestClient, tmp_path: Path) -> dict:
+    marker = tmp_path / "built.flag"
+    cfg = FAST_CONFIG.replace("  build: false\n", "  build: true\n") + f"build:\n  command: touch {marker}\n"
+    root = write_tree(tmp_path / "bfw", {"esqa.yml": cfg, "src/util.c": UTIL_C, "src/util.h": UTIL_H})
+    r = client.post("/api/projects", json={"path": str(root), "name": "Build FW"})
+    assert r.status_code == 201, r.text
+    return {**r.json(), "marker": marker}
+
+
+def _build_status(done: dict) -> dict:
+    return next(t for t in done["result"]["tools"] if t["name"] == "build")
+
+
+def test_build_policy_manual_runs_ui_builds_but_not_webhooks(client: TestClient, build_project: dict) -> None:
+    pid, marker = build_project["id"], build_project["marker"]
+    assert client.get("/api/health").json()["build_policy"] == "manual"
+    url = client.get(f"/api/projects/{pid}").json()["webhook_path"]
+    token = url.rsplit("/", 1)[1]
+    push = json.dumps({"ref": "refs/heads/main", "after": "b" * 40}).encode()
+    sig = "sha256=" + hmac.new(token.encode(), push, hashlib.sha256).hexdigest()
+    r = client.post(url, content=push, headers={"X-GitHub-Event": "push", "X-Hub-Signature-256": sig})
+    done = _wait(client, r.json()["run_id"])
+    assert done["row"]["status"] == "completed"
+    assert not marker.exists(), "webhook-triggered analysis must not run build.command"
+    assert any("webhook" in n for n in _build_status(done)["notes"])
+
+    done = _analyse(client, pid, build=True, only=["complexity", "build"])
+    assert marker.exists() and _build_status(done)["ran"]
+
+
+def test_build_policy_never(monkeypatch: pytest.MonkeyPatch, client: TestClient, build_project: dict) -> None:
+    client.app.state.esqa.build_policy = "never"
+    done = _analyse(client, build_project["id"], build=True, only=["complexity", "build"])
+    assert not build_project["marker"].exists()
+    assert any("ESQA_BUILD_POLICY=never" in n for n in _build_status(done)["notes"])
+
+
+def test_build_policy_invalid_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    from esqa.api.app import build_policy
+
+    monkeypatch.setenv("ESQA_BUILD_POLICY", "sometimes")
+    with pytest.raises(RuntimeError, match="ESQA_BUILD_POLICY"):
+        build_policy()
+    monkeypatch.setenv("ESQA_BUILD_POLICY", "Always")
+    assert build_policy() == "always"

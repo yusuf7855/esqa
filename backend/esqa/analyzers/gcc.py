@@ -14,6 +14,7 @@ import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 
+from ..core.argpolicy import gcc_warning_args, rejected_note
 from ..core.utils import run_cmd, tool_version, which
 from ..knowledge import GCC_STRICT_WARNINGS, SECURITY_KINDS, advice_for, gcc_rule, gcc_warning_level
 from ..models import Category, Confidence, Location
@@ -59,7 +60,7 @@ class GccAnalyzer(Analyzer):
             cmd += GCC_STRICT_WARNINGS
         else:
             cmd += ["-Wall", "-Wextra"]
-        cmd += [str(x) for x in self.options.get("extra_warnings", [])]
+        cmd += self._extra_warnings
         if use_analyzer:
             cmd += ["-fanalyzer", "-fanalyzer-transitivity"]
         cmd.append(str(p.root / rel))
@@ -85,6 +86,9 @@ class GccAnalyzer(Analyzer):
     def run(self) -> AnalyzerOutput:
         out = AnalyzerOutput()
         p = self.project
+        self._extra_warnings, rejected = gcc_warning_args(self.options.get("extra_warnings", []))
+        if rejected:
+            out.notes.append(rejected_note("gcc.extra_warnings", rejected))
         files = [f.rel for f in p.sources(headers=False) if f.language == "c" or self.options.get("cxx", True)]
         use_analyzer = p.config.is_enabled("gcc_analyzer")
         if not p.toolchain.cc:

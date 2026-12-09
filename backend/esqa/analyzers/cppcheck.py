@@ -7,6 +7,7 @@ import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from ..core.argpolicy import cppcheck_args, rejected_note
 from ..core.utils import run_cmd, which
 from ..knowledge import advice_for, cppcheck_rule
 from ..models import Category, Confidence, Location
@@ -88,8 +89,10 @@ class CppcheckAnalyzer(Analyzer):
             cmd.append(f"-I{d}")
         for d in p.all_defines:
             cmd.append(f"-D{d}")
-        for extra in self.options.get("extra_args", []):
-            cmd.append(str(extra))
+        extra, rejected = cppcheck_args(self.options.get("extra_args", []))
+        cmd += extra
+        if rejected:
+            out.notes.append(rejected_note("cppcheck.extra_args", rejected))
         if misra:
             addon_dir = _find_addon_dir()
             addon = {"script": str(addon_dir / "misra.py") if addon_dir else "misra.py", "args": []}
