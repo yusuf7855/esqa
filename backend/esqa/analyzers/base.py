@@ -97,6 +97,13 @@ class Analyzer(ABC):
             return False, None, f"'{cls.executable}' not found in PATH"
         return True, tool_version(cls.executable), None
 
+    @classmethod
+    def not_applicable(cls, project: Project, opts: Any) -> str | None:
+        """Reason to leave the analyzer out of this run (shown in the tool table), or None.
+
+        For analyzers that need an input the project may not have, such as a SARIF file."""
+        return None
+
     @abstractmethod
     def run(self) -> AnalyzerOutput:  # pragma: no cover - interface
         ...

@@ -197,6 +197,7 @@ flowchart LR
 | `freertos` | `FreeRTOSConfig.h`, görev oluşturma çağrıları, stack sonuçları, isteğe bağlı çalışma zamanı dökümü | görev stack ihtiyacı (+bağlam yükü) ↔ ayrılan; yapılandırma denetimi; heap bütçesi; ölçülen CPU yükü ve high-water mark | görev tablosu, CPU yükü |
 | `sbom` | sürüm başlıkları | FreeRTOS, CMSIS, HAL, lwIP, mbedTLS, FatFs, cJSON, TinyUSB + araç zinciri → CycloneDX 1.5 | bileşen listesi |
 | `dependency_vulns` | SBOM | çevrimdışı veritabanı (+`extra_db`, +OSV.dev); sürüm aralığı ve **port/yapılandırma koşulu** (örn. FreeRTOS MPU portları) | eşleşen CVE'ler |
+| `sarif_import` | dış araçların SARIF 2.1.0 dosyaları (`options.files`, `--sarif`) | CodeQL kural meta verisi sürücü ve `tool.extensions` içinden; önem `security-severity` → `level` → `problem.severity`; CWE/CERT/MISRA etiketlerden; CWE → bulgu türü (araçlar arası birleştirme için); yollar `uriBaseId` zinciri ve en uzun son ek eşlemesiyle; araç içi bastırmalar alınmaz. Dosya verilmezse planlamada atlanır (`Analyzer.not_applicable`) | dosya/araç başına alınan, bastırılmış, proje dışı sonuç sayısı |
 
 **Include erişilebilirliği ve bellek (`core/includes.py`).** cppcheck'in önişlemcisi (simplecpp), `-D` ile tek bir
 yapılandırmayı denetlese de her `#if` dalında adı geçen başlığı yükler. Çok hedefli projelerde bir dağıtıcı başlık
@@ -343,6 +344,18 @@ erDiagram
 `git:` yöntemi birleştirme isteklerinde en doğrusudur: hedef dal ilerlemiş olsa bile yalnızca **bu dalın getirdiği**
 bulgular yeni sayılır. Referans bulunamazsa (sığ klon) kayıtlı geçmişe düşer ve uyarı verir.
 
+**Karşılaştırma kapsamı.** Her bulgu, onu üreten analizörün adını taşır (`extra.analyzer`). Birleşmiş bulgular için
+bu ad `extra.merged[].analyzer` içinde tutulur. `uncompared_analyzers(head.tools, base.tools)` iki tarafta
+çalışmış (`ran`) analizörleri karşılaştırır ve iki küme döndürür: yalnız bu analizde çalışanlar ve yalnız baseline'da
+çalışanlar. `diff_baseline` bu kümeleri şöyle kullanır:
+
+* Yalnız birinci kümedeki analizörlerin raporladığı bulgulara `baseline_state = "uncompared"` verir.
+* Yalnız ikinci kümedekilerin raporladığı baseline bulgularını "düzeltildi" listesine koymaz.
+
+Böylece baseline worktree'sinde bulunmayan bir CodeQL SARIF'i ya da baseline'da başarısız olmuş bir derleme, araca
+ait bütün bulguları "yeni" (birleştirmeyi engelleyen) veya "düzeltildi" göstermez. Analizör adı taşımayan eski
+kayıtlar eskisi gibi karşılaştırılır. Aynı kural `compare` komutunda ve `/api/compare` uç noktasında da uygulanır.
+
 ### 5.2 Commit bazlı izleme
 
 * `post-commit` kancası her commit'i arka planda analiz eder (`.esqa/last-hook.log`); `pre-push` kancası upstream
@@ -363,7 +376,9 @@ Satır numarası **kullanılmaz**: üstteki kod değiştiğinde bulgu kimliği k
 Aynı satır metni aynı fonksiyonda birden çok kez geçerse `sıra` ayırt eder. Satırı olmayan proje düzeyi bulgularda
 sayılar maskelenmiş başlık kullanılır (bellek yüzdesi değişince kimlik değişmesin). Araçlar arası birleştirmede
 ikincil kaynakların kimlikleri `alt_fingerprints` olarak saklanır; birincil araç değişse bile baseline eşleşmesi
-ve triage kararı korunur.
+ve triage kararı korunur. İkincil kimlik, ikincil bulgunun kendi fonksiyon adıyla da hesaplanır, çünkü araçlar
+fonksiyon bilgisini farklı verir. Örneğin CodeQL bulgusunda fonksiyon yoktur, `insecure_api` bulgusunda vardır.
+Baseline'da tek başına birincil olan bulgu böylece yine eşleşir.
 
 ---
 
@@ -470,6 +485,8 @@ API anahtarı, git kimlik bilgileri, diğer projelerin kaynakları.
 | Yetkisiz API kullanımı | `ESQA_API_TOKEN` (sabit zamanlı karşılaştırma); anahtarsız ve loopback dışı dinlemede başlangıç uyarısı. |
 | Sahte webhook | Proje başına gizli yol anahtarı + GitHub HMAC-SHA256 imzası / GitLab token doğrulaması; 25 MB yük sınırı. |
 | Gizli bilgilerin raporlarla sızması | gitleaks bulgularında değer maskelenir; raporlar yalnız bulgu satırını ve ±2 satırı içerir. |
+| Rapor üretirken dosya okuma veya iç ağa istek (SSRF) | HTML şablonu Jinja otomatik kaçışlıdır ve dış kaynak içermez. PDF oluşturucu (WeasyPrint) yalnız `data:` URI yükleyen bir URL alıcısıyla çalışır; `file://`, `http(s)://` reddedilir. |
+| Araçların dışarıya bağlanması | Bütün araç süreçleri `SEMGREP_ENABLE_VERSION_CHECK=0` ve `SEMGREP_SEND_METRICS=off` ortamıyla başlatılır (`core/utils.run_cmd`). OSV.dev sorgusu yalnız açıkça etkinleştirilince yapılır. Depo CI'ındaki Docker duman testi analizi `--network none` ile çalıştırır. |
 | Kaynak tüketimi | Analizör başına zaman aşımı, proje başına tek analiz, `ESQA_MAX_PARALLEL_RUNS`. |
 
 **Dağıtım önerisi:** sunucuyu Docker imajında (root olmayan kullanıcı, uid 10001), salt okunur git kimlik bilgisiyle,

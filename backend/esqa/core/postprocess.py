@@ -219,7 +219,8 @@ def merge_cross_tool(findings: list[Finding]) -> list[Finding]:
                     primary.confidence = Confidence.HIGH
                 primary.extra.setdefault("merged", []).append(
                     {"tool": other.tool, "rule_id": other.rule_id, "message": other.message[:300],
-                     "fingerprint": other.fingerprint})
+                     "fingerprint": other.fingerprint, "analyzer": other.extra.get("analyzer"),
+                     "function": other.function})
                 if primary.suppressed and not other.suppressed:
                     primary.suppressed, primary.suppression_reason = False, None
             result.append(primary)
@@ -245,19 +246,28 @@ def compute_fingerprints(project: Project, findings: list[Finding]) -> None:
         f.fingerprint = hashlib.sha1(f"{base}|{n}".encode()).hexdigest()[:20]
         alts = []
         for m in f.extra.get("merged", []):
-            alts.append(hashlib.sha1(f"{_fp_base(project, m['rule_id'], f)}|0".encode()).hexdigest()[:20])
+            # the merged finding's own function: tools differ in whether they report one, and the
+            # baseline may hold that finding as the primary one (another tool was missing there)
+            for func in dict.fromkeys((f.function, m.get("function", f.function))):
+                alt = hashlib.sha1(f"{_fp_base(project, m['rule_id'], f, function=func)}|0".encode()).hexdigest()[:20]
+                if alt not in alts:
+                    alts.append(alt)
         if alts:
             f.extra["alt_fingerprints"] = alts
 
 
-def _fp_base(project: Project, rule_id: str, f: Finding) -> str:
+_KEEP = object()
+
+
+def _fp_base(project: Project, rule_id: str, f: Finding, function=_KEEP) -> str:
     text = ""
     if f.location.file and f.location.line:
         text = _norm_line(project.line_text(f.location.file, f.location.line))
     if not text:
         # project-level findings (memory budget, config) - identify by title instead of line
         text = re.sub(r"\d+(\.\d+)?", "#", f.title)
-    return f"{rule_id}|{f.location.file}|{f.function or ''}|{text}"
+    func = f.function if function is _KEEP else function
+    return f"{rule_id}|{f.location.file}|{func or ''}|{text}"
 
 
 # --------------------------------------------------------------------------- suppressions
@@ -409,8 +419,38 @@ def apply_triage(findings: list[Finding], triage: dict[str, dict]) -> int:
     return n
 
 
-def diff_baseline(findings: list[Finding], baseline: list[Finding]) -> list[Finding]:
-    """Mark findings new/existing and return the baseline findings that disappeared (fixed)."""
+def uncompared_analyzers(head_tools: list, base_tools: list) -> tuple[set[str], set[str]]:
+    """Analyzers that ran only in the head run, and only in the base run (``ToolStatus`` lists).
+
+    Their findings cannot be compared: without this every alert of a tool missing from the
+    baseline (an imported CodeQL SARIF, a build that failed there) would count as new and
+    block the merge request, and the findings of a tool that did not run in the head run
+    would all be reported as fixed. Runs without a tool table compare everything."""
+    if not head_tools or not base_tools:
+        return set(), set()
+    ran_head = {t.name for t in head_tools if t.ran}
+    ran_base = {t.name for t in base_tools if t.ran}
+    return ran_head - ran_base, ran_base - ran_head
+
+
+def _only_from(f: Finding, analyzers: set[str]) -> bool:
+    """True when every analyzer that reported ``f`` (itself and merged duplicates) is in ``analyzers``.
+
+    Findings of runs made before analyzers were recorded carry no name and never match."""
+    names = {f.extra.get("analyzer")} | {m.get("analyzer") for m in f.extra.get("merged", [])}
+    names.discard(None)
+    return bool(names) and names <= analyzers
+
+
+def diff_baseline(findings: list[Finding], baseline: list[Finding],
+                  uncompared: tuple[set[str], set[str]] = (set(), set())) -> tuple[list[Finding], dict]:
+    """Mark findings new/existing/uncompared and return the baseline findings that disappeared (fixed).
+
+    ``uncompared`` names the analyzers that ran only in this run and only in the baseline:
+    findings that only those reported are not compared (state ``uncompared``) and are not
+    reported as fixed."""
+    new_only, base_only = uncompared
+    stats = {"uncompared": 0, "not_fixed_uncompared": 0}
     base_keys: dict[str, Finding] = {}
     for b in baseline:
         base_keys[b.fingerprint] = b
@@ -418,6 +458,10 @@ def diff_baseline(findings: list[Finding], baseline: list[Finding]) -> list[Find
             base_keys.setdefault(a, b)
     matched: set[str] = set()
     for f in findings:
+        if new_only and _only_from(f, new_only):
+            f.baseline_state = "uncompared"
+            stats["uncompared"] += 1
+            continue
         keys = [f.fingerprint] + f.extra.get("alt_fingerprints", [])
         hit = next((base_keys[k] for k in keys if k in base_keys), None)
         if hit is not None:
@@ -428,14 +472,18 @@ def diff_baseline(findings: list[Finding], baseline: list[Finding]) -> list[Find
     fixed = []
     for b in baseline:
         if b.fingerprint not in matched and b.is_active:
+            if base_only and _only_from(b, base_only):
+                stats["not_fixed_uncompared"] += 1
+                continue
             fb = b.model_copy(deep=True)
             fb.baseline_state = "fixed"
             fixed.append(fb)
-    return fixed
+    return fixed, stats
 
 
 def postprocess(project: Project, findings: list[Finding], *, fp_rules: list[FpRule] | None = None,
-                baseline: list[Finding] | None = None, triage: dict[str, dict] | None = None) -> tuple[list[Finding], list[Finding], dict]:
+                baseline: list[Finding] | None = None, triage: dict[str, dict] | None = None,
+                uncompared: tuple[set[str], set[str]] = (set(), set())) -> tuple[list[Finding], list[Finding], dict]:
     stats: dict = {"raw": len(findings)}
     findings = drop_exact_duplicates(findings)
     stats["after_exact_dedup"] = len(findings)
@@ -458,6 +506,7 @@ def postprocess(project: Project, findings: list[Finding], *, fp_rules: list[FpR
         stats["triaged"] = apply_triage(findings, triage)
     fixed: list[Finding] = []
     if baseline is not None:
-        fixed = diff_baseline(findings, baseline)
+        fixed, diff_stats = diff_baseline(findings, baseline, uncompared)
+        stats.update({k: v for k, v in diff_stats.items() if v})
     findings.sort(key=lambda f: (-f.severity.rank, f.location.file, f.location.line))
     return findings, fixed, stats

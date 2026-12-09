@@ -325,6 +325,8 @@ analyzers:                      # her analizör true/false veya {{enabled, optio
   freertos: true
   sbom: true
   dependency_vulns: true
+  # CodeQL vb. dış araçların SARIF sonuçları (dosya verilmezse çalışmaz; komut satırında --sarif):
+  # sarif_import: {{options: {{files: [codeql-results/*.sarif]}}}}
 
 standards: [MISRA-C:2012, CERT-C, CWE, ISO-IEC-12207, ISO-IEC-25010, EN-50716, EN-50126, IEC-61508, AQAP-2210, IEC-62443]
 

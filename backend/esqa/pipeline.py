@@ -22,7 +22,7 @@ from typing import Callable
 from . import __version__
 from .analyzers.base import AnalysisCancelled, AnalysisContext, Analyzer, AnalyzerOutput, registry, tool_status_for
 from .core.git import git_info
-from .core.postprocess import load_fp_rules, postprocess
+from .core.postprocess import load_fp_rules, postprocess, uncompared_analyzers
 from .core.project import Project
 from .models import Category, Finding, RunResult, RunSummary, Severity, ToolStatus
 from .scoring import compute_score
@@ -50,6 +50,9 @@ class RunOptions:
     run_id: str | None = None
     progress: ProgressFn | None = None
     cancel_event: threading.Event | None = None
+    # SARIF files of external tools (CodeQL, ...) given by the operator (CLI --sarif); unlike
+    # paths in esqa.yml they may lie outside the project. Not handed to baseline runs.
+    sarif_files: list[Path] = field(default_factory=list)
 
 
 def new_run_id() -> str:
@@ -76,6 +79,10 @@ def plan_analyzers(project: Project, opts: RunOptions) -> tuple[list[type[Analyz
             continue
         if name in opts.skip:
             skipped[name] = "skipped by request"
+            continue
+        reason = reg[name].not_applicable(project, opts)
+        if reason:
+            skipped[name] = reason
             continue
         wanted.add(name)
     if opts.only:
@@ -158,6 +165,8 @@ class Pipeline:
         self._emit("init", 0.01, f"proje taranıyor: {p.root}")
         ctx = AnalysisContext(project=p, work_dir=self.work_dir, progress=self._analyzer_progress,
                               cancel_event=self.cancel, jobs=self.opts.jobs)
+        ctx.put("git_commit", result.git.commit)
+        ctx.put("sarif_files", list(self.opts.sarif_files))
         try:
             plan, skipped = plan_analyzers(p, self.opts)
             ctx.log(f"{len(p.files)} dosya bulundu ({len(p.sources())} birinci taraf kaynak)")
@@ -166,11 +175,20 @@ class Pipeline:
             result.metrics = metrics
             self._emit("postprocess", 0.92, "bulgular birleştiriliyor")
             extra_fp = p.config.analyzer("postprocess").options.get("false_positives", [])
+            new_only, base_only = uncompared_analyzers(statuses, self.opts.baseline.tools if self.opts.baseline else [])
             findings, fixed, stats = postprocess(
                 p, findings, fp_rules=load_fp_rules(extra_fp),
-                baseline=self.opts.baseline.findings if self.opts.baseline else None, triage=self.opts.triage)
+                baseline=self.opts.baseline.findings if self.opts.baseline else None, triage=self.opts.triage,
+                uncompared=(new_only, base_only))
             for e in stats.get("expired_suppressions", []):
                 ctx.log(f"UYARI: {e}")
+            if stats.get("uncompared"):
+                ctx.log(f"baseline karşılaştırması: {', '.join(sorted(new_only))} baseline analizinde çalışmamış; "
+                        f"{stats['uncompared']} bulgusu yeni sayılmadı ('karşılaştırılmadı'). Kalite kapısının yeni "
+                        "bulgu koşullarına girmezler; sınır için quality_gate.max_total kullanın")
+            if stats.get("not_fixed_uncompared"):
+                ctx.log(f"baseline karşılaştırması: {', '.join(sorted(base_only))} bu analizde çalışmadı; baseline'daki "
+                        f"{stats['not_fixed_uncompared']} bulgusu 'düzeltildi' sayılmadı")
             result.metrics["postprocess"] = stats
             result.findings = findings
             result.fixed_findings = fixed
@@ -262,6 +280,8 @@ class Pipeline:
                         failed.add(name)
                         ctx.log(f"{name}: HATA {err}")
                     if out is not None:
+                        for f in out.findings:  # which analyzer made it: baseline comparison needs it
+                            f.extra.setdefault("analyzer", name)
                         findings.extend(out.findings)
                         st.findings = len(out.findings)
                         st.notes.extend(_relative_notes(out.notes[:20], self.project.root))

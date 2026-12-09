@@ -111,6 +111,7 @@ ekleyin).
 |---|---|
 | `--no-build` | `build.command` çalıştırılmaz; bellek analizi mevcut ELF/map'i, stack analizi esqa'nın kendi derlemesini kullanır |
 | `--only` / `--skip` | Analizör alt kümesi (örn. hızlı MR kontrolü için `--skip duplication,gitleaks`) |
+| `--sarif <dosya>` | CodeQL vb. dış aracın SARIF sonucunu bulgulara kat (tekrarlanabilir; bkz. §4.1) |
 | `--upload <URL>` / `--token` | Sonucu sunucuya gönder (varsayılan `$ESQA_URL`, `$ESQA_TOKEN`) |
 | `--no-comment` | MR/PR yorumu yazma |
 | `--project <id>` | Sunucudaki proje kimliği (varsayılan: `esqa.yml` → `name`) |
@@ -165,6 +166,43 @@ yenileyin**, sadece kaynaktan silmek yetmez (git geçmişinde kalır; `gitleaks.
 * Fork'tan gelen PR'larda `GITHUB_TOKEN` salt okunurdur: yorum yazılamaz (iş başarısız olmaz, günlükte
   "MR/PR yorumu: başarısız" görünür); job summary ve SARIF yine çalışır.
 * SARIF sonuçları *Security → Code scanning* altında, `partialFingerprints` sayesinde commit'ler arası takip edilir.
+
+### 4.1 CodeQL sonuçlarını esqa'ya katmak
+
+CodeQL veritabanı firmware derlemesi izlenerek oluşturulur. Bu yüzden CodeQL adımları derlemeyi de yapan iş içinde
+çalışır, esqa da onun SARIF çıktısını okur (ayrıntı ve eşleme: kullanım kılavuzu §4.1). CodeQL'in lisansı kapalı
+kaynak kod için GitHub Advanced Security gerektirir; açık kaynak ve akademik kullanım ücretsizdir.
+
+```yaml
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: github/codeql-action/init@v3
+        with: { languages: c-cpp, queries: security-extended }
+      - run: make -C firmware                # CodeQL bu derlemeyi izler
+      - uses: github/codeql-action/analyze@v3
+        with: { output: codeql-results }     # SARIF dosyaları bu dizine yazılır
+      - run: esqa ci .                       # esqa.yml: sarif_import.options.files: [codeql-results/*.sarif]
+```
+
+Dosya adını sabit biliyorsanız `esqa ci . --sarif codeql-results/cpp.sarif` de kullanılabilir. GitLab ve diğer
+sistemlerde CodeQL CLI doğrudan çalıştırılır:
+
+```bash
+codeql database create codeql-db --language=cpp --command="make -C firmware"
+```
+```bash
+codeql database analyze codeql-db codeql/cpp-queries:codeql-suites/cpp-security-extended.qls --format=sarif-latest --output=codeql.sarif
+```
+```bash
+esqa ci . --sarif codeql.sarif
+```
+
+MR hattında baseline `git:origin/<hedef>` ise baseline worktree'sinde SARIF yoktur. Bu yüzden yalnız CodeQL'in
+bulduğu uyarılar *karşılaştırılmadı* olarak işaretlenir ve `max_new` koşullarına girmez. Aynı satırda esqa'nın kendi
+analizörlerinden birinin de bulduğu kusurlar normal karşılaştırılır. CodeQL uyarılarına mutlak bir üst sınır
+koymak için `quality_gate.max_total` kullanın. Ana dal hattında da `--sarif` veriliyorsa ve baseline `branch:main`
+ise karşılaştırma tamdır.
 
 ---
 

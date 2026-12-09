@@ -113,6 +113,7 @@ export default function FindingsPage() {
                 <option value="">Hepsi</option>
                 <option value="new">Yalnız yeni</option>
                 <option value="existing">Mevcut</option>
+                <option value="uncompared">Karşılaştırılmadı</option>
               </select>
             </div>
           </div>

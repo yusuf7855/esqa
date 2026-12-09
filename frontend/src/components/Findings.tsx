@@ -10,6 +10,12 @@ import { Empty, KeyValue, SeverityBadge } from "./ui";
 export function BaselineTag({ state }: { state: Finding["baseline_state"] }) {
   if (state === "new") return <span className="chip border-accent/50 text-[#9ecbff]"><Sparkles size={11} />Yeni</span>;
   if (state === "fixed") return <span className="chip border-ok/50 text-ok">Düzeltildi</span>;
+  if (state === "uncompared")
+    return (
+      <span className="chip border-line-strong text-muted" title="Bu bulguyu üreten analizör baseline analizinde çalışmadı; yeni sayılmadı.">
+        Karşılaştırılmadı
+      </span>
+    );
   return null;
 }
 

@@ -36,7 +36,7 @@ export interface Finding {
   suppression_reason: string | null;
   triage: TriageState;
   triage_comment: string | null;
-  baseline_state: "new" | "existing" | "fixed" | null;
+  baseline_state: "new" | "existing" | "fixed" | "uncompared" | null;
   also_reported_by: string[];
   extra: Record<string, unknown>;
 }

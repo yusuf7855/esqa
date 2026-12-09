@@ -13,7 +13,7 @@ import logging
 import subprocess
 import tempfile
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .config import ProjectConfig, find_config_file, load_config
@@ -43,6 +43,7 @@ class AnalysisRequest:
     jobs: int | None = None
     run_id: str | None = None
     branch: str | None = None  # branch hint for detached checkouts (webhooks / CI)
+    sarif_files: list[Path] = field(default_factory=list)  # operator-given external results (CLI --sarif)
 
 
 def load_project(root: Path, config_path: Path | None = None) -> Project:
@@ -206,7 +207,8 @@ def analyze(req: AnalysisRequest, store: Store | None = None, progress: Progress
     opts = RunOptions(only=req.only, skip=list(req.skip or []), run_build=req.run_build, baseline=baseline,
                       build_skip_reason=req.build_skip_reason or "build disabled for this run",
                       triage=triage, manual_reviews=manual, project_id=pid, run_id=req.run_id, progress=main_progress,
-                      cancel_event=cancel_event, work_dir=project.root / ".esqa" / "work")
+                      cancel_event=cancel_event, work_dir=project.root / ".esqa" / "work",
+                      sarif_files=[Path(p).resolve() for p in req.sarif_files])
     if req.jobs:
         opts.jobs = req.jobs
     run = run_analysis(project, opts)

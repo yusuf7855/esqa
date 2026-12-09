@@ -5,7 +5,7 @@ import importlib
 BUILTIN_MODULES = [
     "build", "architecture", "complexity", "duplication", "cppcheck", "clang_tidy", "gcc",
     "semgrep", "gitleaks", "insecure_api", "concurrency", "memory", "stack", "freertos", "sbom",
-    "dependency_vulns",
+    "dependency_vulns", "sarif_import",
 ]
 
 for _m in BUILTIN_MODULES:

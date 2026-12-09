@@ -199,6 +199,7 @@ analizi durdurmaz: o analizör "çalışmadı" olarak işaretlenir ve ona bağl�
 | `freertos` | esqa | Görevler, stack boyutları ve marjları, öncelikler, heap şeması, CPU yükü (runtime stats ile) | `context_overhead`, `cpu_load_warning_pct` |
 | `sbom` | esqa | Üçüncü taraf bileşenler (FreeRTOS, CMSIS, HAL, lwIP, mbedTLS, FatFs, cJSON, TinyUSB) + araç zinciri, CycloneDX 1.5 | `include_toolchain` |
 | `dependency_vulns` | esqa çevrimdışı veritabanı (+ OSV.dev) | Bileşen sürümlerine göre bilinen CVE'ler, port koşulları | `extra_db`, `ignore`, `online` |
+| `sarif_import` | dış araçların SARIF 2.1.0 çıktısı | CodeQL, Polyspace, Coverity, Helix QAC, PC-lint Plus vb. sonuçlarını esqa bulgularına katar (bkz. 4.1). SARIF dosyası verilmezse çalışmaz | `files: [yol veya glob]`, `base_dir`, `min_severity`, `exclude_rules` |
 
 Analizör sonuçları birleştirilir: aynı hatayı birden fazla araç raporlarsa tek bulgu olur ("ayrıca raporlayan"
 listesiyle) ve güven derecesi yükselir.
@@ -209,6 +210,60 @@ onu değiştirebilir. Bu nedenle `gcc.extra_warnings` yalnızca uyarı seçenekl
 `--std=`, `--platform=`, `--library=`, `-D`, `-U`, `-I` ...) ve cppcheck ile gelen eklentileri adıyla (`--addon=cert`,
 `threadsafety`, `y2038`, `naming`, `findcasts`, `misc`) kabul eder. `-fplugin=`, `-wrapper`, `-specs=`,
 `--addon=betik.py` gibi kod yükleyen/çalıştıran argümanlar uygulanmaz ve araç tablosunda not olarak gösterilir.
+
+### 4.1 Harici araç sonuçları: CodeQL ve SARIF
+
+esqa CodeQL'i kendisi çalıştırmaz, çünkü:
+
+* C/C++ için CodeQL veritabanı, gerçek derlemenin izlenmesiyle oluşturulur (`codeql database create --command "make"`). Bu adım projenin kendi CI işinde, kendi araç zinciriyle yapılmalıdır.
+* CodeQL lisansı yalnızca açık kaynak ve akademik kodda ücretsiz kullanıma izin verir. Kapalı kaynak firmware için GitHub Advanced Security lisansı gerekir.
+
+Bunun yerine CodeQL'in (veya SARIF üreten başka bir aracın) çıktısı içe aktarılır. Bulgular esqa'nın diğer
+bulgularıyla aynı tabloda, kaynak görüntüleyicide, kalite kapısında ve raporlarda yer alır.
+
+```yaml
+analyzers:
+  sarif_import:
+    options:
+      files: [build/codeql/*.sarif, reports/pclint.sarif]   # proje köküne göre; glob kullanılabilir
+      base_dir: firmware          # SARIF'teki göreli yollar bu dizine göredir (varsayılan: proje kökü)
+      min_severity: low           # bunun altındaki sonuçlar alınmaz
+      exclude_rules: ["cpp/poorly-documented-function", "codeql:cpp/commented-out-code"]
+```
+
+Komut satırından: `esqa analyze . --sarif codeql.sarif` veya `esqa ci --sarif codeql.sarif` (tekrarlanabilir).
+`esqa.yml`'deki yollar proje kökünün dışına çıkamaz, çünkü sunucu kipinde bu dosya depoyla gelir ve güvenilmezdir.
+Komut satırında verilen dosya ise her yerde olabilir.
+
+**Eşleme:**
+
+| SARIF | esqa |
+|---|---|
+| `properties.security-severity` (CVSS) | ≥ 9,0 kritik, ≥ 7,0 yüksek, ≥ 4,0 orta, > 0 düşük |
+| yoksa `level` (sonuç, yoksa kuralın `defaultConfiguration`) | `error` yüksek, `warning` orta, `note` düşük, `none` bilgi |
+| yoksa CodeQL `problem.severity` | `error` yüksek, `warning` orta, `recommendation` düşük |
+| etiket `external/cwe/cwe-787`, `taxa` | CWE listesi; CWE'den bulgu türü (`buffer-overflow`, `null-dereference` …) ve kategori |
+| etiket `external/cert/id/str31-c`, `external/misra/id/rule-8-9` | CERT C `STR31-C`, MISRA C:2012 `Rule 8.9` |
+| `properties.precision` | güven (`very-high`/`high` yüksek, `medium` orta, `low` düşük) |
+| kuralın `help` metnindeki "Recommendation" bölümü | önerilen çözüm |
+| `relatedLocations`, ilk `codeFlow` | ilgili konumlar (veri akışı adımları, en çok 20) |
+| `suppressions` (kabul edilmiş), `baselineState: absent` | alınmaz, sayısı notta |
+
+Araç adı bulgunun aracı olur (`codeql`, `pc-lint-plus`), kural kimliği `codeql:cpp/unbounded-write` biçimindedir.
+Bulgu türü CWE'den belirlendiği için CodeQL'in bir taşma uyarısı, aynı satırdaki cppcheck veya GCC bulgusuyla tek
+bulguda birleşir ("ayrıca raporlayan" listesi).
+
+**Yollar.** `uriBaseId` zinciri `originalUriBaseIds` üzerinden çözülür. CI çalıştırıcısında (`/home/runner/work/…`)
+ya da Windows makinesinde (`C:\…`) üretilmiş mutlak yollar, proje içinde var olan en uzun son ekle eşleştirilir.
+Proje dışındaki dosyalara (sistem başlıkları) ait sonuçlar alınmaz ve sayıları notta yazar.
+
+**Güncellik.** SARIF içindeki `versionControlProvenance.revisionId`, analiz edilen commit'ten farklıysa sonuçlar
+yine alınır. Ancak araç tablosuna "başka bir commit için üretilmiş; satır numaraları kaymış olabilir" notu düşülür.
+`executionSuccessful: false` ve aracın hata bildirimleri de not olarak gösterilir.
+
+**Kalite kapısı.** Baseline analizinde çalışmamış bir analizörün bulguları yeni sayılmaz; durumları
+*karşılaştırılmadı* olur (bkz. bölüm 10). Bu, MR hattında CodeQL çalışıp baseline'da (`git:` merge-base worktree'si)
+çalışmadığı durumu kapsar. Böyle durumlarda CodeQL bulguları için mutlak sınır koymak üzere `max_total` kullanın.
 
 ---
 
@@ -314,6 +369,7 @@ sorunudur, kod kalitesi kararı değildir.
 | `--baseline` | `auto` (aynı dalın / ana dalın son analizi), `none`, `<run-id>`, `<run.json>`, `branch:<dal>`, `git:<ref>` |
 | `--only`, `--skip` | Analizör alt kümesi (virgülle) |
 | `--no-build` | `build.command` çalıştırılmaz |
+| `--sarif <dosya>` | Harici aracın (CodeQL vb.) SARIF sonucunu bulgulara katar; tekrarlanabilir (bkz. 4.1) |
 | `-j, --jobs` | Paralel iş sayısı |
 | `--no-store` | Sonuç veritabanına yazılmaz |
 | `--no-fail` | Kapı başarısız olsa da çıkış kodu 0 |
@@ -541,6 +597,18 @@ Notlar: A ≥ 90, B ≥ 80, C ≥ 70, D ≥ 60, E ≥ 40, F < 40.
 
 Kapı sonucu her koşul için gerçek değer ve sınırla birlikte raporlanır; engelleyen bulguların listesi JUnit, Markdown
 (MR yorumu) ve arayüzde gösterilir.
+
+**Karşılaştırılamayan bulgular.** Bir analizör yalnız bu analizde ya da yalnız baseline'da çalışmış olabilir. Örnek
+durumlar: SARIF yalnız MR hattında verilmiştir, baseline'da derleme başarısız olmuştur ya da analizör yeni
+etkinleştirilmiştir. Böyle bir analizörün bulguları için baseline durumu belirlenemez:
+
+* Yalnız o analizörün raporladığı bulgular **karşılaştırılmadı** olarak işaretlenir. Bunlar `max_new` koşullarına
+  girmez. Aksi hâlde aracın bütün eski bulguları "yeni" sayılır ve her birleştirmeyi engellerdi.
+* Baseline'da yalnız böyle bir analizörün raporladığı bulgular **düzeltildi** sayılmaz.
+
+Aynı bulguyu her iki tarafta çalışan başka bir analizör de raporlamışsa (birleşmiş bulgu), karşılaştırma normal
+yapılır. Analiz günlüğü kaç bulgunun karşılaştırılmadığını yazar. Arayüzün bulgu filtresinde de "Karşılaştırılmadı"
+seçeneği vardır. Bu bulgulara sınır koymak için `max_total` kullanın.
 
 ---
 

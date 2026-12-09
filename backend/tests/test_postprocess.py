@@ -244,7 +244,7 @@ def test_diff_baseline_new_existing_fixed() -> None:
     base = [fp(mk("A"), "a"), fp(mk("B"), "b"), fp(mk("C", triage=TriageState.FALSE_POSITIVE), "c"), fp(mk("D"), "d")]
     base[3].extra["alt_fingerprints"] = ["d-alt"]
     head = [fp(mk("A"), "a"), fp(mk("N"), "n"), fp(mk("D2"), "d-alt")]
-    fixed = diff_baseline(head, base)
+    fixed, _ = diff_baseline(head, base)
     assert [f.baseline_state for f in head] == ["existing", "new", "existing"]
     # 'b' disappeared -> fixed; dismissed 'c' is not reported as fixed; 'd' matched via alternative fingerprint
     assert [f.fingerprint for f in fixed] == ["b"]

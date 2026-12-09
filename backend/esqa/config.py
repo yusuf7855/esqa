@@ -124,7 +124,7 @@ def _default_analyzers() -> dict[str, AnalyzerToggle]:
     names = [
         "cppcheck", "misra", "clang_tidy", "gcc", "gcc_analyzer", "semgrep", "gitleaks",
         "complexity", "duplication", "architecture", "insecure_api", "concurrency",
-        "memory", "stack", "freertos", "sbom", "dependency_vulns",
+        "memory", "stack", "freertos", "sbom", "dependency_vulns", "sarif_import",
     ]
     return {n: AnalyzerToggle() for n in names}
 

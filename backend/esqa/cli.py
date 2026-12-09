@@ -183,6 +183,7 @@ def cmd_analyze(args) -> int:
         root=Path(args.path), config_path=Path(args.config) if args.config else None, project_id=args.project,
         trigger=args.trigger, baseline=baseline, only=args.only.split(",") if args.only else None,
         skip=args.skip.split(",") if args.skip else None, run_build=not args.no_build, jobs=args.jobs,
+        sarif_files=[Path(s) for s in args.sarif or []],
     )
     try:
         run, gate = analyze(req, store=store, progress=progress)
@@ -408,6 +409,8 @@ def cmd_ci(args) -> int:
             argv += [flag, str(val)]
     if args.no_build:
         argv.append("--no-build")
+    for s in args.sarif or []:
+        argv += ["--sarif", str(Path(s).resolve())]
     if args.no_store or not (args.db or os.environ.get("ESQA_DB_URL")):
         argv.append("--no-store")  # CI containers are ephemeral; history lives on the server (--upload)
     sub_args = build_parser().parse_args(argv)
@@ -526,14 +529,18 @@ def cmd_triage(args) -> int:
 
 
 def cmd_compare(args) -> int:
-    from .core.postprocess import diff_baseline
+    from .core.postprocess import diff_baseline, uncompared_analyzers
 
     a, _ = _load_run(args.base, args.db)
     b, _ = _load_run(args.head, args.db)
-    fixed = diff_baseline(b.findings, a.findings)
+    head_only, base_only = uncompared_analyzers(b.tools, a.tools)
+    fixed, diff_stats = diff_baseline(b.findings, a.findings, (head_only, base_only))
     new = [f for f in b.active_findings() if f.baseline_state == "new"]
     print(f"skor: {a.score.overall} -> {b.score.overall}   açık bulgu: {a.summary.findings_total} -> {b.summary.findings_total}")
     print(f"yeni: {len(new)}  düzeltilmiş: {len(fixed)}")
+    if head_only or base_only:
+        print(f"karşılaştırılmadı (yalnız bir analizde çalışan analizörler: {', '.join(sorted(head_only | base_only))}): "
+              f"{diff_stats['uncompared']} bulgu yeni, {diff_stats['not_fixed_uncompared']} bulgu düzeltilmiş sayılmadı")
     for f in sorted(new, key=lambda f: -f.severity.rank)[: args.top]:
         print(f"  + {f.severity.value:8} {f.location.file}:{f.location.line} {f.title}")
     for f in sorted(fixed, key=lambda f: -f.severity.rank)[: args.top]:
@@ -569,6 +576,8 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--only", help="yalnızca bu analizörler (virgülle)")
     a.add_argument("--skip", help="bu analizörleri atla (virgülle)")
     a.add_argument("--no-build", action="store_true", help="build.command çalıştırma")
+    a.add_argument("--sarif", action="append", metavar="DOSYA",
+                   help="harici aracın SARIF sonucunu (CodeQL vb.) bulgulara kat; tekrarlanabilir")
     a.add_argument("-j", "--jobs", type=int)
     a.add_argument("--trigger", default="cli", help=argparse.SUPPRESS)
     a.add_argument("--no-store", action="store_true", help="sonucu veritabanına kaydetme")
@@ -592,6 +601,7 @@ def build_parser() -> argparse.ArgumentParser:
     ci_p.add_argument("--only")
     ci_p.add_argument("--skip")
     ci_p.add_argument("--no-build", action="store_true")
+    ci_p.add_argument("--sarif", action="append", metavar="DOSYA", help="harici SARIF sonucu (CodeQL vb.); tekrarlanabilir")
     ci_p.add_argument("--upload", help="sonucu esqa sunucusuna gönder (varsayılan: $ESQA_URL)")
     ci_p.add_argument("--token", default=os.environ.get("ESQA_TOKEN"))
     ci_p.add_argument("--comment", action=argparse.BooleanOptionalAction, default=True,

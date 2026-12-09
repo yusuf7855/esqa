@@ -36,7 +36,7 @@ from pydantic import BaseModel, Field
 from .. import __version__
 from ..analyzers.base import registry, tool_status_for
 from ..config import ProjectConfig, find_config_file, load_config
-from ..core.postprocess import diff_baseline
+from ..core.postprocess import diff_baseline, uncompared_analyzers
 from ..core.utils import run_cmd, safe_relpath
 from ..gate import evaluate_gate
 from ..models import RunResult, TriageState
@@ -546,7 +546,7 @@ def create_app() -> FastAPI:
     def compare(base: str, head: str, limit: int = Query(500, ge=1, le=10000)) -> dict:
         a, b = st.run(base), st.run(head)
         bf = [f.model_copy(deep=True) for f in b.findings]
-        fixed_f = diff_baseline(bf, a.findings)
+        fixed_f, diff_stats = diff_baseline(bf, a.findings, uncompared_analyzers(b.tools, a.tools))
         new_f = [f for f in bf if f.baseline_state == "new" and f.is_active]
         keys = ("score", "findings_total", "security_vulnerabilities", "critical_security", "misra_violations",
                 "compiler_warnings", "dead_code", "duplication_pct", "avg_complexity", "max_complexity", "ram_used",
@@ -562,7 +562,8 @@ def create_app() -> FastAPI:
                 "delta": delta, "by_severity": sev,
                 "new": [f.model_dump(mode="json") for f in sorted(new_f, key=lambda f: -f.severity.rank)[:limit]],
                 "fixed": [f.model_dump(mode="json") for f in sorted(fixed_f, key=lambda f: -f.severity.rank)[:limit]],
-                "new_count": len(new_f), "fixed_count": len(fixed_f)}
+                "new_count": len(new_f), "fixed_count": len(fixed_f),
+                "uncompared_count": diff_stats["uncompared"], "not_fixed_uncompared": diff_stats["not_fixed_uncompared"]}
 
     @app.get("/api/runs/{run_id}/report.{fmt}")
     def report(run_id: str, fmt: str) -> Response:

@@ -88,8 +88,8 @@ def to_sarif(run: RunResult, include_suppressed: bool = True) -> dict:
                     {"id": i, "physicalLocation": {"artifactLocation": {"uri": r.file, "uriBaseId": "SRCROOT"},
                                                    **({"region": {"startLine": r.line}} if r.line else {})},
                      "message": {"text": r.note or ""}} for i, r in enumerate(f.related[:20])]
-            if f.baseline_state:
-                res["baselineState"] = {"new": "new", "existing": "unchanged"}.get(f.baseline_state, "unchanged")
+            if f.baseline_state in ("new", "existing"):  # "uncompared": no baseline result to compare with
+                res["baselineState"] = "new" if f.baseline_state == "new" else "unchanged"
             if f.suppressed or f.triage.is_dismissed:
                 res["suppressions"] = [{
                     "kind": "inSource" if f.suppression_reason and "Satır içi" in f.suppression_reason else "external",
