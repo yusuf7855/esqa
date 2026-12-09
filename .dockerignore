@@ -17,3 +17,7 @@ docs/
 **/*.map
 **/*.su
 **/*.ci
+# firmware checkouts (docker-compose mounts them at run time) and local virtual environments
+projects
+.venv
+venv
