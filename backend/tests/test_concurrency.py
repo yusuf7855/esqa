@@ -56,3 +56,48 @@ def test_isr_unsafe_call_has_one_finding_per_site_with_call_chain(tmp_path: Path
     assert " → status_led → bus_send → xQueueSemaphoreTake" in f.message
     assert [r.note for r in f.related][-1] == "status_led → bus_send"   # call sites as evidence
     assert f.extra["via_function_pointer"] is False and f.confidence.value == "high"
+
+
+_TASKS = {
+    "Inc/rtos.h": """
+typedef void *QueueHandle_t;
+typedef void (*TaskFunction_t)(void *);
+QueueHandle_t xQueueGenericCreate(unsigned n, unsigned sz, unsigned char type);
+int xQueueReceive(QueueHandle_t q, void *p, unsigned t);
+int xTaskCreate(TaskFunction_t fn, const char *name, unsigned depth, void *arg, unsigned prio, void **handle);
+""",
+    "Src/comm.c": """
+#include "../Inc/rtos.h"
+static QueueHandle_t s_queue;          /* written once during init, then only read */
+static int s_isInit;
+static unsigned s_packets;             /* updated by both tasks at run time */
+static void rxTask(void *arg);
+static void txTask(void *arg);
+static void commInitQueues(void) { s_queue = xQueueGenericCreate(8U, 4U, 0U); }
+void commInit(void)
+{
+    commInitQueues();
+    s_isInit = 1;
+    (void)xTaskCreate(rxTask, "RX", 256U, 0, 2U, 0);
+    (void)xTaskCreate(txTask, "TX", 256U, 0, 2U, 0);
+}
+static void rxTask(void *arg) { int v; (void)arg; for (;;) { if (s_isInit) { (void)xQueueReceive(s_queue, &v, 10U); s_packets++; } } }
+static void txTask(void *arg) { int v; (void)arg; for (;;) { (void)xQueueReceive(s_queue, &v, 10U); s_packets++; } }
+""",
+    "Src/main.c": """
+#include "../Inc/rtos.h"
+void commInit(void);
+static void systemTask(void *arg) { (void)arg; commInit(); for (;;) { } }   /* init runs inside a task */
+int main(void) { (void)xTaskCreate(systemTask, "SYS", 512U, 0, 2U, 0); return 0; }
+""",
+}
+
+
+def test_init_only_writes_are_not_task_races_but_runtime_updates_are(tmp_path: Path) -> None:
+    root = write_tree(tmp_path / "fw", _TASKS)
+    (root / "esqa.yml").write_text("sources:\n  include_dirs: [Inc]\n", encoding="utf-8")
+    run, _ = analyze(AnalysisRequest(root=root, baseline="none", run_build=False,
+                                     only=["architecture", "concurrency"]), store=None)
+    races = {f.extra["variable"] for f in run.findings if f.rule_id == "esqa:conc.task-task-race"}
+    assert races == {"s_packets"}
+    assert {"s_queue", "s_isInit"} <= set(run.metrics["concurrency"]["init_only_shared"])

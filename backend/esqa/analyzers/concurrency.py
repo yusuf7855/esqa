@@ -16,6 +16,7 @@ RTOS APIs are flagged as well.
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict, deque
 
 from ..core.codemodel import get_code_model
@@ -133,6 +134,33 @@ class ConcurrencyAnalyzer(Analyzer):
                        "chains_by_isr": {k: e["chains"][k] for k in sorted(e["chains"])[:12]}},
             ))
 
+        # ------------------------------------------------------ init phase
+        # FreeRTOS orders everything a task did before xTaskCreate() before the new task's first instruction.
+        # Writes made only by initialisation code (xxxInit / xxx_init / setup and helpers called only from it)
+        # therefore do not race with tasks that merely read the value later. Re-entrant init at run time breaks
+        # this assumption; such variables are listed in the metrics (init_only_shared) for review.
+        init_res = [re.compile(x) for x in self.options.get("init_functions", [])]
+        callers: dict[str, set[str]] = defaultdict(set)
+        for a, bs in adj.items():
+            for b in bs:
+                callers[b].add(a)
+        entry_keys = set(roots.values())
+        init_funcs = {k for k, f in funcs.items()
+                      if k not in entry_keys and (_is_init_name(f.name) or any(r.fullmatch(f.name) for r in init_res))}
+        changed = bool(self.options.get("init_phase", True))
+        if not changed:
+            init_funcs = set()
+        while changed:
+            changed = False
+            for k in funcs:
+                if k in init_funcs or k in entry_keys:
+                    continue
+                cs = callers.get(k)
+                if cs and cs <= init_funcs:
+                    init_funcs.add(k)
+                    changed = True
+        init_only_shared: list[str] = []
+
         # ------------------------------------------------------ shared data
         by_var: dict[str, list] = defaultdict(list)
         for f in funcs.values():
@@ -218,7 +246,13 @@ class ConcurrencyAnalyzer(Analyzer):
                             function=funcs[a.function].name, extra={"variable": g.name},
                         ))
                         entry["issues"].append("torn-read")
-            # task <-> task races
+            # task <-> task races (writes made only during initialisation are ordered by task creation)
+            runtime_side = [(a, k, cs) for a, k, cs in task_side if not (k in ("write", "rmw") and a.function in init_funcs)]
+            if len(task_ctx) >= 2 and any(k in ("write", "rmw") for _, k, _ in task_side) \
+                    and not any(k in ("write", "rmw") for _, k, _ in runtime_side):
+                init_only_shared.append(g.name)
+                entry["issues"].append("init-only-write")
+            task_side = runtime_side
             writers = {c for a, k, cs in task_side if k in ("write", "rmw") for c in cs if c.startswith("task:")}
             if len(task_ctx) >= 2 and writers:
                 unprot = [(a, k, cs) for a, k, cs in task_side if not a.protected and k in ("rmw", "write")
@@ -243,6 +277,8 @@ class ConcurrencyAnalyzer(Analyzer):
             "shared_variables": sorted(shared_report, key=lambda e: (-len(e["issues"]), e["variable"])),
             "tasks": [t.__dict__ for t in tasks],
             "timer_callbacks": timers,
+            "init_functions": len(init_funcs),
+            "init_only_shared": sorted(set(init_only_shared)),
         }
         return out
 
@@ -265,3 +301,12 @@ def _chain(parent: dict[str, str | None], node: str) -> list[str]:
     while parent[out[-1]] is not None:
         out.append(parent[out[-1]])
     return out[::-1]
+
+
+_INIT_TOKENS = {"init", "initialize", "initialise", "setup"}
+
+
+def _is_init_name(name: str) -> bool:
+    """crtpInit, crtpInitTaskQueue, MX_GPIO_Init, uart_init, systemSetup -> True; uninit, initialValue -> False."""
+    tokens = re.findall(r"[A-Z]+(?=[A-Z][a-z]|\d|\b|_)|[A-Z]?[a-z]+|[A-Z]+|\d+", name)
+    return any(t.lower() in _INIT_TOKENS for t in tokens)
