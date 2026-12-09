@@ -74,3 +74,34 @@ def test_fixed_false_positives_stay_fixed(matches: set[tuple[str, int]]) -> None
 def test_no_unannotated_matches(matches: set[tuple[str, int]]) -> None:
     want, forbid = _annotations()
     assert matches - want - forbid == set(), "new matches need a ruleid:/ok: annotation in the fixture"
+
+
+def test_parse_errors_become_per_file_coverage_notes(tmp_path):
+    from esqa.analyzers.semgrep import _parse_coverage
+
+    root = tmp_path / "fw"
+    errors = [
+        {"type": "Syntax error", "path": str(root / "src/a.c"), "message": f"Syntax error at line {root}/src/a.c:1:\n `/*"},
+        {"type": ["PartialParsing", [{"path": str(root / "src/b.c")}]], "path": str(root / "src/b.c"), "message": "x"},
+        {"type": ["PartialParsing", [{"path": str(root / "src/a.c")}]], "path": str(root / "src/a.c"), "message": "x"},
+        {"type": "Timeout", "message": f"timeout on\n {root}/src/c.c"},
+    ]
+    cov = _parse_coverage(errors, root)
+    assert cov["unparsed_files"] == ["src/a.c"]
+    assert cov["partially_parsed_files"] == ["src/b.c"]          # a fully unparsed file is not also "partial"
+    notes = cov["notes"]
+    assert notes[0].startswith("semgrep 1 dosyayı ayrıştıramadı") and notes[0].endswith("src/a.c")
+    assert "1 dosyayı kısmen" in notes[1]
+    assert notes[2] == "semgrep: timeout on src/c.c"           # single line, root stripped
+    assert all("\n" not in n and str(root) not in n for n in notes)
+
+
+def test_tool_notes_are_relative_to_project_root(tmp_path):
+    from esqa.pipeline import _relative_notes
+
+    real = tmp_path / "real"
+    real.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(real)
+    notes = [f"compile error {link}/src/x.c:3: boom", f"compile error {real}/src/y.c:4: boom", "plain"]
+    assert _relative_notes(notes, link) == ["compile error src/x.c:3: boom", "compile error src/y.c:4: boom", "plain"]

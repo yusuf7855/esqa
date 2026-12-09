@@ -264,7 +264,7 @@ class Pipeline:
                     if out is not None:
                         findings.extend(out.findings)
                         st.findings = len(out.findings)
-                        st.notes.extend(out.notes[:20])
+                        st.notes.extend(_relative_notes(out.notes[:20], self.project.root))
                         key = reg[name].metrics_key or name
                         if out.metrics:
                             metrics[key] = out.metrics
@@ -301,6 +301,18 @@ class Pipeline:
         except Exception as exc:  # noqa: BLE001 - isolate analyzer failures
             ctx.log(f"{cls.name} exception:\n{traceback.format_exc()}")
             return None, time.monotonic() - t, f"{type(exc).__name__}: {exc}"
+
+
+def _relative_notes(notes: list[str], root) -> list[str]:
+    """Tool notes are shown in the UI and in reports: print paths relative to the project root, as findings do,
+    instead of the analysis host's absolute checkout path."""
+    prefixes = sorted({str(root).rstrip("/") + "/", str(os.path.realpath(root)).rstrip("/") + "/"}, key=len, reverse=True)
+    out = []
+    for n in notes:
+        for pre in prefixes:
+            n = n.replace(pre, "")
+        out.append(n)
+    return out
 
 
 def build_summary(run: RunResult) -> RunSummary:

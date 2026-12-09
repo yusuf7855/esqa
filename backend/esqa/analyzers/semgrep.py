@@ -46,8 +46,8 @@ class SemgrepAnalyzer(Analyzer):
             data = json.loads(res.stdout or "{}")
         except json.JSONDecodeError as exc:
             raise RuntimeError(f"semgrep output not JSON (rc={res.returncode}): {res.stderr[-400:]}") from exc
-        for err in data.get("errors", [])[:10]:
-            out.notes.append(f"semgrep: {str(err.get('message', err))[:200]}")
+        coverage = _parse_coverage(data.get("errors", []), p.root)
+        out.notes.extend(coverage.pop("notes"))
         by_rule: dict[str, int] = {}
         for r in data.get("results", []):
             md = r.get("extra", {}).get("metadata", {}) or {}
@@ -74,5 +74,47 @@ class SemgrepAnalyzer(Analyzer):
                 confidence=Confidence.MEDIUM if "taint" in rid or "protocol" in rid else Confidence.HIGH,
                 tool="semgrep",
             ))
-        out.metrics = {"by_rule": by_rule, "rule_packs": configs}
+        out.metrics = {"by_rule": by_rule, "rule_packs": configs, **coverage}
         return out
+
+
+def _rel(path: str, root: Path) -> str:
+    try:
+        return Path(path).resolve().relative_to(root.resolve()).as_posix()
+    except (ValueError, OSError):
+        return path
+
+
+def _parse_coverage(errors: list, root: Path) -> dict:
+    """Summarise semgrep's parse errors as coverage information.
+
+    A "Syntax error" means semgrep could not parse the file at all, so none of its rules ran there; a
+    "PartialParsing" error means some regions (typically macro-heavy declarations) were skipped. Reporting them
+    per file, instead of echoing semgrep's multi-line messages, tells the reader exactly where the security rules
+    did not look.
+    """
+    unparsed: set[str] = set()
+    partial: set[str] = set()
+    other: list[str] = []
+    for err in errors:
+        etype = err.get("type")
+        kind = etype[0] if isinstance(etype, list) and etype else etype
+        path = err.get("path") or ""
+        if kind == "Syntax error" and path:
+            unparsed.add(_rel(path, root))
+        elif kind == "PartialParsing" and path:
+            partial.add(_rel(path, root))
+        else:
+            msg = " ".join(str(err.get("message", err)).split())
+            other.append(msg.replace(str(root.resolve()) + "/", "").replace(str(root) + "/", "")[:200])
+    partial -= unparsed
+    notes: list[str] = []
+    if unparsed:
+        names = sorted(unparsed)
+        more = f" (+{len(names) - 8})" if len(names) > 8 else ""
+        notes.append(f"semgrep {len(names)} dosyayı ayrıştıramadı, bu dosyalarda semgrep kuralları çalışmadı: "
+                     f"{', '.join(names[:8])}{more}")
+    if partial:
+        notes.append(f"semgrep {len(partial)} dosyayı kısmen ayrıştırdı (ayrıştırılamayan bölgelerde kural çalışmaz)")
+    notes.extend(f"semgrep: {m}" for m in other[:5])
+    return {"notes": notes, "unparsed_files": sorted(unparsed), "partially_parsed_files": sorted(partial)}
