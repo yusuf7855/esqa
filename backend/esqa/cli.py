@@ -143,9 +143,24 @@ def cmd_analyze(args) -> int:
             sys.stderr.write(f"[{pct * 100:5.1f}%] {msg}\n")
         last["stage"] = stage
 
+    baseline = args.baseline
+    server = args.server or args.upload
+    if server and baseline and baseline.startswith("branch:"):
+        # CI containers start with an empty local database: take the baseline from the server
+        from .service import load_project, project_id_for
+
+        try:
+            proj = load_project(Path(args.path), Path(args.config) if args.config else None)
+            pid = project_id_for(store, proj, args.project)
+            fetched = _fetch_server_baseline(server, args.token, pid, baseline.split(":", 1)[1],
+                                             proj.root / ".esqa" / "baselines")
+            if fetched is not None:
+                baseline = str(fetched)
+        except (FileNotFoundError, ValueError) as exc:
+            print(f"uyarı: sunucu baseline'ı alınamadı: {exc}", file=sys.stderr)
     req = AnalysisRequest(
         root=Path(args.path), config_path=Path(args.config) if args.config else None, project_id=args.project,
-        trigger=args.trigger, baseline=args.baseline, only=args.only.split(",") if args.only else None,
+        trigger=args.trigger, baseline=baseline, only=args.only.split(",") if args.only else None,
         skip=args.skip.split(",") if args.skip else None, run_build=not args.no_build, jobs=args.jobs,
     )
     try:
@@ -174,6 +189,42 @@ def cmd_analyze(args) -> int:
     if args.no_fail:
         return EXIT_OK
     return EXIT_OK if gate.passed else EXIT_GATE
+
+
+def _http_json(url: str, token: str | None, timeout: int = 60):
+    import urllib.request
+
+    req = urllib.request.Request(url, headers={"Accept": "application/json",
+                                               **({"Authorization": f"Bearer {token}"} if token else {})})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _fetch_server_baseline(server: str, token: str | None, project_id: str, branch: str, cache_dir: Path) -> Path | None:
+    """Download the latest completed run of *branch* from an esqa server and store it as a baseline file."""
+    import urllib.error
+    import urllib.parse
+
+    base = server.rstrip("/")
+    try:
+        runs = _http_json(f"{base}/api/projects/{urllib.parse.quote(project_id)}/runs?"
+                          + urllib.parse.urlencode({"branch": branch, "limit": 20}), token)
+        done = [r for r in runs.get("items", []) if r.get("status") == "completed"]
+        if not done:
+            print(f"uyarı: sunucuda '{branch}' dalı için tamamlanmış analiz yok; baseline kullanılmayacak", file=sys.stderr)
+            return None
+        data = _http_json(f"{base}/api/runs/{urllib.parse.quote(done[0]['id'])}?include_findings=true", token, timeout=180)
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        print(f"uyarı: sunucudan baseline alınamadı ({exc}); yerel geçmiş kullanılacak", file=sys.stderr)
+        return None
+    result = data.get("result") if isinstance(data, dict) else None
+    if not result:
+        return None
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    path = cache_dir / f"server-{done[0]['id']}.json"
+    path.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+    print(f"  baseline sunucudan alındı: {done[0]['id']} ({branch})", file=sys.stderr)
+    return path
 
 
 def _upload(run, url: str, token: str | None) -> int:
@@ -295,6 +346,41 @@ command -v "$ESQA_BIN" >/dev/null 2>&1 || {{ echo "esqa bulunamadı, analiz atla
 """
 
 
+def cmd_ci(args) -> int:
+    """Opinionated CI entry point: detect the provider, pick the baseline, write
+    the standard report set, publish the MR/PR comment and return the gate result."""
+    from . import ci
+
+    root = Path(args.path).resolve()
+    ctx = ci.detect()
+    baseline = args.baseline or ci.default_baseline(ctx, root)
+    out = Path(args.out)
+    print(f"esqa ci · sağlayıcı={ctx.provider} · {'merge request ' + str(ctx.mr_id) if ctx.is_merge_request else 'dal ' + str(ctx.source_branch or '-')}"
+          f" · baseline={baseline}", file=sys.stderr)
+    argv = (["--db", args.db] if args.db else []) + ["analyze", str(root), "--trigger", "ci", "--baseline", baseline, "--format", args.format, "--out", str(out),
+            "--name", args.name, "--json-summary", str(out / f"{args.name}.summary.json"), "--top", str(args.top)]
+    for flag, val in (("--config", args.config), ("--project", args.project), ("--only", args.only), ("--skip", args.skip),
+                      ("--upload", args.upload or os.environ.get("ESQA_URL")), ("--token", args.token)):
+        if val:
+            argv += [flag, str(val)]
+    if args.no_build:
+        argv.append("--no-build")
+    if args.no_store or not (args.db or os.environ.get("ESQA_DB_URL")):
+        argv.append("--no-store")  # CI containers are ephemeral; history lives on the server (--upload)
+    sub_args = build_parser().parse_args(argv)
+    rc = cmd_analyze(sub_args)
+    md = out / f"{args.name}.md"
+    if rc in (EXIT_OK, EXIT_GATE) and md.is_file():
+        text = md.read_text(encoding="utf-8")
+        if ci.write_job_summary(text):
+            print("  GitHub job summary yazıldı", file=sys.stderr)
+        if args.comment and ctx.is_merge_request:
+            print(f"  MR/PR yorumu: {ci.post_comment(ctx, text)}", file=sys.stderr)
+    if args.no_fail and rc == EXIT_GATE:
+        return EXIT_OK
+    return rc
+
+
 def cmd_install_hook(args) -> int:
     root = Path(args.path).resolve()
     git_dir = root / ".git"
@@ -311,7 +397,9 @@ def cmd_install_hook(args) -> int:
         runner = f'( {analyze} --no-fail > "{root}/.esqa/last-hook.log" 2>&1 & )'
         guard = f'mkdir -p "{root}/.esqa"'
     else:  # pre-push: blocking gate on new critical/high findings
-        runner = f'{analyze} || {{ echo "esqa kalite kapısı başarısız – push engellendi (atlamak için --no-verify)" >&2; exit 1; }}'
+        # compare with the merge base of the upstream branch: only what this push introduces can block it
+        runner = (f'{analyze} --baseline "git:@{{u}}" || {{ echo "esqa kalite kapısı başarısız – push engellendi '
+                  f'(atlamak için --no-verify)" >&2; exit 1; }}')
         guard = ""
     path = hooks / kind
     if path.exists() and not args.force:
@@ -422,7 +510,8 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("-f", "--format", help=f"rapor biçimleri, virgülle: {','.join(FORMATS)},all")
     a.add_argument("-o", "--out", help="rapor dizini (varsayılan: <proje>/.esqa/reports)")
     a.add_argument("--name", help="rapor dosya adı tabanı")
-    a.add_argument("--baseline", default="auto", help="auto | none | <run-id> | <run.json> | branch:<dal>")
+    a.add_argument("--baseline", default="auto",
+                   help="auto | none | <run-id> | <run.json> | branch:<dal> | git:<ref> (ref ile merge-base geçici worktree'de analiz edilir)")
     a.add_argument("--project", help="proje kimliği (varsayılan: yapılandırmadaki ad)")
     a.add_argument("--only", help="yalnızca bu analizörler (virgülle)")
     a.add_argument("--skip", help="bu analizörleri atla (virgülle)")
@@ -433,10 +522,31 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--no-fail", action="store_true", help="kalite kapısı başarısız olsa da 0 ile çık")
     a.add_argument("--json-summary", help="özet + kapı sonucunu bu dosyaya yaz")
     a.add_argument("--upload", help="sonucu esqa sunucusuna gönder (http://host:port)")
+    a.add_argument("--server", help="branch:<dal> baseline'ını bu esqa sunucusundan al (varsayılan: --upload adresi)")
     a.add_argument("--token", default=os.environ.get("ESQA_TOKEN"), help="sunucu API anahtarı")
     a.add_argument("--top", type=int, default=10, help="konsolda gösterilecek bulgu sayısı")
     a.add_argument("-q", "--quiet", action="store_true")
     a.set_defaults(func=cmd_analyze)
+
+    ci_p = sub.add_parser("ci", help="CI/CD hattı için: sağlayıcıyı algıla, baseline seç, raporla, MR yorumu yaz")
+    ci_p.add_argument("path", nargs="?", default=".")
+    ci_p.add_argument("-c", "--config")
+    ci_p.add_argument("--baseline", help="varsayılan: MR'da git:origin/<hedef dal>, dal hattında git:HEAD~1")
+    ci_p.add_argument("-f", "--format", default="sarif,gitlab,junit,cyclonedx,html,md,json")
+    ci_p.add_argument("-o", "--out", default="esqa-reports")
+    ci_p.add_argument("--name", default="esqa", help="rapor dosya adı tabanı (sabit ad CI artefakt yolları için)")
+    ci_p.add_argument("--project")
+    ci_p.add_argument("--only")
+    ci_p.add_argument("--skip")
+    ci_p.add_argument("--no-build", action="store_true")
+    ci_p.add_argument("--upload", help="sonucu esqa sunucusuna gönder (varsayılan: $ESQA_URL)")
+    ci_p.add_argument("--token", default=os.environ.get("ESQA_TOKEN"))
+    ci_p.add_argument("--comment", action=argparse.BooleanOptionalAction, default=True,
+                      help="MR/PR'a kalıcı özet yorumu yaz (GITHUB_TOKEN / ESQA_GITLAB_TOKEN gerekir)")
+    ci_p.add_argument("--no-store", action="store_true")
+    ci_p.add_argument("--no-fail", action="store_true", help="kapı başarısız olsa da 0 ile çık (yalnız raporla)")
+    ci_p.add_argument("--top", type=int, default=15)
+    ci_p.set_defaults(func=cmd_ci)
 
     r = sub.add_parser("report", help="kayıtlı bir analizden rapor üret")
     r.add_argument("run", help="run kimliği veya run JSON dosyası")

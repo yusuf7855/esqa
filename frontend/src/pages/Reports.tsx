@@ -36,50 +36,52 @@ export default function Reports() {
   const origin = window.location.origin;
   const pid = project.data?.id ?? "proje";
   const hook = project.data ? `${origin}${project.data.webhook_path}` : "";
-  const gitlab = `# .gitlab-ci.yml – ESQA kalite kapısı (ayrıntı: ci/gitlab-ci.yml)
-esqa:
-  stage: test
-  image: esqa/analyzer:latest
-  variables:
-    GIT_DEPTH: "0"
-  script:
-    - esqa analyze . --baseline "branch:\${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-\${CI_DEFAULT_BRANCH}}"
-        --format sarif,gitlab,junit,html,md --out esqa-reports
-        --upload ${origin} --token "$ESQA_TOKEN"
-  artifacts:
-    when: always
-    paths: [esqa-reports/]
-    reports:
-      codequality: esqa-reports/*.gl-code-quality.json
-      junit: esqa-reports/*.junit.xml
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH`;
-  const github = `# .github/workflows/esqa.yml – ESQA kalite kapısı (ayrıntı: ci/github-actions.yml)
+  const gitlab = `# .gitlab-ci.yml  (tam şablon: ci/gitlab-ci.yml)
+include:
+  - project: tools/esqa
+    ref: v1.0.0
+    file: ci/gitlab-ci.yml
+
+variables:
+  ESQA_IMAGE: registry.example.com/tools/esqa:1.0.0
+  ESQA_URL: ${origin}          # sonuçları bu sunucunun geçmişine yükler
+# CI/CD değişkenleri (masked): ESQA_TOKEN, ESQA_GITLAB_TOKEN (MR yorumu için)
+
+# Şablonun yaptığı: esqa ci . --out esqa-reports
+#  - MR'da hedef dalın merge-base'i ile karşılaştırma (yalnız yeni bulgular kapıya girer)
+#  - Code Quality (MR diff), JUnit (Tests sekmesi), CycloneDX, HTML/SARIF artefaktları
+#  - MR'a tek, güncellenen özet yorumu`;
+  const github = `# .github/workflows/esqa.yml  (tam şablon: ci/github-actions.yml)
 name: esqa
-on: [push, pull_request]
+on: { pull_request: {}, push: { branches: [main] } }
+permissions: { contents: read, security-events: write, pull-requests: write, issues: write }
 jobs:
-  analyze:
+  esqa:
     runs-on: ubuntu-latest
-    container: esqa/analyzer:latest
-    permissions: { contents: read, security-events: write, pull-requests: write }
+    container: ghcr.io/your-org/esqa:1.0.0
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
-      - run: esqa analyze . --baseline "branch:\${{ github.base_ref || github.event.repository.default_branch }}"
-               --format sarif,junit,html,md --out esqa-reports
-               --upload ${origin} --token "\${{ secrets.ESQA_TOKEN }}"
+        with: { fetch-depth: 0, submodules: recursive }
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - run: esqa ci . --out esqa-reports
+        env:
+          GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+          ESQA_URL: ${origin}
+          ESQA_TOKEN: \${{ secrets.ESQA_TOKEN }}
       - uses: github/codeql-action/upload-sarif@v3
         if: always()
-        with: { sarif_file: esqa-reports }
+        with: { sarif_file: esqa-reports/esqa.sarif, category: esqa }
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: esqa-reports, path: esqa-reports }`;
+        with: { name: esqa-reports, path: esqa-reports/ }`;
   const cli = `# Yerel analiz (çıkış kodu: 0 = kapı geçti, 1 = kapı başarısız, 2 = hata)
 esqa analyze /yol/${pid} --format html,pdf,sarif --out raporlar
 
-# Önceki bir analizle karşılaştırma ve yalnız yeni bulgularda kapı
-esqa analyze . --baseline branch:main
+# Hedef dalın merge-base'i ile karşılaştırma (geçici git worktree) – yalnız yeni bulgular kapıya girer
+esqa analyze . --baseline git:origin/main
+
+# Sunucudaki son "main" analizini baseline alarak (CI'da hızlı yol) ve sonucu yükleyerek
+esqa analyze . --baseline branch:main --upload ${origin} --token "$ESQA_TOKEN"
 
 # Kayıtlı analizden yeniden rapor üretme
 esqa report ${rid ?? "<run-id>"} --format pdf --out raporlar

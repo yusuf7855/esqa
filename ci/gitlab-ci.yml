@@ -1,0 +1,65 @@
+# ESQA – GitLab CI şablonu
+# ---------------------------------------------------------------------------
+# Kullanım (firmware deposunun .gitlab-ci.yml dosyasında):
+#
+#   include:
+#     - project: tools/esqa          # bu deponun GitLab yolu
+#       ref: v1.0.0
+#       file: ci/gitlab-ci.yml
+#
+#   variables:
+#     ESQA_IMAGE: registry.example.com/tools/esqa:1.0.0   # docker/Dockerfile ile üretilen imaj
+#
+# Davranış:
+#   * Merge request hattı : hedef dalın merge-base'i geçici worktree'de analiz edilir,
+#                           yalnızca MR'ın getirdiği yeni bulgular kalite kapısına girer.
+#   * Dal hattı            : bir önceki commit ile karşılaştırılır (regresyon tespiti).
+#   * Kapı başarısızsa iş 1 ile biter; "Pipelines must succeed" açıkken birleştirme engellenir.
+#   * Code Quality raporu MR diff'inde, JUnit raporu "Tests" sekmesinde görünür.
+#
+# İsteğe bağlı CI/CD değişkenleri (Settings → CI/CD → Variables, "masked"):
+#   ESQA_URL            esqa sunucusu (ör. https://esqa.example.com) – sonuçlar geçmişe yüklenir
+#   ESQA_TOKEN          sunucunun ESQA_API_TOKEN değeri
+#   ESQA_GITLAB_TOKEN   api kapsamlı proje/grup erişim belirteci – MR'a kalıcı özet yorumu yazar
+#   ESQA_ARGS           ek parametreler (ör. "--skip gitleaks" veya "--no-build")
+# ---------------------------------------------------------------------------
+
+variables:
+  ESQA_IMAGE: esqa:latest
+
+.esqa:
+  image: $ESQA_IMAGE
+  stage: test
+  variables:
+    GIT_DEPTH: "0"                      # merge-base hesabı için tam geçmiş
+    GIT_SUBMODULE_STRATEGY: recursive
+  cache:
+    key: esqa-baselines
+    paths:
+      - .esqa/baselines/                # baseline analizleri commit+yapılandırma anahtarıyla önbelleklenir
+  script:
+    - git config --global --add safe.directory "$CI_PROJECT_DIR"
+    - esqa doctor || true
+    - esqa ci . --out esqa-reports $ESQA_ARGS
+  artifacts:
+    when: always
+    expire_in: 30 days
+    expose_as: "ESQA raporu"
+    paths:
+      - esqa-reports/
+    reports:
+      codequality: esqa-reports/esqa.gl-code-quality.json
+      junit: esqa-reports/esqa.junit.xml
+      cyclonedx: esqa-reports/esqa.cdx.json
+
+esqa:merge-request:
+  extends: .esqa
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+
+esqa:branch:
+  extends: .esqa
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: never
+    - if: $CI_COMMIT_BRANCH

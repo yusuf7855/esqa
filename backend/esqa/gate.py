@@ -67,10 +67,10 @@ def evaluate_gate(run: RunResult, cfg: QualityGateConfig) -> GateResult:
                 name=f"total_{sev.value}", passed=n <= int(limit), actual=n, limit=int(limit),
                 message=f"{n} toplam {_SEV_TR[sev.value]} önemli bulgu (izin verilen {limit})"))
     if cfg.block_on_secrets:
-        secrets = [f for f in active if f.kind in ("secret", "hardcoded-credential")]
+        secrets = [f for f in pool if f.kind in ("secret", "hardcoded-credential")]
         res.conditions.append(GateCondition(
             name="secrets", passed=not secrets, actual=len(secrets), limit=0,
-            message=f"{len(secrets)} gizli bilgi / sabit kimlik bilgisi (mevcutlar dahil; değerler döndürülmeli)"))
+            message=f"{len(secrets)} {label} gizli bilgi / sabit kimlik bilgisi"))
         res.blocking_findings.extend(f.fingerprint for f in secrets)
     if cfg.block_on_cycles:
         cyc = [f for f in active if f.kind == "circular-dependency"]

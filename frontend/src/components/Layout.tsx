@@ -198,7 +198,9 @@ function RunButton() {
             <select className="input" value={baseline} onChange={(e) => setBaseline(e.target.value)}>
               <option value="auto">Otomatik (aynı daldaki önceki analiz)</option>
               <option value="none">Yok (tüm bulgular yeni sayılmaz)</option>
-              {project.data?.default_branch && <option value={`branch:${project.data.default_branch}`}>Varsayılan dal: {project.data.default_branch}</option>}
+              {project.data?.default_branch && <option value={`branch:${project.data.default_branch}`}>Son "{project.data.default_branch}" analizi (kayıtlı)</option>}
+              <option value={`git:origin/${project.data?.default_branch ?? "main"}`}>Git: "{project.data?.default_branch ?? "main"}" ile merge-base (yeniden analiz)</option>
+              <option value="git:HEAD~1">Git: bir önceki commit</option>
             </select>
           </div>
           {project.data?.repo_url && (

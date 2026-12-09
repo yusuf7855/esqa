@@ -586,7 +586,11 @@ def create_app() -> FastAPI:
             return JSONResponse({"ignored": True, "reason": "branch deleted"}, status_code=200)
         root = Path(p.root_path)
         managed = root.is_relative_to(st.workspace)
-        baseline = f"branch:{info['target']}" if info.get("target") else "auto"
+        if info.get("target"):
+            # managed clones have the remote refs: compare with the merge base of the target branch
+            baseline = f"git:origin/{info['target']}" if managed else f"branch:{info['target']}"
+        else:
+            baseline = "auto"
         req = AnalysisRequest(root=root, project_id=pid, trigger="webhook", baseline=baseline, branch=info.get("branch"))
         prepare = None
         if managed:

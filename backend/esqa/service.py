@@ -7,6 +7,11 @@ produces the same record.
 
 from __future__ import annotations
 
+import hashlib
+import json
+import logging
+import subprocess
+import tempfile
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,6 +26,8 @@ from .scoring import compute_score
 from .standards.compliance import evaluate_compliance
 from .storage.db import Store
 
+log = logging.getLogger(__name__)
+
 
 @dataclass
 class AnalysisRequest:
@@ -28,7 +35,7 @@ class AnalysisRequest:
     config_path: Path | None = None
     project_id: str | None = None
     trigger: str = "manual"  # manual | cli | ci | webhook | hook | schedule
-    baseline: str | None = "auto"  # auto | none | <run id> | <path/to/run.json> | branch:<name>
+    baseline: str | None = "auto"  # auto | none | <run id> | <path/to/run.json> | branch:<name> | git:<ref>
     only: list[str] | None = None
     skip: list[str] | None = None
     run_build: bool = True
@@ -80,6 +87,86 @@ def resolve_baseline(store: Store | None, project_id: str, spec: str | None, bra
     return store.get_run(spec)
 
 
+def _git(root: Path, *args: str, timeout: int = 300) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, timeout=timeout)
+
+
+def resolve_git_ref(root: Path, ref: str) -> str:
+    """Commit to compare against for ``git:<ref>``: the merge base of HEAD and *ref*
+    (so that only changes introduced on the current branch count as new)."""
+    if _git(root, "rev-parse", "--is-inside-work-tree").returncode != 0:
+        raise ValueError(f"git baseline istendi ancak {root} bir git deposu değil")
+    candidates = [ref] if ref.startswith(("origin/", "refs/")) or "~" in ref or "^" in ref else [ref, f"origin/{ref}"]
+    for cand in candidates:
+        rev = _git(root, "rev-parse", "--verify", "--quiet", f"{cand}^{{commit}}")
+        if rev.returncode != 0:
+            continue
+        sha = rev.stdout.strip()
+        if "~" in ref or "^" in ref:
+            return sha  # explicit ancestor expression: use as is
+        mb = _git(root, "merge-base", "HEAD", sha)
+        return mb.stdout.strip() if mb.returncode == 0 and mb.stdout.strip() else sha
+    raise ValueError(f"baseline git referansı bulunamadı: {ref} (CI'da tam geçmiş için fetch-depth: 0 / GIT_DEPTH: 0 kullanın)")
+
+
+def baseline_from_git(project: Project, ref: str, *, run_build: bool = True, jobs: int | None = None,
+                      only: list[str] | None = None, skip: list[str] | None = None,
+                      progress: ProgressFn | None = None,
+                      cancel_event: threading.Event | None = None) -> RunResult:
+    """Analyse the merge base with *ref* in a temporary git worktree, using the
+    current configuration so both sides are measured with the same rules.
+
+    Results are cached in ``.esqa/baselines/`` keyed by commit + configuration +
+    engine version, which makes repeated local runs and cached CI jobs cheap."""
+    from . import __version__
+
+    sha = resolve_git_ref(project.root, ref)
+    head = _git(project.root, "rev-parse", "HEAD").stdout.strip()
+    cfg_key = json.dumps(project.config.model_dump(mode="json"), sort_keys=True)
+    key = hashlib.sha1(f"{sha}|{cfg_key}|{__version__}|{only}|{skip}|{run_build}".encode()).hexdigest()[:16]
+    cache_dir = project.root / ".esqa" / "baselines"
+    cache = cache_dir / f"{sha[:12]}-{key}.json"
+    if cache.is_file():
+        try:
+            return RunResult.model_validate_json(cache.read_text(encoding="utf-8"))
+        except ValueError:
+            log.warning("ignoring unreadable baseline cache %s", cache)
+    if progress:
+        progress("baseline", 0.0, f"baseline: {ref} ({sha[:10]}) geçici çalışma ağacında analiz ediliyor")
+    tmp = Path(tempfile.mkdtemp(prefix="esqa-baseline-"))
+    wt = tmp / "src"
+    add = _git(project.root, "worktree", "add", "--detach", str(wt), sha)
+    if add.returncode != 0:
+        raise RuntimeError(f"git worktree oluşturulamadı: {add.stderr.strip()}")
+    try:
+        if (project.root / ".gitmodules").is_file():
+            _git(wt, "submodule", "update", "--init", "--recursive", "--depth", "1", timeout=900)
+        base_project = Project(wt, project.config.model_copy(deep=True))
+        sub = (lambda s, p, m: progress("baseline", p, f"baseline: {m}")) if progress else None
+        opts = RunOptions(only=only, skip=list(skip or []), run_build=run_build, project_id="baseline",
+                          progress=sub, cancel_event=cancel_event, work_dir=wt / ".esqa" / "work")
+        if jobs:
+            opts.jobs = jobs
+        base = run_analysis(base_project, opts)
+    finally:
+        rm = _git(project.root, "worktree", "remove", "--force", str(wt))
+        if rm.returncode != 0:
+            log.warning("temporary worktree %s could not be removed: %s", wt, rm.stderr.strip())
+        _git(project.root, "worktree", "prune")
+        try:
+            tmp.rmdir()
+        except OSError:
+            pass
+    if base.status != "completed":
+        raise RuntimeError(f"baseline analizi başarısız: {base.error}")
+    base.git.branch = ref
+    if sha == head:
+        log.info("baseline commit equals HEAD; no finding will be reported as new")
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    cache.write_text(base.model_dump_json(), encoding="utf-8")
+    return base
+
+
 def analyze(req: AnalysisRequest, store: Store | None = None, progress: ProgressFn | None = None,
             cancel_event: threading.Event | None = None) -> tuple[RunResult, GateResult]:
     project = load_project(req.root, req.config_path)
@@ -97,9 +184,24 @@ def analyze(req: AnalysisRequest, store: Store | None = None, progress: Progress
 
     gi = git_info(project.root)
     branch = gi.branch or req.branch or _ci_branch()
-    baseline = resolve_baseline(store, pid, req.baseline, branch, default_branch, exclude=req.run_id)
+    main_progress = progress
+    if req.baseline and req.baseline.startswith("git:"):
+        # two-phase run: baseline takes the first 40 % of the progress bar
+        b_prog = (lambda s, p, m: progress(s, 0.4 * p, m)) if progress else None
+        try:
+            baseline = baseline_from_git(project, req.baseline[4:], run_build=req.run_build, jobs=req.jobs,
+                                         only=req.only, skip=req.skip, progress=b_prog, cancel_event=cancel_event)
+        except ValueError as exc:
+            # unknown ref (first commit, shallow clone, new branch without upstream): fall back to stored history
+            log.warning("%s – falling back to the stored history", exc)
+            if progress:
+                progress("baseline", 0.0, f"uyarı: {exc}; kayıtlı geçmiş kullanılıyor")
+            baseline = resolve_baseline(store, pid, "auto", branch, default_branch, exclude=req.run_id)
+        main_progress = (lambda s, p, m: progress(s, 0.4 + 0.6 * p, m)) if progress else None
+    else:
+        baseline = resolve_baseline(store, pid, req.baseline, branch, default_branch, exclude=req.run_id)
     opts = RunOptions(only=req.only, skip=list(req.skip or []), run_build=req.run_build, baseline=baseline,
-                      triage=triage, manual_reviews=manual, project_id=pid, run_id=req.run_id, progress=progress,
+                      triage=triage, manual_reviews=manual, project_id=pid, run_id=req.run_id, progress=main_progress,
                       cancel_event=cancel_event, work_dir=project.root / ".esqa" / "work")
     if req.jobs:
         opts.jobs = req.jobs

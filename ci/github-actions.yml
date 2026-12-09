@@ -1,0 +1,73 @@
+# ESQA – GitHub Actions iş akışı
+# ---------------------------------------------------------------------------
+# Kurulum: bu dosyayı firmware deposunda .github/workflows/esqa.yml olarak kaydedin.
+#
+#   * Pull request : hedef dalın merge-base'i ile karşılaştırılır; yalnızca PR'ın getirdiği
+#                    yeni kritik/yüksek bulgular kapıyı düşürür (exit 1).
+#   * Push         : bir önceki commit ile karşılaştırılır.
+#   * SARIF → Security › Code scanning; özet → iş özeti + PR'da tek (güncellenen) yorum.
+#   * Birleştirmeyi engellemek için: Settings › Branches › Branch protection rule ›
+#     "Require status checks to pass" altında "esqa" işini zorunlu yapın.
+#
+# İsteğe bağlı: vars.ESQA_URL + secrets.ESQA_TOKEN → sonuç esqa sunucusundaki geçmişe yüklenir.
+# İmaj: docker/Dockerfile ile üretip kendi registry'nize gönderin (ör. ghcr.io/<org>/esqa:1.0.0).
+# ---------------------------------------------------------------------------
+name: esqa
+
+on:
+  pull_request:
+  push:
+    branches: [main, master, develop, "release/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write   # SARIF yükleme
+  pull-requests: write     # PR yorumu
+  issues: write
+
+concurrency:
+  group: esqa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  esqa:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/your-org/esqa:1.0.0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # merge-base için tam geçmiş
+          submodules: recursive
+
+      - name: Git güvenli dizin
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - uses: actions/cache@v4
+        with:
+          path: .esqa/baselines
+          key: esqa-baselines-${{ github.sha }}
+          restore-keys: esqa-baselines-
+
+      - name: Analiz ve kalite kapısı
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ESQA_URL: ${{ vars.ESQA_URL }}
+          ESQA_TOKEN: ${{ secrets.ESQA_TOKEN }}
+        run: esqa ci . --out esqa-reports
+
+      - name: SARIF yükle
+        if: always() && hashFiles('esqa-reports/esqa.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: esqa-reports/esqa.sarif
+          category: esqa
+
+      - name: Raporları sakla
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: esqa-reports
+          path: esqa-reports/
+          retention-days: 30

@@ -1,0 +1,41 @@
+// ESQA – Jenkins (Multibranch Pipeline) örneği
+// Pull/merge request yapılarında CHANGE_TARGET ile hedef dal otomatik algılanır.
+// Gerekli eklentiler: Docker Pipeline, JUnit, Warnings NG (SARIF görüntüleme için, isteğe bağlı).
+pipeline {
+  agent {
+    docker {
+      image 'registry.example.com/tools/esqa:1.0.0'
+      args '-u root'
+    }
+  }
+  options { timeout(time: 60, unit: 'MINUTES') }
+  // İsteğe bağlı: sonuçları esqa sunucusuna yüklemek için Jenkins kimlik bilgilerini tanımlayıp açın
+  // environment {
+  //   ESQA_URL = 'https://esqa.example.com'
+  //   ESQA_TOKEN = credentials('esqa-token')
+  // }
+  stages {
+    stage('Checkout') {
+      steps {
+        checkout scm
+        sh 'git config --global --add safe.directory "$WORKSPACE"'
+        // multibranch klonları sığ olabilir: hedef dal ve tam geçmiş
+        sh 'git fetch --unshallow || true'
+        sh 'if [ -n "$CHANGE_TARGET" ]; then git fetch origin "+refs/heads/$CHANGE_TARGET:refs/remotes/origin/$CHANGE_TARGET"; fi'
+      }
+    }
+    stage('ESQA analizi') {
+      steps {
+        sh 'esqa ci . --out esqa-reports --no-comment'
+      }
+    }
+  }
+  post {
+    always {
+      junit allowEmptyResults: true, testResults: 'esqa-reports/esqa.junit.xml'
+      archiveArtifacts artifacts: 'esqa-reports/**', allowEmptyArchive: true
+      // Warnings NG eklentisi varsa:
+      // recordIssues tool: sarif(pattern: 'esqa-reports/esqa.sarif'), qualityGates: [[threshold: 1, type: 'NEW_ERROR', unstable: false]]
+    }
+  }
+}
