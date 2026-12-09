@@ -28,6 +28,8 @@ rules:
           - pattern: $FRAME[$I]
           # writing into an (output) buffer is not reading received data
           - pattern-not-inside: $FRAME[$I] = $E
+        # only the value read is tainted, not the index expression inside it (payload[i] does not taint i)
+        exact: true
     pattern-sanitizers: &bound_checks
       - by-side-effect: true
         patterns:
@@ -38,6 +40,21 @@ rules:
               - pattern: $X <= $Y
               - pattern: MIN($X, $Y)
           - focus-metavariable: $X
+      - by-side-effect: true      # reversed comparison: if (sizeof(dst) < n) return;
+        patterns:
+          - pattern-either:
+              - pattern: $Y > $X
+              - pattern: $Y >= $X
+              - pattern: $Y < $X
+              - pattern: $Y <= $X
+          - focus-metavariable: $X
+      - by-side-effect: true      # validation helper: if (!length_valid(p, n)) return;
+        patterns:
+          - pattern: $CHECK(..., $X, ...)
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: (?i).*(valid|check|verify|bound|range|limit|sanit).*
+          - focus-metavariable: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -45,6 +62,22 @@ rules:
               - pattern: memmove($D, $S, $LEN)
               - pattern: memset($D, $S, $LEN)
               - pattern: strncpy($D, $S, $LEN)
+          # the same length expression was passed to a validation helper in an earlier guard, e.g.
+          # if (!contract_id_valid(&payload[7], payload[6])) return; ... memcpy(dst, &payload[7], payload[6]);
+          - pattern-not-inside:
+              patterns:
+                - pattern-either:
+                    - pattern: |
+                        if (<... $CHECK(..., $LEN, ...) ...>) { ... }
+                        ...
+                    - pattern: |
+                        if (<... $CHECK(..., $LEN, ...) ...>) return ...;
+                        ...
+                    - pattern: |
+                        if (<... $CHECK(..., $LEN, ...) ...>) { ... } else { ... }
+                - metavariable-regex:
+                    metavariable: $CHECK
+                    regex: (?i).*(valid|check|verify|bound|range|limit|sanit).*
           - focus-metavariable: $LEN
 
   - id: esqa-protocol-tainted-index
@@ -91,14 +124,21 @@ rules:
       around and allocate a buffer that is smaller than expected (integer overflow to buffer overflow).
     metadata: {kind: integer-overflow, cwe: [190, 680], severity: high, cert: [INT30-C, MEM35-C],
                recommendation: "Çarpmadan önce a > SIZE_MAX / b kontrolü yapın veya calloc kullanın."}
-    patterns:
-      - pattern-either:
-          - pattern: malloc($A * $B)
-          - pattern: pvPortMalloc($A * $B)
-          - pattern: realloc($P, $A * $B)
-      - metavariable-regex:
-          metavariable: $A
-          regex: ^(?!\d).*
+    # at least one operand is a run-time value (not a literal, an UPPER_CASE macro constant or sizeof)
+    pattern-either:
+      - patterns:
+          - pattern-either: &alloc_mul
+              - pattern: malloc($A * $B)
+              - pattern: pvPortMalloc($A * $B)
+              - pattern: realloc($P, $A * $B)
+          - metavariable-regex:
+              metavariable: $A
+              regex: ^(?!(\d[\w.]*|[A-Z][A-Z0-9_]*)$|sizeof\b)
+      - patterns:
+          - pattern-either: *alloc_mul
+          - metavariable-regex:
+              metavariable: $B
+              regex: ^(?!(\d[\w.]*|[A-Z][A-Z0-9_]*)$|sizeof\b)
 
   - id: esqa-format-string
     languages: [c]
@@ -151,7 +191,7 @@ rules:
               - pattern: memcmp($A, $B, $N)
           - metavariable-regex:
               metavariable: $B
-              regex: (?i).*(passw|pwd|secret|key|token|mac|hmac|digest|signature|auth).*
+              regex: (?i).*(passw|pwd|passphrase|secret|credential|hmac|digest|signature|(^|[^a-z])mac([^a-z]|$)|(secret|private|session|crypto|aes|master|shared|auth|api|sign|enc|dec|mac)_?key|(auth|access|session|bearer|api|csrf|refresh)_?token|(^|[^a-z])(pin|otp)([^a-z]|$)).*
       - patterns:
           - pattern-either:
               - pattern: strcmp($A, $B)
@@ -159,7 +199,7 @@ rules:
               - pattern: memcmp($A, $B, $N)
           - metavariable-regex:
               metavariable: $A
-              regex: (?i).*(passw|pwd|secret|key|token|mac|hmac|digest|signature|auth).*
+              regex: (?i).*(passw|pwd|passphrase|secret|credential|hmac|digest|signature|(^|[^a-z])mac([^a-z]|$)|(secret|private|session|crypto|aes|master|shared|auth|api|sign|enc|dec|mac)_?key|(auth|access|session|bearer|api|csrf|refresh)_?token|(^|[^a-z])(pin|otp)([^a-z]|$)).*
 
   - id: esqa-strncpy-unterminated
     languages: [c]

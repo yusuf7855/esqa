@@ -9,6 +9,8 @@
 #include <string.h>
 #include <stdio.h>
 
+void *pvPortMalloc(size_t n);
+
 typedef struct { uint8_t data[8]; } record_t;
 
 static uint8_t table[16];
@@ -35,7 +37,42 @@ void rx_copy_checked(const uint8_t *frame, uint32_t frame_len)
     memcpy(out, &frame[3], n);
 }
 
+void rx_copy_reversed_check(const uint8_t *frame, uint32_t frame_len)
+{
+    uint8_t out[32];
+    uint8_t n = frame[2];
+    if (sizeof(out) < n)
+    {
+        return;
+    }
+    // ok: esqa-protocol-tainted-length
+    memcpy(out, &frame[3], n);
+}
+
+static int length_valid(const uint8_t *p, uint8_t n);
+void rx_copy_helper_check(const uint8_t *frame, uint32_t frame_len)
+{
+    uint8_t out[32];
+    if (!length_valid(&frame[3], frame[2]))
+    {
+        return;
+    }
+    // ok: esqa-protocol-tainted-length
+    memcpy(out, &frame[3], frame[2]);
+}
+
 /* ---- tainted index ----------------------------------------------------- */
+uint8_t checksum(const uint8_t *payload, uint16_t payload_len)
+{
+    uint8_t sum = 0U;
+    for (uint16_t i = 0U; i < payload_len; i++)
+    {
+        // ok: esqa-protocol-tainted-index
+        sum += payload[i];
+    }
+    return sum;
+}
+
 void dispatch(const uint8_t *frame, uint32_t len)
 {
     uint8_t idx = frame[1];
@@ -86,10 +123,23 @@ record_t *alloc_records(uint32_t count)
     return malloc(count * sizeof(record_t));
 }
 
+#define NBR_OF_SAMPLES 64
 record_t *alloc_fixed(void)
 {
     // ok: esqa-alloc-size-multiplication
     return malloc(4 * sizeof(record_t));
+}
+
+record_t *alloc_macro(void)
+{
+    // ok: esqa-alloc-size-multiplication
+    return pvPortMalloc(NBR_OF_SAMPLES * sizeof(record_t));
+}
+
+record_t *alloc_reversed(uint32_t count)
+{
+    // ruleid: esqa-alloc-size-multiplication
+    return malloc(sizeof(record_t) * count);
 }
 
 /* ---- format string ----------------------------------------------------- */
@@ -108,10 +158,30 @@ static const char service_password[] = "example-not-a-secret";
 static const char service_name[] = "telemetry-service";
 
 /* ---- timing-unsafe compare ----------------------------------------------- */
-int check_token(const uint8_t *given, const uint8_t *token, size_t n)
+int check_token(const uint8_t *given, const uint8_t *auth_token, size_t n)
 {
     // ruleid: esqa-timing-unsafe-compare
-    return memcmp(given, token, n) == 0;
+    return memcmp(given, auth_token, n) == 0;
+}
+
+int check_mac(const uint8_t *rx_mac, const uint8_t *calc, size_t n)
+{
+    // ruleid: esqa-timing-unsafe-compare
+    return memcmp(rx_mac, calc, n) == 0;
+}
+
+/* a parser token and a key-value store key are not secrets */
+struct parser { const char *token; void (*fn)(const char *); };
+int find_parser(const struct parser *parsers, const char *buff, int j)
+{
+    // ok: esqa-timing-unsafe-compare
+    return strncmp(parsers[j].token, buff, 6) == 0;
+}
+
+int kv_match(const uint8_t *key, const uint8_t *searchBuffer, size_t keyLength)
+{
+    // ok: esqa-timing-unsafe-compare
+    return memcmp(key, searchBuffer, keyLength) == 0;
 }
 
 int same_name(const char *a, const char *b)
