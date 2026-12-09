@@ -218,11 +218,61 @@ def misra_checked_rules() -> set[str]:
     return MISRA_ADDON_RULES | MISRA_CORE_RULES | MISRA_ESQA_RULES
 
 
-def misra_severity(rule: str) -> str:
-    info = MISRA_RULES.get(rule)
-    if not info:
-        return "low"
-    return {"Mandatory": "high", "Required": "medium", "Advisory": "low"}[info["category"]]
+CATEGORY_SEVERITY = {"Mandatory": "high", "Required": "medium", "Advisory": "low"}
+
+# MISRA Compliance:2020 section 5 (Guideline Re-categorization Plan): a guideline may only be made stricter,
+# except that an Advisory guideline may also be "Disapplied" (no longer checked for the project).
+GRP_CATEGORIES = ("Mandatory", "Required", "Advisory", "Disapplied")
+_GRP_ALLOWED = {
+    "Mandatory": {"Mandatory"},
+    "Required": {"Mandatory", "Required"},
+    "Advisory": {"Mandatory", "Required", "Advisory", "Disapplied"},
+}
+
+
+def misra_severity(rule: str, category: str | None = None) -> str:
+    cat = category or (MISRA_RULES.get(rule) or {}).get("category")
+    return CATEGORY_SEVERITY.get(cat or "", "low")
+
+
+def normalize_misra_id(ref: str) -> str:
+    """'Rule 15.5' / 'rule15.5' / '15.5' -> '15.5'; 'dir 4.6' / 'Dir4.6' -> 'Dir 4.6'."""
+    t = " ".join(str(ref).split())
+    low = t.lower()
+    if low.startswith("rule"):
+        return t[4:].strip()
+    if low.startswith("dir"):
+        return "Dir " + t[3:].strip()
+    return t
+
+
+def validate_recategorization(plan: dict) -> dict[str, str]:
+    """Normalise a Guideline Re-categorization Plan; raise ValueError on an unknown rule or illegal change."""
+    out: dict[str, str] = {}
+    errors: list[str] = []
+    for ref, cat in (plan or {}).items():
+        rid = normalize_misra_id(ref)
+        info = MISRA_RULES.get(rid)
+        if info is None:
+            errors.append(f"'{ref}': bilinmeyen MISRA C:2012 kuralı")
+            continue
+        new = str(cat).strip().capitalize()
+        if new not in GRP_CATEGORIES:
+            errors.append(f"'{ref}': geçersiz kategori '{cat}' (Mandatory, Required, Advisory veya Disapplied)")
+            continue
+        if new not in _GRP_ALLOWED[info["category"]]:
+            errors.append(f"'{ref}': {info['category']} kural {new} yapılamaz (MISRA Compliance:2020 yalnızca "
+                          "sıkılaştırmaya ve Advisory kuralların Disapplied yapılmasına izin verir)")
+            continue
+        out[rid] = new
+    if errors:
+        raise ValueError("misra.recategorization: " + "; ".join(errors))
+    return out
+
+
+def effective_category(rule: str, plan: dict[str, str] | None) -> str:
+    original = (MISRA_RULES.get(rule) or {}).get("category", "Required")
+    return (plan or {}).get(rule, original)
 
 
 # ---------------------------------------------------------------------------

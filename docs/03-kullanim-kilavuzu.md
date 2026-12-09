@@ -143,6 +143,7 @@ suppressions:
 | `thresholds.*` | yukarıdaki gibi | Karmaşıklık, fonksiyon uzunluğu (`nloc_warning`), parametre (`params_warning`), iç içe derinlik, tekrar (`duplication_min_tokens/lines`), stack, RAM/Flash, fan-out, global erişim eşikleri. |
 | `analyzers.<ad>` | hepsi açık | `true/false` veya `{enabled, options, timeout_s}`. |
 | `standards` | hepsi | Değerlendirilecek standartlar (rapor ve skor). |
+| `misra.recategorization` | `{}` | MISRA Compliance:2020 kural yeniden kategorilendirme planı (GRP), bkz. [8.6](#86-misra-kural-yeniden-kategorilendirme-planı-grp). |
 | `components` | `[]` | SBOM'a elle eklenecek bileşenler: `{name, version, supplier, license, path, purl}`. |
 
 ---
@@ -163,7 +164,7 @@ analizi durdurmaz: o analizör "çalışmadı" olarak işaretlenir ve ona bağl�
 | `semgrep` | semgrep + esqa kural seti | Güvensiz desenler, protokol uzunluk alanı doğrulaması, zayıf kripto/rastgele, format dizgisi, sabit anahtar | `extra_configs: [kurallar/]` |
 | `gitleaks` | gitleaks | Parola, anahtar, token (kaynak ve isteğe bağlı git geçmişi) | `scan_history: true` |
 | `complexity` | lizard | Döngüsel karmaşıklık, uzunluk, parametre, iç içe derinlik | – (eşikler `thresholds`) |
-| `duplication` | esqa (token tabanlı) | Kopyala-yapıştır kod blokları | `min_tokens`, `min_lines`, `normalize` |
+| `duplication` | esqa (token tabanlı) | Kopyala-yapıştır kod blokları (tanımlayıcısı değiştirilmiş kopyalar dahil); veri/yapılandırma tablosu tekrarları ayrı, *info* önemde raporlanır ve tekrar yüzdesine katılmaz | `min_tokens` (vars. 100), `min_lines` (vars. 10), `normalize` |
 | `architecture` | esqa + libclang | Çağrı grafiği, modül bağımlılığı, döngüsel bağımlılık, global değişkenler, kullanılmayan fonksiyon, özyineleme, fan-out | `entry_points: [regex]` |
 | `insecure_api` | esqa | `gets`, `strcpy`, `sprintf`, `strtok`, `atoi` ... (CERT MSC24-C / STR07-C) | `banned: {fonksiyon: alternatif}` |
 | `concurrency` | esqa | ISR ↔ görev ve görev ↔ görev paylaşılan veri, `volatile` eksikliği, kritik bölge dışı erişim | `isr_patterns`, `task_entries` |
@@ -349,6 +350,38 @@ analyzers:
 ```
 
 Eşleme alanları: `rule` (glob), `path` (glob), `message`, `code` (kaynak satırı), `function` (düzenli ifade).
+
+### 8.6 MISRA kural yeniden kategorilendirme planı (GRP)
+
+MISRA Compliance:2020 §5'e göre bir proje, kuralların kategorisini kendi *Guideline Re-categorization Plan*'ı ile
+değiştirebilir. esqa bu planı `esqa.yml` içinde okur ve standardın izin verdiği değişikliklere sınırlar:
+
+| Orijinal kategori | İzin verilen yeni kategori |
+|---|---|
+| Mandatory | yalnızca Mandatory (gevşetilemez) |
+| Required | Mandatory veya Required |
+| Advisory | Mandatory, Required, Advisory veya **Disapplied** |
+
+```yaml
+misra:
+  recategorization:
+    "15.5": disapplied     # tek çıkış noktası kuralı bu projede uygulanmıyor (Advisory)
+    "12.1": disapplied
+    "10.4": mandatory      # proje bu kuralı sıkılaştırıyor (Required -> Mandatory)
+    "Dir 4.6": required
+```
+
+* Kural numaralarını **tırnak içinde** yazın: YAML tırnaksız `20.10`'u `20.1` sayısına çevirir; esqa bu belirsizliği
+  hata olarak reddeder. Geçersiz bir plan (bilinmeyen kural, izin verilmeyen değişiklik) yapılandırma hatası verir.
+* *Disapplied* kuralların bulguları silinmez; gerekçesiyle **bastırılmış** olarak saklanır (denetim izi), skora ve
+  kalite kapısına katılmaz. MISRA matrisinde durumları *Uygulanmıyor (GRP)* olur ve uygunluk oranının payına da
+  paydasına da girmez.
+* Kategorisi değişen kuralların bulguları yeni kategorinin önemini alır (Mandatory → yüksek, Required → orta,
+  Advisory → düşük) ve standart kontrolleri (ör. "Mandatory ihlali yok") etkin kategoriye göre değerlendirilir.
+* Yalnızca saf MISRA kural ihlalleri (cppcheck MISRA eklentisi) etkilenir; başka bir aracın bulup bir MISRA kuralına
+  eşlediği hata (ör. NULL dereference) planla gizlenmez.
+* Plan, uygunluk beyanının bir parçasıdır: raporlarda (HTML/PDF, arayüzdeki MISRA matrisi) listelenir. MISRA'yı hiç
+  hedeflemeyen bir projede `analyzers.misra: false` ile eklenti tamamen kapatılabilir.
 
 ---
 

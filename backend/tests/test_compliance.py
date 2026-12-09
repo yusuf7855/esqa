@@ -144,3 +144,61 @@ def test_misra_matrix_counts() -> None:
     assert m["mandatory_violations"] == 1
     assert sum(m["counts"].values()) == m["total_rules"]
     assert 0 < m["compliance_pct"] < 100
+
+
+# --------------------------------------------------------------------------- MISRA Compliance:2020 GRP
+def _grp(plan: dict) -> ProjectConfig:
+    return ProjectConfig.model_validate({"standards": ["MISRA-C:2012"], "misra": {"recategorization": plan}})
+
+
+def test_grp_validation_follows_misra_compliance_2020() -> None:
+    import pytest
+    import yaml
+    from pydantic import ValidationError
+
+    cfg = _grp({"Rule 15.5": "disapplied", "10.4": "MANDATORY", "dir 4.6": "required"})
+    assert cfg.misra.recategorization == {"15.5": "Disapplied", "10.4": "Mandatory", "Dir 4.6": "Required"}
+    for bad in ({"17.3": "Required"},      # Mandatory can never be relaxed
+                {"10.4": "Advisory"},      # Required may only become Mandatory
+                {"10.4": "Disapplied"},    # only Advisory guidelines may be disapplied
+                {"99.9": "Required"},      # unknown guideline
+                {"15.5": "optional"}):     # unknown category
+        with pytest.raises(ValidationError):
+            _grp(bad)
+    # unquoted YAML keys: 15.5 is unambiguous, 20.1 could be 20.10 -> refused
+    assert yaml.safe_load("a: {15.5: x}")["a"] == {15.5: "x"}
+    assert _grp(yaml.safe_load("{15.5: disapplied}")).misra.recategorization == {"15.5": "Disapplied"}
+    with pytest.raises(ValidationError, match="belirsiz"):
+        _grp(yaml.safe_load("{20.10: disapplied}"))
+
+
+def test_grp_disapplies_and_recategorizes_findings() -> None:
+    from esqa.core.postprocess import apply_misra_recategorization
+
+    cfg = _grp({"15.5": "Disapplied", "10.4": "Mandatory"})
+    adv = mk("misra-c2012-15.5", kind="misra", severity=Severity.LOW, standards={"MISRA C:2012": ["Rule 15.5"]})
+    req = mk("misra-c2012-10.4", kind="misra", severity=Severity.MEDIUM, standards={"MISRA C:2012": ["Rule 10.4"]})
+    other = mk("misra-c2012-12.1", kind="misra", severity=Severity.LOW, standards={"MISRA C:2012": ["Rule 12.1"]})
+    mapped = mk("cppcheck:nullPointer", kind="null-dereference", severity=Severity.HIGH,
+                standards={"MISRA C:2012": ["Rule 15.5"]})       # a defect that merely maps to the rule
+    stats = apply_misra_recategorization(cfg, [adv, req, other, mapped])
+    assert stats == {"disapplied": 1, "recategorized": 1}
+    assert adv.suppressed and "GRP" in adv.suppression_reason and not adv.is_active
+    assert req.severity == Severity.HIGH and req.extra["misra_recategorized"] == "Required -> Mandatory"
+    assert other.is_active and other.severity == Severity.LOW
+    assert mapped.is_active and not mapped.suppressed
+
+    m = evaluate_compliance(cfg, [adv, req, other], {}, _tools("cppcheck", "misra"))["misra"]
+    rows = {r["rule"]: r for r in m["rules"]}
+    assert rows["15.5"]["status"] == "disapplied" and rows["15.5"]["deviations"] == 0
+    assert rows["15.5"]["original_category"] == "Advisory" and rows["15.5"]["category"] == "Disapplied"
+    assert rows["10.4"]["category"] == "Mandatory" and rows["10.4"]["status"] == "violated"
+    assert m["mandatory_violations"] == 1 and m["counts"]["disapplied"] == 1
+    assert {"rule": "15.5", "from": "Advisory", "to": "Disapplied"} in m["recategorization"]
+    assert sum(m["counts"].values()) == m["total_rules"]
+    # a disapplied guideline is outside the compliance claim: neither in the numerator nor the denominator
+    decided = m["counts"]["compliant"] + m["counts"]["violated"] + m["counts"]["deviated"]
+    assert m["compliance_pct"] == round(100.0 * (m["counts"]["compliant"] + m["counts"]["deviated"]) / decided, 1)
+    # the Mandatory selector of the catalog follows the effective category
+    assert match_selector(req, {"misra_categories": ["Mandatory"]})
+    assert not match_selector(req, {"misra_categories": ["Required"]})

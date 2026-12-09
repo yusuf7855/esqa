@@ -9,7 +9,7 @@ import { FindingDrawer, FindingTable } from "../components/Findings";
 import { Histogram } from "../components/charts";
 
 interface Fn { file: string; name: string; start_line: number; end_line: number; ccn: number; cognitive: number; nloc: number; params: number; nesting: number; module: string }
-interface Clone { a: { file: string; start: number; end: number }; b: { file: string; start: number; end: number }; tokens: number; lines: number; exact: boolean }
+interface Clone { a: { file: string; start: number; end: number }; b: { file: string; start: number; end: number }; tokens: number; lines: number; exact: boolean; data?: boolean }
 
 export default function Quality() {
   const pid = useProjectId();
@@ -110,6 +110,7 @@ export default function Quality() {
             <p className="mb-3 text-[12.5px] text-muted">
               Token tabanlı klon tespiti (en az {num(dup.min_tokens)} token{dup.normalized ? ", tanımlayıcılar normalize edilerek" : ""}).
               {" "}{num(dup.duplicated_lines)} / {num(dup.code_lines)} kod satırı tekrarlı ({pct(dup.duplication_pct)}).
+              {dup.data_clone_count ? ` Ayrıca ${num(dup.data_clone_count)} veri/yapılandırma tablosu tekrarı (${num(dup.data_table_duplicated_lines)} satır) bilgi amaçlı listelenir; orana dahil edilmez.` : ""}
             </p>
             {clones.length === 0 ? <Empty small text="Kod tekrarı bulunmadı" /> : (
               <table className="tbl">
@@ -121,7 +122,7 @@ export default function Quality() {
                       <td><button className="mono text-[12px] text-accent hover:underline" onClick={() => src(c.b.file, c.b.start)}>{c.b.file}:{c.b.start}–{c.b.end}</button></td>
                       <td className="text-right">{c.lines}</td>
                       <td className="text-right">{c.tokens}</td>
-                      <td className="text-ink-2">{c.exact ? "Birebir (Tip-1)" : "Yeniden adlandırılmış (Tip-2)"}</td>
+                      <td className="text-ink-2">{c.data ? "Veri tablosu (orana dahil değil)" : c.exact ? "Birebir (Tip-1)" : "Yeniden adlandırılmış (Tip-2)"}</td>
                     </tr>
                   ))}
                 </tbody>

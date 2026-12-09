@@ -184,11 +184,16 @@
   <b>{% if mis.compliance_pct is not none %}%{{ mis.compliance_pct }}{% else %}-{% endif %}</b>.
   Zorunlu (Mandatory) ihlal: <b>{{ mis.mandatory_violations }}</b>, Gerekli (Required): <b>{{ mis.required_violations }}</b>, Tavsiye (Advisory): <b>{{ mis.advisory_violations }}</b>.</p>
 <table class="t">
-  <tr><th>Kategori</th><th class="num">Uygun</th><th class="num">İhlal</th><th class="num">Sapma</th><th class="num">Manuel</th><th class="num">Değerl. dışı</th></tr>
+  <tr><th>Kategori</th><th class="num">Uygun</th><th class="num">İhlal</th><th class="num">Sapma</th><th class="num">Uygulanmıyor</th><th class="num">Manuel</th><th class="num">Değerl. dışı</th></tr>
   {% for cat, c in mis.by_category.items() %}
-  <tr><td>{{ cat }}</td><td class="num">{{ c.compliant }}</td><td class="num">{{ c.violated }}</td><td class="num">{{ c.deviated }}</td><td class="num">{{ c.manual }}</td><td class="num">{{ c.not_evaluated }}</td></tr>
+  <tr><td>{{ cat }}</td><td class="num">{{ c.compliant }}</td><td class="num">{{ c.violated }}</td><td class="num">{{ c.deviated }}</td><td class="num">{{ c.disapplied or 0 }}</td><td class="num">{{ c.manual }}</td><td class="num">{{ c.not_evaluated }}</td></tr>
   {% endfor %}
 </table>
+{% if mis.recategorization %}
+<p class="small"><b>Guideline Re-categorization Plan</b> (MISRA Compliance:2020 §5, <code>esqa.yml → misra.recategorization</code>):
+  {% for g in mis.recategorization %}{{ g.rule }}: {{ g.from }} → {{ g.to }}{% if not loop.last %} · {% endif %}{% endfor %}.
+  Disapplied kuralların bulguları bastırılmış olarak saklanır ve uygunluk oranına katılmaz.</p>
+{% endif %}
 {% set violated = mis.rules|selectattr('status', 'equalto', 'violated')|list %}
 {% if violated %}
 <table class="t small">

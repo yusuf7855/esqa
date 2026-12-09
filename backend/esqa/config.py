@@ -84,8 +84,8 @@ class ThresholdConfig(_ConfigModel):
     nloc_warning: int = 80
     params_warning: int = 6
     nesting_warning: int = 4
-    duplication_min_tokens: int = 60
-    duplication_min_lines: int = 6
+    duplication_min_tokens: int = 100   # same order as SonarQube's CPD defaults for C/C++
+    duplication_min_lines: int = 10
     function_stack_warning: int = 512
     function_stack_error: int = 2048
     task_stack_margin_pct: int = 20
@@ -142,6 +142,34 @@ class SuppressionRule(_ConfigModel):
         return v
 
 
+class MisraConfig(_ConfigModel):
+    """MISRA Compliance:2020 settings of the project."""
+
+    # Guideline Re-categorization Plan (GRP): rule -> Mandatory | Required | Advisory | Disapplied
+    recategorization: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("recategorization", mode="before")
+    @classmethod
+    def _check_plan(cls, v: Any) -> Any:
+        from .standards.misra import validate_recategorization
+
+        if v is None:
+            return {}
+        if not isinstance(v, dict):
+            raise ValueError("misra.recategorization bir eşleme olmalıdır (kural: kategori)")
+        from .standards.misra import MISRA_RULES
+
+        plan: dict[str, str] = {}
+        for k, val in v.items():
+            key = str(k)
+            if isinstance(k, float) and f"{key}0" in MISRA_RULES:
+                # YAML reads an unquoted 20.10 as the float 20.1: the rule number is ambiguous
+                raise ValueError(f"misra.recategorization: '{key}' belirsiz ({key} mi {key}0 mı?); "
+                                 "kural numaralarını tırnak içinde yazın, ör. \"20.10\": disapplied")
+            plan[key] = str(val)
+        return validate_recategorization(plan)
+
+
 class ProjectConfig(_ConfigModel):
     name: str | None = None
     description: str | None = None
@@ -159,6 +187,7 @@ class ProjectConfig(_ConfigModel):
         ]
     )
     quality_gate: QualityGateConfig = Field(default_factory=QualityGateConfig)
+    misra: MisraConfig = Field(default_factory=MisraConfig)
     suppressions: list[SuppressionRule] = Field(default_factory=list)
     components: list[dict[str, Any]] = Field(default_factory=list)  # manual SBOM entries
 

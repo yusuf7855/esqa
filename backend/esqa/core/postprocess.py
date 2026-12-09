@@ -357,6 +357,43 @@ def apply_config_suppressions(config: ProjectConfig, findings: list[Finding], to
 
 
 # --------------------------------------------------------------------------- triage + baseline
+def apply_misra_recategorization(config: ProjectConfig, findings: list[Finding]) -> dict[str, int]:
+    """Apply the project's MISRA Compliance:2020 Guideline Re-categorization Plan to MISRA rule findings.
+
+    Disapplied (Advisory) guidelines are suppressed, not dropped, so the audit trail shows what the plan hid;
+    re-categorized guidelines take the severity of their new category.
+    """
+    from ..standards.misra import CATEGORY_SEVERITY, MISRA_RULES, effective_category, normalize_misra_id
+
+    plan = config.misra.recategorization
+    stats = {"disapplied": 0, "recategorized": 0}
+    for f in findings:
+        if f.kind != "misra":
+            continue
+        refs = f.standards.get("MISRA C:2012") or []
+        if not refs:
+            continue
+        rule = normalize_misra_id(refs[0])
+        original = (MISRA_RULES.get(rule) or {}).get("category")
+        if original is None:
+            continue
+        eff = effective_category(rule, plan)
+        f.extra["misra_category_effective"] = eff
+        if eff == original:
+            continue
+        f.extra["misra_recategorized"] = f"{original} -> {eff}"
+        if eff == "Disapplied":
+            if not f.suppressed:
+                f.suppressed = True
+                f.suppression_reason = (f"MISRA Compliance:2020 GRP: {refs[0]} bu projede uygulanmıyor "
+                                        f"({original} -> Disapplied)")
+            stats["disapplied"] += 1
+        else:
+            f.severity = Severity.parse(CATEGORY_SEVERITY[eff])
+            stats["recategorized"] += 1
+    return stats
+
+
 def apply_triage(findings: list[Finding], triage: dict[str, dict]) -> int:
     n = 0
     for f in findings:
@@ -409,6 +446,9 @@ def postprocess(project: Project, findings: list[Finding], *, fp_rules: list[FpR
     findings = merge_cross_tool(findings)
     stats["after_merge"] = len(findings)
     compute_fingerprints(project, findings)
+    grp = apply_misra_recategorization(project.config, findings)
+    if any(grp.values()):
+        stats["misra_grp"] = grp
     stats["inline_suppressed"] = apply_inline_suppressions(project, findings)
     n, expired = apply_config_suppressions(project.config, findings)
     stats["config_suppressed"] = n

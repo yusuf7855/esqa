@@ -1,6 +1,6 @@
 # Doğruluk Değerlendirmesi – Kasıtlı Hatalı Örnek Proje
 
-*Oluşturulma: 2026-12-09T09:22:55 · esqa 1.0.0 · analiz `20261209-092250-4bfc64` · süre 4.29 s*
+*Oluşturulma: 2026-12-09T09:33:15 · esqa 1.0.0 · analiz `20261209-093311-80844a` · süre 4.03 s*
 
 Bu belge `esqa evaluate` komutu ile **otomatik** üretilir. Örnek projedeki her kasıtlı hata kaynak kodda `DEFECT:<id>` yorumu ile işaretlenmiştir; bir hatanın *tespit edildi* sayılması için aynı dosyada, işaretin ±tolerans satırı içinde ve beklenen hata sınıfıyla (CWE / bulgu türü / kural) eşleşen bir bulgu gerekir. Aynı satırdaki ilgisiz bir bulgu (ör. bir MISRA notu) tespit olarak sayılmaz.
 
@@ -14,7 +14,7 @@ Bu belge `esqa evaluate` komutu ile **otomatik** üretilir. Örnek projedeki her
 | Temiz referans dosyalarda orta+ bulgu | 3 |
 | İşaretsiz yüksek/kritik bulgu | 4 (4 doğrulanmış ek gerçek hata, 0 sınıflandırılmamış) |
 | Doğrulanmış yanlış pozitif | 3 |
-| Toplam açık bulgu | 184 |
+| Toplam açık bulgu | 182 |
 | Statik analiz kapsamı dışındaki bilinen hata (orana dahil değil) | 4 (0 tanesi yine de tespit edildi) |
 
 ### Gereksinim bazında
@@ -95,7 +95,7 @@ Tek bir aracın tüm hataları bulamadığı, araçların birbirini tamamladığ
 | D28 | Haberleşme protokolü veri doğrulama | Handler table indexed with an unvalidated command byte from the frame | `App/Src/protocol.c:101` | ✅ | semgrep | `semgrep:esqa-protocol-tainted-index` (high) Array/table index 'cmd' comes from received data and is not range checked before use (out- |
 | D29 | Kodlama standardı | Return value of config_write() is ignored | `App/Src/protocol.c:57` | ✅ | cppcheck-misra | `misra-c2012-17.7` (medium) MISRA C:2012 Rule 17.7: Values returned by non-void functions are used |
 | D30 | Fonksiyon karmaşıklığı | protocol_state_machine() has a cyclomatic complexity far above the limit | `App/Src/protocol.c:137` | ✅ | complexity | `esqa:complexity.ccn` (high) Yüksek döngüsel karmaşıklık: protocol_state_machine (CCN=32) |
-| D31 | Kod tekrarı | sensor_filter_channel_a/b are duplicated code | `App/Src/sensor.c:78` | ✅ | duplication | `esqa:duplication` (medium) Kod tekrarı: 31 satır (142 token) |
+| D31 | Kod tekrarı | sensor_filter_channel_a/b are duplicated code | `App/Src/sensor.c:78` | ✅ | duplication | `esqa:duplication` (low) Kod tekrarı: aynı dosya içinde 29 satır |
 | D32 | Kodlama standardı | Signed/unsigned comparison | `App/Src/sensor.c:146` | ✅ | clang-tidy, cppcheck-misra, gcc | `misra-c2012-10.4` (medium) MISRA C:2012 Rule 10.4: Operands of arithmetic conversions have the same essential type ca |
 | D33 | Hatalı pointer kullanımı | memset uses sizeof(pointer) instead of sizeof(*s) | `App/Src/crypto_util.c:30` | ✅ | clang-tidy, cppcheck, gcc | `clang-tidy:bugprone-sizeof-expression` (high) suspicious usage of 'sizeof(A*)'; pointer to aggregate |
 | D34 | Kodlama standardı | Assignment used as condition (s_state = CTRL_STOP) | `App/Src/control.c:28` | ✅ | clang-tidy, cppcheck-misra, gcc | `clang-tidy:bugprone-assignment-in-if-condition` (medium) an assignment within an 'if' condition is bug-prone |
@@ -148,7 +148,7 @@ Her tespit için raporlanan bulgunun dosya adı, satır numarası, önem seviyes
 | D28 | `App/Src/protocol.c:101` | high | CWE-20, CWE-125, CWE-129 | Array/table index 'cmd' comes from received data and is not range checked before use (out-of-bounds access / jump through arbitrary function pointer). | İndeksi kullanmadan önce dizi boyutu ile karşılaştırın (idx < N). |
 | D29 | `App/Src/protocol.c:57` | medium | - | MISRA C:2012 Rule 17.7: Values returned by non-void functions are used | MISRA C:2012 kuralına uygun olacak şekilde kodu düzenleyin veya resmi bir sapma (deviation) kaydı oluşturun. |
 | D30 | `App/Src/protocol.c:137` | high | - | Yüksek döngüsel karmaşıklık: protocol_state_machine (CCN=32) | Fonksiyonu daha küçük, tek sorumluluklu alt fonksiyonlara bölün; durum makineleri için tablo tabanlı yaklaşım kullanın. |
-| D31 | `App/Src/sensor.c:75` | medium | CWE-1041 | Kod tekrarı: 31 satır (142 token) | Tekrarlanan kodu ortak bir fonksiyona taşıyın (DRY); bakım maliyetini ve hata yayılımını azaltır. |
+| D31 | `App/Src/sensor.c:75` | low | CWE-1041 | Kod tekrarı: aynı dosya içinde 29 satır | Tekrarlanan kodu ortak bir fonksiyona taşıyın (DRY); bakım maliyetini ve hata yayılımını azaltır. |
 | D32 | `App/Src/sensor.c:146` | medium | - | MISRA C:2012 Rule 10.4: Operands of arithmetic conversions have the same essential type category | MISRA C:2012 kuralına uygun olacak şekilde kodu düzenleyin veya resmi bir sapma (deviation) kaydı oluşturun. |
 | D33 | `App/Src/crypto_util.c:30` | high | CWE-467 | suspicious usage of 'sizeof(A*)'; pointer to aggregate | sizeof(*ptr) veya sizeof(tip) kullanın; sizeof(ptr) pointer boyutunu verir. |
 | D34 | `App/Src/control.c:28` | medium | CWE-481 | an assignment within an 'if' condition is bug-prone | Koşulda '==' kullanın; atama gerekiyorsa koşuldan ayırın (MISRA C 13.4). |

@@ -45,6 +45,7 @@ export const STATUS_TR: Record<string, string> = {
   partial: "Kısmen uyumlu",
   violated: "İhlal",
   deviated: "Sapma",
+  disapplied: "Uygulanmıyor (GRP)",
   needs_review: "İnceleme gerekli",
 };
 
@@ -58,6 +59,7 @@ export const STATUS_COLOR: Record<string, string> = {
   partially_compliant: "#fbb315",
   partial: "#fbb315",
   deviated: "#a371f7",
+  disapplied: "#6e7681",
   manual: "#58a6ff",
   needs_review: "#58a6ff",
   not_evaluated: "#8b949e",

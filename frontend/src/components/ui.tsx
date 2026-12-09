@@ -70,6 +70,7 @@ const STATUS_ICON: Record<string, ReactNode> = {
   warning: <AlertTriangle size={14} />, partially_compliant: <AlertTriangle size={14} />, partial: <AlertTriangle size={14} />,
   manual: <HelpCircle size={14} />, needs_review: <HelpCircle size={14} />,
   deviated: <Info size={14} />, not_evaluated: <CircleDashed size={14} />, not_applicable: <MinusCircle size={14} />,
+  disapplied: <MinusCircle size={14} />,
 };
 
 export function StatusBadge({ status, label }: { status: string; label?: string }) {

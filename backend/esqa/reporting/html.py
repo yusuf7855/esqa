@@ -23,13 +23,13 @@ CAT_TR = {"quality": "Kod Kalitesi", "security": "Güvenlik", "architecture": "M
 STATUS_TR = {
     "compliant": "Uyumlu (otomatik kontroller)", "partial": "Kısmi / inceleme bekliyor", "non_compliant": "Uyumsuz",
     "not_evaluated": "Değerlendirilmedi", "pass": "Geçti", "fail": "Kaldı", "warning": "Uyarı", "manual": "Manuel inceleme",
-    "not_applicable": "Uygulanamaz", "violated": "İhlal", "deviated": "Sapma kaydı", "ok": "Uygun", "overflow": "TAŞMA",
+    "not_applicable": "Uygulanamaz", "violated": "İhlal", "deviated": "Sapma kaydı", "disapplied": "Uygulanmıyor (GRP)", "ok": "Uygun", "overflow": "TAŞMA",
     "low-margin": "Düşük pay", "unbounded": "Sınırsız", "unknown": "Bilinmiyor",
 }
 STATUS_COLOR = {
     "compliant": "#15803d", "pass": "#15803d", "ok": "#15803d", "partial": "#ca8a04", "warning": "#ca8a04",
     "manual": "#6366f1", "non_compliant": "#b91c1c", "fail": "#b91c1c", "violated": "#b91c1c", "overflow": "#b91c1c",
-    "not_evaluated": "#64748b", "not_applicable": "#64748b", "deviated": "#0891b2", "low-margin": "#ea580c",
+    "not_evaluated": "#64748b", "not_applicable": "#64748b", "deviated": "#0891b2", "disapplied": "#64748b", "low-margin": "#ea580c",
     "unbounded": "#ea580c", "unknown": "#64748b",
 }
 

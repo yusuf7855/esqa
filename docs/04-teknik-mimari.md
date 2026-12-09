@@ -181,7 +181,7 @@ flowchart LR
 | `semgrep` | kaynak | esqa kural seti (11 kural: protokol uzunluk alanı taint, format dizgisi, zayıf kripto ...) | – |
 | `gitleaks` | kaynak (+git geçmişi) | gizli bilgi tespiti; değer raporda maskelenir | – |
 | `complexity` | kaynak | lizard: CCN, NLOC, parametre, iç içe derinlik | fonksiyon listesi, satır sayıları (KLOC) |
-| `duplication` | kaynak | token tabanlı klon tespiti (tanımlayıcı normalizasyonu) | tekrar oranı, klonlar |
+| `duplication` | kaynak | token tabanlı klon tespiti (tanımlayıcı normalizasyonu; veri tablolarında literaller ham değeriyle karşılaştırılır, yalnızca veri içeren klonlar ayrı sınıflanır) | kod satırı bazında tekrar oranı, klonlar, veri tablosu tekrarları |
 | `architecture` | kod modeli | modül bağımlılığı, Tarjan SCC ile döngüler, Martin metrikleri (Ca/Ce/I), global erişim, kullanılmayan fonksiyon/include, özyineleme | modül grafiği, globaller |
 | `insecure_api` | kod modeli | gerçek çağrı noktalarında yasaklı API (makro/yorum içi eşleşme yok) | – |
 | `concurrency` | kod modeli | yürütme bağlamları (ISR, görevler, timer) × paylaşılan değişken erişimi, kritik bölge/mutex, `volatile`, ISR'de ISR-güvenli olmayan RTOS API | paylaşılan değişkenler |
@@ -210,6 +210,8 @@ Sıra önemlidir; her adım bir sonrakinin girdisini kararlı hale getirir:
    + clang-tidy + gcc `-Warray-bounds`) tek bulguda toplanır; en yüksek öncelikli kaynak birincil olur, diğerleri
    `also_reported_by` listesine girer, güven derecesi yükselir.
 6. **Parmak izi** (§5.3).
+6a. **MISRA GRP** – `misra.recategorization`: Disapplied kuralların MISRA bulguları gerekçesiyle bastırılır,
+   yeniden kategorilenenler yeni kategorinin önemini alır (MISRA Compliance:2020 §5).
 7. **Satır içi bastırma** – `// esqa-suppress[kural]: gerekçe`, `esqa-deviation`, `NOLINT`, `cppcheck-suppress`.
 8. **Yapılandırma bastırması** – `suppressions:` (kural/yol glob'u, satır, gerekçe, yazar, son tarih). Süresi dolan
    kural uygulanmaz ve rapora uyarı olarak yazılır.

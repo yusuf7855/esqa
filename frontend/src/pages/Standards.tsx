@@ -125,11 +125,13 @@ function MisraMatrix({ misra }: { misra: NonNullable<ReturnType<typeof useRun>["
   const [q, setQ] = useState("");
   const rules = useMemo(() => misra.rules.filter((r) => (!cat || r.category === cat) && (!status || r.status === status)
     && (!q || `${r.rule} ${r.summary}`.toLowerCase().includes(q.toLowerCase()))), [misra, cat, status, q]);
-  const statuses = ["compliant", "violated", "deviated", "manual", "not_evaluated"];
+  const statuses = ["compliant", "violated", "deviated", "disapplied", "manual", "not_evaluated"];
+  const cats = (["Mandatory", "Required", "Advisory", "Disapplied"] as const).filter((c) => c !== "Disapplied" || misra.by_category[c]);
+  const grp = misra.recategorization ?? [];
   return (
     <div className="space-y-4 p-4">
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        {(["Mandatory", "Required", "Advisory"] as const).map((c) => (
+      <div className={`grid grid-cols-1 gap-4 ${cats.length > 3 ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
+        {cats.map((c) => (
           <div key={c} className="rounded-lg border border-line p-3">
             <div className="mb-2 flex items-baseline justify-between text-[13px]"><b className="text-ink">{c}</b>
               <span className="text-[12px] text-muted">{num(Object.values(misra.by_category[c] ?? {}).reduce((a, b) => a + b, 0))} kural</span></div>
@@ -140,7 +142,7 @@ function MisraMatrix({ misra }: { misra: NonNullable<ReturnType<typeof useRun>["
       <div className="flex flex-wrap items-end gap-2">
         <div className="w-56"><label className="label">Ara</label><input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Rule 21.6, malloc…" /></div>
         <div className="w-40"><label className="label">Kategori</label>
-          <select className="input" value={cat} onChange={(e) => setCat(e.target.value)}><option value="">Tümü</option><option>Mandatory</option><option>Required</option><option>Advisory</option></select></div>
+          <select className="input" value={cat} onChange={(e) => setCat(e.target.value)}><option value="">Tümü</option>{cats.map((c) => <option key={c}>{c}</option>)}</select></div>
         <div className="w-44"><label className="label">Durum</label>
           <select className="input" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Tümü</option>{statuses.map((s) => <option key={s} value={s}>{STATUS_TR[s]}</option>)}</select></div>
         <span className="pb-2 text-[12px] text-muted">{num(rules.length)} kural · otomatik denetlenen {num(misra.automated_rules)} / {num(misra.total_rules)}</span>
@@ -151,7 +153,8 @@ function MisraMatrix({ misra }: { misra: NonNullable<ReturnType<typeof useRun>["
           <tbody>{rules.map((r) => (
             <tr key={r.rule}>
               <td className="mono text-[12px] text-ink">{r.rule}</td>
-              <td className="text-[12px] text-ink-2">{r.category}</td>
+              <td className="text-[12px] text-ink-2">{r.original_category && r.original_category !== r.category
+                ? <span title="Guideline Re-categorization Plan">{r.original_category} → <b>{r.category}</b></span> : r.category}</td>
               <td className="text-[12.5px] text-ink-2">{r.summary}</td>
               <td className={`text-right ${r.violations ? "font-semibold text-bad" : "text-muted"}`}>{r.violations}</td>
               <td className="text-right text-muted">{r.deviations}</td>
@@ -161,6 +164,13 @@ function MisraMatrix({ misra }: { misra: NonNullable<ReturnType<typeof useRun>["
           ))}</tbody>
         </table>
       </div>
+      {grp.length > 0 && (
+        <p className="text-[12.5px] text-ink-2">
+          <b>Guideline Re-categorization Plan (esqa.yml → misra.recategorization):</b>{" "}
+          {grp.map((g) => `${g.rule}: ${g.from} → ${g.to}`).join(" · ")}. Disapplied kuralların bulguları denetim izi için
+          bastırılmış olarak saklanır ve uygunluk oranına katılmaz.
+        </p>
+      )}
       <p className="text-[12px] leading-relaxed text-muted">
         MISRA Compliance:2020'ye göre uygunluk beyanı için: Guideline Enforcement Plan (hangi kural hangi araçla), Guideline Re-categorization Plan,
         onaylı sapma kayıtları (esqa-deviation yorumları / triage gerekçeleri) ve Guideline Compliance Summary gerekir. "Manuel" kurallar karar verilemez

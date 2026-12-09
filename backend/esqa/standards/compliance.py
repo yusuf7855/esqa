@@ -17,7 +17,7 @@ import yaml
 from ..config import ProjectConfig
 from ..core.utils import glob_match
 from ..models import Finding, Severity, ToolStatus
-from .misra import MISRA_ADDON_RULES, MISRA_CORE_RULES, MISRA_ESQA_RULES, MISRA_RULES
+from .misra import MISRA_ADDON_RULES, MISRA_CORE_RULES, MISRA_ESQA_RULES, MISRA_RULES, effective_category
 
 _CATALOG = Path(__file__).resolve().parent / "catalog.yaml"
 
@@ -82,7 +82,9 @@ def match_selector(f: Finding, sel: dict) -> bool:
         rules = _finding_misra_rules(f)
         if f.kind != "misra" or not rules:
             return False
-        cats = {MISRA_RULES.get(r, {}).get("category") for r in rules}
+        # the category after the project's Guideline Re-categorization Plan, when one was applied
+        eff = f.extra.get("misra_category_effective")
+        cats = {eff} if eff else {MISRA_RULES.get(r, {}).get("category") for r in rules}
         if not cats & set(sel["misra_categories"]):
             return False
     alternatives = []
@@ -219,8 +221,10 @@ class ComplianceEvaluator:
                 elif f.extra.get("deviation") or f.suppressed:
                     devs[r] = devs.get(r, 0) + 1
         rows = []
-        counts = {"compliant": 0, "violated": 0, "deviated": 0, "manual": 0, "not_evaluated": 0}
+        statuses = ("compliant", "violated", "deviated", "disapplied", "manual", "not_evaluated")
+        counts = {k: 0 for k in statuses}
         by_cat: dict[str, dict[str, int]] = {}
+        plan = self.config.misra.recategorization
         for rid, info in MISRA_RULES.items():
             if rid in MISRA_ADDON_RULES:
                 checked_by, evaluated = "cppcheck MISRA add-on", misra_ran
@@ -231,7 +235,11 @@ class ComplianceEvaluator:
             else:
                 checked_by, evaluated = None, False
             v, d = viol.get(rid, 0), devs.get(rid, 0)
-            if v:
+            category = effective_category(rid, plan)
+            if category == "Disapplied":
+                status = "disapplied"      # findings of the rule are suppressed by the GRP, never "violated"
+                d = 0
+            elif v:
                 status = "violated"
             elif checked_by is None:
                 status = "manual"
@@ -241,19 +249,25 @@ class ComplianceEvaluator:
                 status = "deviated"
             else:
                 status = "compliant"
+            if status == "disapplied":
+                v = 0
             counts[status] += 1
-            bc = by_cat.setdefault(info["category"], {"compliant": 0, "violated": 0, "deviated": 0, "manual": 0, "not_evaluated": 0})
+            bc = by_cat.setdefault(category, {k: 0 for k in statuses})
             bc[status] += 1
-            rows.append({"rule": rid, "category": info["category"], "summary": info["summary"], "status": status,
+            rows.append({"rule": rid, "category": category, "original_category": info["category"],
+                         "summary": info["summary"], "status": status,
                          "violations": v, "deviations": d, "automated": checked_by is not None, "checked_by": checked_by})
         decided = counts["compliant"] + counts["violated"] + counts["deviated"]
         return {
             "rules": rows, "counts": counts, "by_category": by_cat,
             "automated_rules": sum(1 for r in rows if r["automated"]), "total_rules": len(rows),
+            # disapplied guidelines are outside the project's compliance claim (MISRA Compliance:2020 section 5)
             "compliance_pct": round(100.0 * (counts["compliant"] + counts["deviated"]) / decided, 1) if decided else None,
             "mandatory_violations": sum(r["violations"] for r in rows if r["category"] == "Mandatory"),
             "required_violations": sum(r["violations"] for r in rows if r["category"] == "Required"),
             "advisory_violations": sum(r["violations"] for r in rows if r["category"] == "Advisory"),
+            "recategorization": [{"rule": r["rule"], "from": r["original_category"], "to": r["category"]}
+                                 for r in rows if r["category"] != r["original_category"]],
         }
 
     # ------------------------------------------------------------------ evaluate

@@ -143,7 +143,8 @@ export interface MisraRule {
   rule: string;
   category: string;
   summary: string;
-  status: "compliant" | "violated" | "deviated" | "manual" | "not_evaluated";
+  status: "compliant" | "violated" | "deviated" | "disapplied" | "manual" | "not_evaluated";
+  original_category?: string;
   violations: number;
   deviations: number;
   automated: boolean;
@@ -162,6 +163,7 @@ export interface Compliance {
     mandatory_violations: number;
     required_violations: number;
     advisory_violations: number;
+    recategorization?: { rule: string; from: string; to: string }[];
   };
   overall_pct: number;
   manual_pending: number;
