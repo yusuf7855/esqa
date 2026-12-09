@@ -367,6 +367,9 @@ kayıtlar eskisi gibi karşılaştırılır. Aynı kural `compare` komutunda ve 
   çeker ve analiz eder; MR olaylarında baseline `git:origin/<hedef>` olur.
 * Her analiz commit, dal, yazar ve tetikleyiciyle (`cli`, `ci`, `webhook`, `manual`, `hook`) saklanır; Geçmiş
   sayfası dal filtresi ve iki analiz karşılaştırması sunar.
+* Git bilgisi yalnızca proje dizini bir depo tarafından gerçekten izleniyorsa alınır: dizin deponun kökü olmalı ya
+  da depoda izlenen dosyalar içermelidir. Başka bir deponun yok sayılan bir alt dizinindeki proje (ör.
+  docker-compose'un `./projects` dizini) o deponun commit'ini, dalını ve `git:<ref>` baseline'ını almaz.
 
 ### 5.3 Parmak izi
 

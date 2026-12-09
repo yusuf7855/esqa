@@ -102,3 +102,36 @@ def test_resolve_git_ref_errors(tmp_path: Path, git_project: Path) -> None:
         resolve_git_ref(git_project, "nope")
     head = git(git_project, "rev-parse", "HEAD")
     assert resolve_git_ref(git_project, "main") == head
+
+
+def test_untracked_directory_inside_another_repository_is_not_a_repository(git_project: Path) -> None:
+    """A checkout under an ignored folder of another repository (./projects of a docker-compose setup) must not
+    get that repository's commit, branch and merge base."""
+    from esqa.core.git import git_info, is_project_repo
+
+    (git_project / ".gitignore").write_text("projects/\n")
+    git(git_project, "add", ".gitignore")
+    git(git_project, "commit", "-q", "-m", "ignore projects")
+    inner = git_project / "projects" / "fw"
+    (inner / "src").mkdir(parents=True)
+    (inner / "src" / "a.c").write_text("int a(void) { return 0; }\n")
+
+    assert not is_project_repo(inner)
+    info = git_info(inner)
+    assert not info.is_repo and info.commit is None and info.branch is None
+    with pytest.raises(ValueError, match="git deposu değil"):
+        resolve_git_ref(inner, "main")
+
+    # a tracked sub-directory (monorepo) and the repository itself still are
+    tracked = git_project / "src"
+    assert is_project_repo(tracked) and git_info(tracked).commit == git(git_project, "rev-parse", "HEAD")
+    assert is_project_repo(git_project)
+
+
+def test_new_repository_without_commits_is_a_repository(tmp_path: Path) -> None:
+    from esqa.core.git import is_project_repo
+
+    root = tmp_path / "fresh"
+    root.mkdir()
+    git(root, "init", "-q")
+    assert is_project_repo(root)

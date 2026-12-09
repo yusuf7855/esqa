@@ -12,11 +12,30 @@ def _git(root: Path, *args: str, timeout: float = 30):
     return run_cmd(["git", "-C", str(root), *args], timeout=timeout)
 
 
-def git_info(root: Path) -> GitInfo:
+def is_project_repo(root: Path) -> bool:
+    """*root* is versioned by the git work tree it sits in.
+
+    A directory inside another repository that this repository does not track (a checkout under an ignored
+    ``projects/`` folder, an unpacked archive in a monorepo's scratch directory) is not: the enclosing
+    repository's commit, branch and history say nothing about the project's code."""
     if which("git") is None:
-        return GitInfo()
-    r = _git(root, "rev-parse", "--is-inside-work-tree")
-    if r.returncode != 0 or r.stdout.strip() != "true":
+        return False
+    r = _git(root, "rev-parse", "--is-inside-work-tree", "--show-toplevel")
+    lines = r.stdout.split("\n")
+    if r.returncode != 0 or not lines or lines[0].strip() != "true":
+        return False
+    top = lines[1].strip() if len(lines) > 1 else ""
+    try:
+        if top and Path(top).resolve() == root.resolve():
+            return True   # the project's own repository (also before its first commit)
+    except OSError:
+        pass
+    tracked = _git(root, "ls-files", "--cached", "--", ".")
+    return tracked.returncode == 0 and bool(tracked.stdout.strip())
+
+
+def git_info(root: Path) -> GitInfo:
+    if not is_project_repo(root):
         return GitInfo()
     info = GitInfo(is_repo=True)
     r = _git(root, "log", "-1", "--format=%H%x1f%h%x1f%an%x1f%aI%x1f%s")
