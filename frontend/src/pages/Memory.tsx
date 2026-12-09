@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api, type Finding } from "../lib/api";
@@ -13,6 +13,8 @@ interface Sym { name: string; size: number; type: string; section: string; addr:
 interface StackFn { name: string; file: string | null; line: number | null; frame: number; qualifier: string; third_party: boolean; worst_case: number; path: string[]; unbounded: boolean; recursive: boolean; indirect: boolean; unknown_callees: string[]; estimated_callees: string[] }
 interface Task { name: string; entry: string; file: string; line: number; stack_expr: string; allocated: number | null; worst_case: number | null; overhead: number; required: number | null; status: string; unbounded: boolean; usage_pct: number | null; path: string[]; priority: number | null; measured_used: number | null; measured_hwm_words: number | null; cpu_pct: number | null; estimated_callees: string[]; allocation?: "static" | "dynamic"; notes?: string[]; fault_path_required?: number | null; fault_path_overflow?: boolean; fault_handlers?: string[] }
 
+const DISMISSED_TRIAGE = new Set(["false_positive", "accepted_risk", "wont_fix"]);
+
 const TASK_STATUS: Record<string, [string, string]> = {
   ok: ["pass", "Yeterli"], "low-margin": ["warning", "Marj düşük"], overflow: ["fail", "Taşma riski"], unknown: ["not_evaluated", "Belirlenemedi"],
   unbounded: ["warning", "Sınırsız (özyineleme/dolaylı)"],
@@ -26,6 +28,19 @@ export default function Memory() {
   const [tab, setTab] = useState<"stack" | "tasks" | "symbols" | "sections" | "findings">("tasks");
   const [open, setOpen] = useState<Finding | null>(null);
   const mf = useQuery({ queryKey: ["findings", rid, "memory"], queryFn: () => api.findings(rid!, { category: "memory", limit: 200, facets: false }), enabled: !!rid });
+  // Task overflow findings in every state: a task whose overflow was suppressed with a justification, or triaged as
+  // a false positive / accepted risk, is shown as such and not counted as an open overflow.
+  const tf = useQuery({ queryKey: ["findings", rid, "freertos-all"], queryFn: () => api.findings(rid!, { tool: "freertos", state: "all", limit: 2000, facets: false }), enabled: !!rid });
+  const dismissedOverflow = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const f of tf.data?.items ?? []) {
+      if (f.rule_id !== "esqa:rtos.task-stack-overflow") continue;
+      const reason = f.suppressed ? (f.suppression_reason || "bastırıldı (gerekçe yok)")
+        : DISMISSED_TRIAGE.has(f.triage) ? `triage (${f.triage})${f.triage_comment ? `: ${f.triage_comment}` : ""}` : null;
+      if (reason) m.set(`${f.location.file}:${f.location.line}`, reason);
+    }
+    return m;
+  }, [tf.data]);
   if (isLoading) return <Loading />;
   if (error) return <ErrorBox error={error} />;
   if (!run) return <Empty text="Analiz yok" />;
@@ -38,6 +53,9 @@ export default function Memory() {
   const tasks: Task[] = rt.tasks ?? [];
   const fns: StackFn[] = (st.functions ?? []).filter((f: StackFn) => !f.third_party);
   const kernel = rt.kernel ?? {};
+  const overflowReason = (t: Task) => dismissedOverflow.get(`${t.file}:${t.line}`);
+  const dismissedOverflows = tasks.filter((t) => t.status === "overflow" && overflowReason(t)).length;
+  const openOverflows = tasks.filter((t) => t.status === "overflow").length - dismissedOverflows;
   const src = (file: string | null, line: number | null) => file && navigate(link(`/p/${pid}/source`, { file, line: String(line ?? 1) }));
 
   return (
@@ -51,7 +69,8 @@ export default function Memory() {
         <Kpi label="En kötü fonksiyon yığını" value={bytes(st.max_worst_case)} sub={`maks. çerçeve ${bytes(st.max_frame)}`} />
         <Kpi label="ISR yığın üst sınırı" value={bytes(st.isr?.nested_upper_bound)} sub={`tek ISR maks. ${bytes(st.isr?.max_single)} · MSP ${bytes(mem.heap?.main_stack_reserved)}`} />
         <Kpi label="FreeRTOS heap" value={bytes(kernel.total_heap)} sub={kernel.estimated_heap_demand ? `tahmini görev ihtiyacı ${bytes(kernel.estimated_heap_demand)}${kernel.heap_tasks !== undefined ? ` (${kernel.heap_tasks} görev)` : ""} · ${kernel.heap_scheme ?? ""}` : kernel.heap_scheme} />
-        <Kpi label="Görev yığın durumu" value={<span className={tasks.some((t) => t.status === "overflow") ? "text-bad" : ""}>{num(tasks.filter((t) => t.status === "overflow").length)} / {num(tasks.length)}</span>} sub="taşma riski olan görev" />
+        <Kpi label="Görev yığın durumu" value={<span className={openOverflows > 0 ? "text-bad" : ""}>{num(openOverflows)} / {num(tasks.length)}</span>}
+          sub={dismissedOverflows ? `açık taşma · ${dismissedOverflows} kapatıldı` : "taşma riski olan görev"} />
       </div>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
@@ -108,7 +127,7 @@ export default function Memory() {
               <>
                 <div className="overflow-x-auto">
                   <table className="tbl">
-                    <thead><tr><th>Görev</th><th>Giriş fonksiyonu</th><th className="text-right">Öncelik</th><th className="text-right">Ayrılan</th><th className="text-right">Gerekli (en kötü)</th><th className="w-[200px]">Kullanım</th><th>Durum</th><th>En derin çağrı zinciri</th><th className="text-right">CPU</th></tr></thead>
+                    <thead><tr><th>Görev</th><th>Giriş fonksiyonu</th><th className="text-right">Öncelik</th><th className="text-right">Ayrılan</th><th className="whitespace-nowrap text-right">Gerekli (en kötü)</th><th className="w-[120px]">Kullanım</th><th>Durum</th><th>En derin çağrı zinciri</th><th className="text-right">CPU</th></tr></thead>
                     <tbody>
                       {tasks.map((t) => {
                         const [stt, lbl] = TASK_STATUS[t.status] ?? ["not_evaluated", t.status];
@@ -121,12 +140,13 @@ export default function Memory() {
                             <td className="text-right">{t.priority ?? "–"}</td>
                             <td className="text-right">{bytes(t.allocated)}
                               {t.allocation && <div className="text-[11px] text-muted" title={t.allocation === "static" ? "xTaskCreateStatic: stack ve TCB uygulama belleğinden; FreeRTOS heap'ini kullanmaz" : "Stack ve TCB configTOTAL_HEAP_SIZE bütçesinden ayrılır"}>{t.allocation === "static" ? "statik" : "heap"}</div>}</td>
-                            <td className="text-right">{bytes(t.required)}<div className="text-[11px] text-muted">yığın {bytes(t.worst_case)} + bağlam {bytes(t.overhead)}</div></td>
+                            <td className="text-right">{bytes(t.required)}<div className="whitespace-nowrap text-[11px] text-muted">yığın {bytes(t.worst_case)}</div><div className="whitespace-nowrap text-[11px] text-muted">+ bağlam {bytes(t.overhead)}</div></td>
                             <td>
                               <Meter value={Math.min(100, t.usage_pct ?? 0)} color={usageColor(t.usage_pct, 100 - (th.task_stack_margin_pct ?? 20), 100)} />
                               <div className="mt-1 text-[11.5px] text-ink-2">{t.usage_pct !== null ? pct(t.usage_pct) : "–"}</div>
                             </td>
                             <td><StatusBadge status={stt} label={lbl} />
+                              {t.status === "overflow" && overflowReason(t) && <div className="mt-1 max-w-[220px] text-[11px] text-muted" title={overflowReason(t)}>{overflowReason(t)!.length > 90 ? `${overflowReason(t)!.slice(0, 90)}…` : overflowReason(t)}</div>}
                               {t.fault_path_required ? <div className={"mt-1 text-[11px] " + (t.fault_path_overflow ? "text-warn" : "text-muted")}
                                 title={`${(t.fault_handlers ?? []).join(", ")} tetiklenirse gereken stack (hata işleyici dahil)`}>
                                 hata yolu {bytes(t.fault_path_required)}{t.fault_path_overflow ? " · aşıyor" : ""}</div> : null}</td>
