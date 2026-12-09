@@ -332,7 +332,7 @@ Görüntülerin çoğu Crazyflie (`bitcraze/crazyflie-firmware`, commit `2231bbf
 derlenmeden (`--no-build`) analiz edildiği için RAM/Flash göstergeleri boştur (ayrıntı: [06](06-gercek-proje-degerlendirmesi.md)).
 Bellek ve kaynak kod görüntüleri, derlenen örnek projeden (`samples/demo-firmware`) alınmıştır.
 
-**Genel Bakış**: skor ve alt skorlar, eğilim, önem dağılımı, standart durumu.
+**Genel Bakış**: skor ve alt skorlar, eğilim, önem dağılımı, standart durumu. Eğilim grafiğindeki noktalar aynı commit'in, esqa geliştirilirken yapılan ardışık analizleridir; değişim kodun değil analizörlerin değişimidir.
 
 ![Genel Bakış](img/overview.png)
 

@@ -104,7 +104,7 @@ Tam rapor (dosya, satır, açıklama, önem, önerilen çözüm, yanlış poziti
 ### Gerçek proje
 
 Araç, değiştirilmemiş ve derlenmemiş bir açık kaynak FreeRTOS firmware'i (Bitcraze Crazyflie 2.x, STM32F405, 56,6 KLOC,
-50 görev) üzerinde de değerlendirilmiştir: tüm analiz alanları 75 saniyede sonuç üretmiş, yüksek önemli bulguların
+50 görev) üzerinde de değerlendirilmiştir: tüm analiz alanları yaklaşık 80 saniyede sonuç üretmiş, yüksek önemli bulguların
 bir örneklemi elle doğrulanmış (doğru ve yanlış pozitifler, araçların bulamadığı bir hata) ve değerlendirme sırasında
 bulunan eksikler esqa'da genel düzeltmeler olarak giderilmiştir. AWDTMS kaynak kodu paylaşılmadığı için AWDTMS
 analiz edilmemiştir; analizin AWDTMS üzerinde nasıl yapılacağı adım adım anlatılmıştır:

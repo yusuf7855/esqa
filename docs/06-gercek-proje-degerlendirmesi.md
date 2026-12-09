@@ -322,17 +322,17 @@ dışı bıraktı.
 | SBOM + bilinen zafiyetler | – | 5 s | 5 | çevrim dışı zafiyet listesi |
 | Bellek (ELF/map) | – | – | 0 | ELF yok (derleme yapılmadı) |
 
-Toplam süre: 75 s (4 çekirdekli analiz makinesi, cppcheck önbelleği sıcak).
+Toplam süre: 75–85 s (4 çekirdekli analiz makinesi, cppcheck önbelleği sıcak; ölçümler makinenin o andaki yüküne göre değişti).
 
 ### B.4 Genel sonuç
 
 | Ölçüt | Değer |
 |---|---|
-| Kalite skoru | **49,2 (E)** – kalite 1,3 · güvenlik 47,2 · mimari 98,7 · bellek 93,6 · uyumluluk 39,4 |
-| Aktif bulgu (birinci taraf) | 8672: kritik 3 · yüksek 121 · orta 2295 · düşük 5654 · bilgi 599 |
+| Kalite skoru | **49,1 (E)** – kalite 1,3 · güvenlik 46,7 · mimari 98,7 · bellek 93,6 · uyumluluk 39,4 |
+| Aktif bulgu (birinci taraf) | 8677: kritik 3 · yüksek 121 · orta 2300 · düşük 5654 · bilgi 599 |
 | Üçüncü taraf bulgusu (skora girmez) | 249 |
 | Gerekçeli bastırma | 6 bulgu (2 kural, son geçerlilik 2027-06-30) |
-| Kategori dağılımı | kalite 8165 · mimari 290 · güvenlik 192 · bellek 25 |
+| Kategori dağılımı | kalite 8165 · mimari 290 · güvenlik 197 · bellek 25 |
 
 **Kalite skorunun sıfıra yakın olmasının nedeni.** Kalite kategorisinin ceza yoğunluğu 130,4 / KLOC'tur
 (7386 ceza puanı / 56,65 KLOC). Bunun büyük kısmı MISRA C:2012 ihlalleridir (cppcheck MISRA eklentisinin 3356
@@ -449,14 +449,20 @@ Mimari kategorisinin skoru yüksektir (98,7): kod tabanının büyüklüğüne g
 
 | Bulgu | Sayı |
 |---|---|
-| Görev ↔ görev veri yarışı (`esqa:conc.task-task-race`) | 69 |
+| Görev ↔ görev veri yarışı (`esqa:conc.task-task-race`) | 74 |
 | ISR ↔ görev veri yarışı | 11 |
 | ISR içinden ISR-güvenli olmayan FreeRTOS çağrısı | 7 |
 | Atomik olmayan (bölünebilir) okuma | 4 |
 | `volatile` eksikliği | 9 |
 
-228 paylaşılan değişkenin 50'si yalnız başlatma fonksiyonlarında (324 fonksiyon: `*Init`, `*Setup` ve yalnız
-onlardan çağrılanlar) yazıldığı için yarış sayılmadı. Kalan yüksek önemdeki yarışlar arasında `sensfusion6.c`'nin
+228 paylaşılan değişkenin 46'sı yalnız başlatma fonksiyonlarında (324 fonksiyon: `*Init`, `*Setup` ve yalnız
+onlardan çağrılanlar) ve görev oluşturma ile sıralı biçimde yazıldığı için yarış sayılmadı: bunları `systemTask`
+başlatır ve değişkene erişen görevleri yine `systemTask` (ya da onun oluşturduğu görevler) oluşturur. Beş
+değişkende başlatma fonksiyonu çalışma zamanında başka bir görevden yeniden çağrılır ve yazma sıralı değildir;
+esqa bunları yarış olarak raporlar ve mesajda nedenini belirtir: kontrolcü/kestirici değiştirildiğinde
+`stabilizerTask` içinden çağrılan `controllerInit()` (`currentController`), `estimatorKalmanInit()` (`coreParams`) ve
+`sensfusion6Init()` (`isInit`); iki görevin tembel olarak çağırdığı `crc32ContextInit()` (`crcTableInitialized`);
+her servis görevinin kendi başında çağırdığı `crtpInitTaskQueue()` (`queues[]`, `crtpRxTask` okurken). Kalan yüksek önemdeki yarışlar arasında `sensfusion6.c`'nin
 `integralFB*` ve `q0..q3` durum değişkenleri, CRTP istatistik sayaçları, `crtp_mem.c` `nrOfHandlers` ve konsol
 tamponu `messageToPrint` vardır. Bunların bir kısmı tasarım gereği tek yazarlıdır (ör. tahmin görevi yazar, log
 görevi okur); 32 bit hizalı bir değişkenin Cortex-M4'te tek yazar/çok okur kullanımı bölünmez ancak birden çok
@@ -524,7 +530,7 @@ esqa'ya eklendi ve regresyon testiyle korunmaktadır.
 | `assert` zincirleri görevleri "taşma" gösteriyordu | Hata işleyici yolları ayrı hesaplanır (`task-stack-fault-path`, orta) | Normal çalışma ile hata yolu ayrıldı |
 | gitleaks 25 C tanımlayıcısını gizli anahtar sandı | C tanımlayıcı filtresi | 25 → 0 yanlış pozitif; kritik bulgu 28 → 3 |
 | SBOM yalnız 3 bileşen buluyordu; FatFs sürümü yanlış (R0.15), ST kütüphanelerine Crazyflie'nin GPL lisansı atanıyordu | ST SPL/USB, VL53L1, modül manifesti dedektörleri; FatFs revizyon tablosu düzeltildi; lisans kök dizinden miras alınmıyor | 10 bileşen, FatFs R0.14a, doğru lisanslar |
-| Yalnız başlatmada yazılan değişkenler görev↔görev yarışı sayılıyordu | Başlatma fazı analizi | 129 → 69 yarış |
+| Yalnız başlatmada yazılan değişkenler görev↔görev yarışı sayılıyordu | Başlatma fazı analizi; yazma yalnızca görev oluşturma ile sıralıysa (zamanlayıcıdan önce ya da erişen görevleri yazan görev oluşturduysa) yarış sayılmaz | 129 → 74 yarış (5'i çalışma zamanında yeniden başlatma) |
 | MPU portlarına özgü CVE'ler, ağaçta MPU portu bulunduğu için uygulanabilir sayılıyordu | Uygulanabilirlik derlemede kullanılan porta göre | 2 CVE "uygulanamaz" |
 | Heap şeması ilk bulunan dosyadan (`heap_1`) alınıyordu; kullanılmayan tüm portlar analize giriyordu | Port/heap seçimi (derleme veritabanı, include yolu, derleme tanımları) | `heap_4` (doğru); 411 dosya analiz dışı; ISR tablosundaki yinelenen işleyiciler kalktı |
 | Önceki çalıştırmaların `.su` dosyaları yeniden okunuyordu | Yalnız bu çalıştırmada derlenen birimlerin çıktısı okunur | Stack analizinde derlenemeyen birim 341 → 18 (port seçimiyle birlikte) |
@@ -538,13 +544,13 @@ esqa'ya eklendi ve regresyon testiyle korunmaktadır.
 
 | Ölçüt | İlk analiz | Son analiz |
 |---|---|---|
-| Kalite skoru | 50,3 | 49,2 (E) |
+| Kalite skoru | 50,3 | 49,1 (E) |
 | Kritik bulgu | 28 | 3 (üçü de uygulanabilir CVE) |
 | clang derleme hatası | 217 | 83 |
 | Stack analizinde derlenemeyen birim | 341 | 18 |
 | Görev / stack boyutu çözülemeyen | 49 / 24 | 50 / 0 (1 görev çağrı ağacı eksik) |
 | SBOM bileşeni | 3 | 10 |
-| Görev↔görev yarışı | 129 | 69 |
+| Görev↔görev yarışı | 129 | 74 |
 | gitleaks yanlış pozitif | 25 | 0 |
 | Heap şeması | `heap_1` (yanlış) | `heap_4` |
 
@@ -561,12 +567,12 @@ Skorun hafif düşmesi beklenen bir sonuçtur: araçlar artık daha fazla kodu d
 * CVE listesi esqa ile gelen çevrim dışı listedir; güncel tarama için `online: true` (OSV.dev) kullanılmalıdır.
 * Eşzamanlılık analizi sezgiseldir; kilit sırası ve bellek modeli doğrulanmaz.
 * Gereksinim ihlalleri (B.11) statik analizin kapsamı dışındadır.
-* Elle doğrulama, en yüksek önemdeki bulgulardan bir örneklem üzerinde yapılmıştır; tüm 8672 bulgu tek tek
+* Elle doğrulama, en yüksek önemdeki bulgulardan bir örneklem üzerinde yapılmıştır; tüm 8677 bulgu tek tek
   incelenmemiştir.
 
 ### B.14 Sonuç
 
-esqa, değiştirilmemiş ve derlenmemiş büyük bir FreeRTOS firmware'inde 75 saniyede tüm analiz alanlarında sonuç üretti;
+esqa, değiştirilmemiş ve derlenmemiş büyük bir FreeRTOS firmware'inde yaklaşık 80 saniyede tüm analiz alanlarında sonuç üretti;
 elle doğrulanan yüksek önemli bulguların bir kısmı gerçek hatadır (`NULL` çözümleme, başlatılmamış okuma, tanımsız
 davranış), bir kısmı yol duyarsızlıktan kaynaklanan yanlış pozitiftir ve gerekçe + son geçerlilik tarihiyle
 yönetilmiştir. Aynı süreç AWDTMS'e Kısım A'daki adımlarla uygulanabilir; AWDTMS'in kendi derleme ortamı
