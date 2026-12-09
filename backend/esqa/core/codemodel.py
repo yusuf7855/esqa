@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import functools
 import os
+import re
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -46,6 +47,21 @@ DEST_WRITERS = {
     "memcpy", "memmove", "memset", "strcpy", "strncpy", "strcat", "strncat", "sprintf", "snprintf", "vsprintf",
     "vsnprintf", "strlcpy", "strlcat", "gets", "fgets", "read", "sscanf", "__builtin_memcpy", "__builtin_memset",
 }
+
+# Compiler builtins that stand for a C library function. Fortified headers (_FORTIFY_SOURCE: macOS SDK, Android
+# bionic, some glibc configurations) turn 'strcpy(d, s)' into '__builtin___strcpy_chk(d, s, bos(d))'; GCC and
+# clang code also calls '__builtin_memcpy' directly. The call model records the library name, so analyzers that
+# look for a function (banned APIs, destination buffers, allocators) see the call however the headers spell it.
+_FORTIFIED = re.compile(r"__builtin___(\w+)_chk")
+_BUILTIN_LIB = re.compile(
+    r"__builtin_((?:mem|str|wcs|stp)\w+|v?s?n?printf|v?f?printf|v?sscanf|v?scanf|gets|fgets|alloca|malloc|calloc|"
+    r"realloc|free)")
+
+
+def library_name(name: str) -> str:
+    """Library function a compiler builtin stands for ('__builtin___strcpy_chk' -> 'strcpy'), else the name."""
+    m = _FORTIFIED.fullmatch(name) or _BUILTIN_LIB.fullmatch(name)
+    return m.group(1) if m else name
 
 
 @dataclass
@@ -512,7 +528,7 @@ class _TUWalker:
         line, col = c.location.line, c.location.column
         site_file = self.relfile(c.location.file) or rel
         if ref is not None and ref.kind == _CK.FUNCTION_DECL:
-            callee = ref.spelling
+            callee = library_name(ref.spelling)
             indirect = False
             if main_rel == rel and ref.location.file is not None:
                 hf = self.relfile(ref.location.file)

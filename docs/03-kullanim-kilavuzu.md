@@ -192,7 +192,7 @@ analizi durdurmaz: o analizör "çalışmadı" olarak işaretlenir ve ona bağl�
 | `complexity` | lizard | Döngüsel karmaşıklık, uzunluk, parametre, iç içe derinlik | – (eşikler `thresholds`) |
 | `duplication` | esqa (token tabanlı) | Kopyala-yapıştır kod blokları (tanımlayıcısı değiştirilmiş kopyalar dahil); veri/yapılandırma tablosu tekrarları ayrı, *info* önemde raporlanır ve tekrar yüzdesine katılmaz | `min_tokens` (vars. 100), `min_lines` (vars. 10), `normalize` |
 | `architecture` | esqa + libclang | Çağrı grafiği, modül bağımlılığı, döngüsel bağımlılık, global değişkenler, kullanılmayan fonksiyon, özyineleme, fan-out | `entry_points: [regex]` |
-| `insecure_api` | esqa | `gets`, `strcpy`, `sprintf`, `strtok`, `atoi` ... (CERT MSC24-C / STR07-C) | `banned: {fonksiyon: alternatif}` |
+| `insecure_api` | esqa | `gets`, `strcpy`, `sprintf`, `strtok`, `atoi` ... (CERT MSC24-C / STR07-C); `_FORTIFY_SOURCE` başlıklarının ürettiği `__builtin___strcpy_chk` gibi yerleşikler ve `__builtin_memcpy` kütüphane adıyla eşlenir | `banned: {fonksiyon: alternatif}` |
 | `concurrency` | esqa | ISR ↔ görev ve görev ↔ görev paylaşılan veri, `volatile` eksikliği, kritik bölge dışı erişim. Yalnız başlatma fonksiyonlarında (`xxxInit`, `xxx_init`, `setup` ve yalnız bunlardan çağrılan yardımcılar) yazılan değişkenler, yazma görev oluşturma ile sıralıysa görev ↔ görev yarışı sayılmaz: `xTaskCreate` öncesi yazılanlar yeni görevden önce gerçekleşir. Sıralı sayılması için başlatma ya zamanlayıcıdan önce (`main`) çalışmalı ya da onu çağıran görev, değişkene erişen diğer görevleri (doğrudan ya da oluşturduğu görevler üzerinden) oluşturmuş olmalıdır. Başlatma fonksiyonu başka yerde oluşturulmuş görevler çalışırken bir görevden çağrılıyorsa (örn. `logger_init()` en düşük öncelikli görevin içinde; kontrolcü değişiminde `controllerInit()`) yazma çalışma zamanı yazmasıdır ve bulgu mesajı bunu belirtir. Oluşturma yeri işlev işaretçisi arkasında kaldığı için oluşturucusu bilinmeyen görevler tek başına yarış doğurmaz. Oluşturma ağacı `task_created_by` ve `boot_tasks`, sıralı başlatma değişkenleri `init_only_shared` metriğinde listelenir | `isr_patterns`, `task_entries`, `init_functions`, `init_phase` |
 | `memory` | esqa (ELF + map + linker betiği) | RAM/Flash kullanımı, bölge/bölüm/modül/sembol dağılımı, heap/stack ayrımı | – |
 | `stack` | esqa (`.su`/`.ci` + çağrı grafiği) | Fonksiyon başına ve en kötü yol stack kullanımı, özyineleme / dolaylı çağrı uyarıları. En kötü yol iki kez hesaplanır: normal çalışma ve hata/assert işleyicileri dahil (bkz. bölüm 5) | `optimization`, `external_stack`, `fault_handlers`, `default_fault_handlers` |
@@ -528,8 +528,11 @@ Kod içinde uygulanan iki kalıp daha vardır:
 
 * **Linker sembolleri üzerinden sınır dışı erişim.** C ile yazılmış başlangıç kodu `_data_start`, `_sdata`, `_ebss`
   gibi sembolleri tekil değişken olarak bildirip iki sembol arasındaki bölümü kopyalar. gcc `-fanalyzer` bunu
-  4 baytlık bir nesnenin dışına yazma olarak raporlar. Erişilen nesne projedeki bir linker betiğinde atanmışsa
-  (`_sdata = .;`, `PROVIDE(...)`) ya da bölüm sınırı adlarına uyuyorsa bulgu atlanır ve sayısı notta belirtilir.
+  4 baytlık bir nesnenin dışına yazma olarak, Clang Static Analyzer'ın `ArrayBound` denetleyicisi (LLVM 20'den
+  itibaren varsayılan; eski adı `alpha.security.ArrayBoundV2`) "`_sidata` tek elemanlı" erişim olarak raporlar.
+  Erişilen nesne projedeki bir linker betiğinde atanmışsa (`_sdata = .;`, `PROVIDE(...)`) ya da bölüm sınırı
+  adlarına uyuyorsa bulgu atlanır ve sayısı aracın notunda belirtilir. Başka bir nesnenin taşması raporlanmaya
+  devam eder.
 * **Kullanılmayan fonksiyon.** AST'nin göremediği kullanımlar dikkate alınır:
   * kayıt makrosu argümanı (`DECL_COMMAND(fn, …)`, `SYS_INIT(fn, …)`);
   * clang'ın hatayla ayrıştırdığı bir çeviri birimindeki çağrı (eksik `autoconf.h` ifadeyi geçersiz kılar);
