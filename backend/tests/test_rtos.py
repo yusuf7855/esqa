@@ -282,9 +282,12 @@ def test_unused_ports_are_not_analysed_and_heap_scheme_follows_the_build(tmp_pat
     files["esqa.yml"] = "sources:\n  include_dirs: [inc, vendor/FreeRTOS/include, vendor/FreeRTOS/portable/GCC/ARM_CM4F]\n"
     root = tmp_path / "fw"
     make_project(root, files)
-    run, _ = analyze(AnalysisRequest(root=root, baseline="none", run_build=False, only=["freertos"]), store=None)
+    run, _ = analyze(AnalysisRequest(root=root, baseline="none", run_build=False, only=["freertos", "sbom"]), store=None)
     kernel = run.metrics["freertos"]["kernel"]
     assert (kernel["heap_scheme"], kernel["heap_scheme_source"], kernel["port"]) == ("heap_4", "Makefile", "GCC/ARM_CM4F")
+    comp = next(c for c in run.metrics["sbom"]["components"] if c["key"] == "freertos-kernel")
+    assert comp["properties"]["freertos:port"] == "GCC/ARM_CM4F" and comp["properties"]["freertos:heap"] == "heap_4"
+    assert "IAR/ARM_CM4F" in comp["properties"]["freertos:ports_in_tree"]
     from esqa.core.project import Project
     rels = {f.rel for f in Project(root).files}
     assert "vendor/FreeRTOS/portable/GCC/ARM_CM0/port.c" not in rels and "vendor/FreeRTOS/portable/MemMang/heap_1.c" not in rels

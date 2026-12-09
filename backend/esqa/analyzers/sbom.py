@@ -367,6 +367,20 @@ DETECTORS = [
 ]
 
 
+def _apply_port_selection(comp: Component, selections) -> None:
+    """Record the port and heap the build uses (see Project.rtos_ports) instead of every port in the tree;
+    the tree's list stays available as ``freertos:ports_in_tree``."""
+    sel = next((x for x in selections if x.kernel == comp.path), None)
+    if sel is None:
+        return
+    if sel.ports:
+        if "freertos:port" in comp.properties:
+            comp.properties["freertos:ports_in_tree"] = comp.properties["freertos:port"]
+        comp.properties["freertos:port"] = ";".join(sel.ports)
+    if sel.heap:
+        comp.properties["freertos:heap"] = sel.heap
+
+
 def detect_components(root: Path, excludes: list[str] | None = None, max_files: int = 200_000,
                       shipped: list[str] | None = None) -> list[Component]:
     """Vendored components under ``root``. A path matching ``excludes`` is skipped unless it also matches
@@ -485,6 +499,9 @@ class SbomAnalyzer(Analyzer):
                 ))
             except (KeyError, TypeError) as exc:
                 out.notes.append(f"ignored malformed component entry {extra!r}: {exc}")
+        for c in comps:
+            if c.key == "freertos-kernel":
+                _apply_port_selection(c, self.project.rtos_ports)
         tc = toolchain_component(self.project) if self.options.get("include_toolchain", True) else None
         if tc:
             comps.append(tc)

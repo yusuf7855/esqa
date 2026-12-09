@@ -207,7 +207,7 @@ class Project:
         self._compile_db: dict[str, CompileEntry] | None = None
         self._lines_cache: dict[str, list[str]] = {}
         self._toolchain: Toolchain | None = None
-        self.rtos_ports: list[RtosPortSelection] = []
+        self._rtos_ports: list[RtosPortSelection] = []
 
     # ------------------------------------------------------------------ files
     @property
@@ -261,9 +261,15 @@ class Project:
                         size=p.stat().st_size,
                     )
                 )
-        self.rtos_ports = self._select_rtos_ports([f.rel for f in result], build_files)
-        dropped = {rel for sel in self.rtos_ports for rel in sel.excluded}
+        self._rtos_ports = self._select_rtos_ports([f.rel for f in result], build_files)
+        dropped = {rel for sel in self._rtos_ports for rel in sel.excluded}
         return [f for f in result if f.rel not in dropped] if dropped else result
+
+    @property
+    def rtos_ports(self) -> list[RtosPortSelection]:
+        """FreeRTOS port/heap selection made during file discovery (see ``select_freertos_ports``)."""
+        _ = self.files
+        return self._rtos_ports
 
     def _select_rtos_ports(self, rels: list[str], build_files: list[str]) -> list[RtosPortSelection]:
         inc_rel: list[str] = list(self.config.sources.include_dirs)
