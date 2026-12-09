@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from ..core.codemodel import get_code_model
-from ..core.utils import run_cmd
+from ..core.utils import clip_text, run_cmd
 from ..knowledge import advice_for
 from ..models import Category, Confidence
 from .base import Analyzer, AnalyzerOutput, register
@@ -97,19 +97,30 @@ class StackAnalyzer(Analyzer):
                    "-ffunction-sections", "-o", str(obj)] + _flags_for(p, rel) + [str(p.root / rel)]
             return rel, obj, run_cmd(cmd, cwd=p.root, timeout=self.timeout)
 
-        failures = 0
+        failed_own: list[tuple[str, str]] = []
+        failed_vendor = 0
         su: list[Path] = []
         ci: list[Path] = []
         with ThreadPoolExecutor(max_workers=max(1, self.ctx.jobs)) as ex:
             for i, (rel, obj, res) in enumerate(ex.map(one, files)):
                 self.ctx.progress(self.name, 0.5 * i / max(1, len(files)), f"stack: {rel}")
                 if res.returncode != 0:
-                    failures += 1
+                    if p.is_third_party(rel):
+                        failed_vendor += 1
+                    else:
+                        err = next((ln for ln in res.stderr.splitlines() if " error: " in ln or "#error" in ln), "")
+                        failed_own.append((rel, err.split(" error: ", 1)[-1].strip()))
                     continue
                 su += [x for x in (obj.with_suffix(".su"),) if x.is_file()]
                 ci += [x for x in (obj.with_suffix(".ci"),) if x.is_file()]
-        if failures:
-            self._notes.append(f"{failures} translation unit(s) failed to compile for stack analysis")
+        if failed_own or failed_vendor:
+            own = len(files) - sum(1 for f in files if p.is_third_party(f))
+            self._notes.append(
+                f"stack analizi için derlenemeyen çeviri birimi: proje {len(failed_own)}/{own}, üçüncü taraf "
+                f"{failed_vendor}/{len(files) - own}; bu birimlerin fonksiyonlarının stack çerçevesi bilinmiyor."
+            )
+            for rel, err in failed_own[:3]:
+                self._notes.append(f"derlenemedi: {rel}: {clip_text(err, 160)}")
         return su, ci
 
     def run(self) -> AnalyzerOutput:

@@ -106,7 +106,9 @@ Tam rapor (dosya, satır, açıklama, önem, önerilen çözüm, yanlış poziti
 Araç, değiştirilmemiş ve derlenmemiş bir açık kaynak FreeRTOS firmware'i (Bitcraze Crazyflie 2.x, STM32F405, 56,6 KLOC,
 50 görev) üzerinde de değerlendirilmiştir: tüm analiz alanları yaklaşık 80 saniyede sonuç üretmiş, yüksek önemli bulguların
 bir örneklemi elle doğrulanmış (doğru ve yanlış pozitifler, araçların bulamadığı bir hata) ve değerlendirme sırasında
-bulunan eksikler esqa'da genel düzeltmeler olarak giderilmiştir. AWDTMS kaynak kodu paylaşılmadığı için AWDTMS
+bulunan eksikler esqa'da genel düzeltmeler olarak giderilmiştir. İkinci proje Klipper'dır: RTOS'suz, 12 mimarili ve
+Kconfig kullanan bir MCU firmware'i. İlk denemede analiz bellek yetersizliğiyle durdu; include budama, dış kod ve host
+kodu algılama gibi düzeltmelerden sonra sıfır yapılandırmayla 35 saniyede tamamlanıyor. AWDTMS kaynak kodu paylaşılmadığı için AWDTMS
 analiz edilmemiştir; analizin AWDTMS üzerinde nasıl yapılacağı adım adım anlatılmıştır:
 [docs/06](docs/06-gercek-proje-degerlendirmesi.md).
 
@@ -119,7 +121,7 @@ analiz edilmemiştir; analizin AWDTMS üzerinde nasıl yapılacağı adım adım
 | [03 – Kullanım kılavuzu](docs/03-kullanim-kilavuzu.md) | `esqa.yml`, analizörler, CLI, arayüz, bulgu yönetimi, skor, kalite kapısı, raporlar |
 | [04 – Teknik mimari](docs/04-teknik-mimari.md) | Bileşenler, analiz hattı, veri modeli, skor modeli, güvenlik/tehdit modeli, test stratejisi |
 | [05 – CI/CD entegrasyonu](docs/05-ci-cd-entegrasyonu.md) | GitHub Actions, GitLab CI, Jenkins, Azure, Bitbucket; merge engelleme ve karşılaştırma |
-| [06 – Gerçek proje değerlendirmesi](docs/06-gercek-proje-degerlendirmesi.md) | AWDTMS analiz rehberi (girdiler, yapılandırma, triage, hedefte doğrulama, kontrol listesi) ve Crazyflie 2.x firmware vaka çalışması |
+| [06 – Gerçek proje değerlendirmesi](docs/06-gercek-proje-degerlendirmesi.md) | AWDTMS analiz rehberi (girdiler, yapılandırma, triage, hedefte doğrulama, kontrol listesi), Crazyflie 2.x (FreeRTOS) ve Klipper (RTOS'suz, 12 mimarili) vaka çalışmaları |
 | [Doğruluk raporu](docs/accuracy-report.md) | Örnek projede tespit edilen / edilemeyen hatalar ve nedenleri |
 
 ## Depo yapısı
@@ -133,7 +135,7 @@ backend/            Python paketi: analiz motoru, CLI, REST API, raporlama, test
   tests/            birim, entegrasyon, biçim ve doğruluk testleri
 frontend/           React + TypeScript web arayüzü
 samples/            bilinçli hatalı örnek firmware ve referans bulgu listesi
-examples/           gerçek proje (Crazyflie) için örnek yapılandırma ve sonuçlar
+examples/           gerçek projeler (Crazyflie, Klipper) için örnek yapılandırma ve sonuçlar
 ci/                 GitHub Actions, GitLab CI ve Jenkins şablonları
 docs/               Türkçe kurulum, kullanım, mimari ve CI/CD belgeleri
   docs/img/         arayüz ekran görüntüleri

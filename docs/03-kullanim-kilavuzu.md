@@ -137,7 +137,7 @@ suppressions:
 | Bölüm / alan | Varsayılan | Açıklama |
 |---|---|---|
 | `sources.include` / `exclude` | `["**"]` / `[]` | Glob kalıpları. `build/`, `Debug/`, `Release/`, `.git/`, `.esqa/` her zaman hariçtir. |
-| `sources.third_party` | `[]` | Ek üçüncü taraf kalıpları. Varsayılanlar: `Middlewares/`, `Drivers/CMSIS`, `Drivers/STM32*_HAL_Driver`, `FreeRTOS/Source`, `lwip`, `mbedtls`, `third_party`, `vendor`, `external`. |
+| `sources.third_party` | `[]` | Ek üçüncü taraf kalıpları. Varsayılanlar: `Middlewares/`, `Drivers/CMSIS`, `Drivers/STM32*_HAL_Driver`, `FreeRTOS/Source`, `lwip`, `mbedtls`, `third_party`, `vendor`, `external`. `esqa.yml` yoksa `esqa init`'in algıladığı dış kod dizinleri (aşağıda) de otomatik eklenir. |
 | `sources.extensions` | `.c .h .cpp .hpp .cc .cxx .hh .hxx` | Analiz edilen uzantılar. |
 | `sources.generated_headers` | `{}` | Gerçek derlemenin ürettiği başlıklar (`include adı: içerik`). Derleme yapılmadan analiz edilen Kconfig/ESP-IDF/Zephyr projelerinde eksik `autoconf.h` / `sdkconfig.h` çoğu dosyanın derlenmesini engeller; burada verilen içerik `.esqa/generated/include` altına yazılır ve tüm araçlarda en son include dizini olarak aranır (gerçek başlık varsa o kullanılır). Adlar göreli olmalı, `..` içeremez; toplam 1 MB. İçeriğin gerçek yapılandırmayı yansıtması kullanıcının sorumluluğundadır. |
 | `build.command` | – | Analiz başında çalışan derleme komutu (`build.workdir` içinde, `build.timeout_s` süre sınırıyla). |
@@ -150,6 +150,28 @@ suppressions:
 | `misra.recategorization` | `{}` | MISRA Compliance:2020 kural yeniden kategorilendirme planı (GRP), bkz. [8.6](#86-misra-kural-yeniden-kategorilendirme-planı-grp). |
 | `components` | `[]` | SBOM'a elle eklenecek bileşenler: `{name, version, supplier, license, path, purl}`. |
 
+### `esqa init` neyi algılar?
+
+`esqa init` proje ağacını okuyup yorumlu bir `esqa.yml` yazar. Kesin olmayan hiçbir şeyi etkin ayar yapmaz; yalnızca
+öneri olarak yorum satırına yazar:
+
+| Algılanan | Kaynak | Sonuç |
+|---|---|---|
+| MCU ve CPU | CubeMX `.ioc` (`Mcu.UserName`), linker betiği adı (`STM32F407VGTX_FLASH.ld`), derleme dosyalarındaki `-DSTM32…` | `target.mcu`, `target.cpu` |
+| CMSIS aygıt tanımı | MCU adı ve ağaçtaki aygıt başlıkları | `STM32F407xx`; F0/F1/F3/L1 gibi yoğunluk ekli ailelerde `STM32F103xB`. Ek türetilemiyorsa (ör. üç F103 başlığı varsa) tanım yazılmaz, elle girilmelidir. |
+| `USE_HAL_DRIVER` | Ağaçta `*_hal.h` veya `*_HAL_Driver` | Yalnızca HAL varsa eklenir |
+| Dış (vendored) kod | `.gitmodules`; `lib/`, `vendor/`, `deps/`, `external/` gibi dizinlerde "external library code" benzeri README ifadesi ya da bilinen paketler (CMSIS, FatFs, pico-sdk, FreeRTOS-Kernel …) | `sources.third_party`, gerekçe yorumuyla. PlatformIO'nun "project specific (private) libraries" README'si projenin kendi kodu sayılır. |
+| Birden fazla hedef ailesi | Farklı ailelerin aygıt başlıkları (ör. `stm32f4xx.h` ve `stm32h7xx.h`) | `target.mcu: null` ve aile listesi; hangi hedefin analiz edileceğini kullanıcı seçer |
+| Mimari başına kaynak dizinleri | Aynı dizinde üç veya daha fazla `avr/`, `stm32/`, `rp2040/` … alt dizini | Analiz edilmeyen mimariler için önerilen `exclude` listesi |
+| Ana makine (host) kodu | C dosyalarının yarısında ya da en az üçünde POSIX/Linux başlıkları (`pthread.h`, `poll.h`, `linux/…`, `Python.h` …) | Aynı `exclude` önerisine eklenir; bu kod hedef derleyiciyle derlenemez |
+| Derleme | `CMakeLists.txt` / `Makefile`, `.cproject`, `FreeRTOSConfig.h` | `build.command`, `compile_commands`, `memory.freertos_config` |
+
+**Kconfig kullanan projeler (Klipper, Zephyr, ESP-IDF):** Derleme yapılmadan analiz edildiğinde `autoconf.h` eksik
+kalır ve `CONFIG_…` değerlerine bağlı kodun büyük bölümü derlenemez. Analiz edilecek yapılandırmanın `autoconf.h`
+içeriği `sources.generated_headers` ile verilir. Derlemenin oluşturduğu sembolik bağlantılar da aynı alanla taklit
+edilebilir: Klipper'da `board/gpio.h` → `src/stm32/gpio.h` için `#include "../../../../src/stm32/gpio.h"` içeren sarmalayıcı
+başlıklar kullanılır. Ayrıntılı örnek [docs/06](06-gercek-proje-degerlendirmesi.md)'da.
+
 ---
 
 ## 4. Analizörler
@@ -160,7 +182,7 @@ analizi durdurmaz: o analizör "çalışmadı" olarak işaretlenir ve ona bağl�
 | Analizör | Araç | Ne bulur | Seçenekler (`options`) |
 |---|---|---|---|
 | `build` | proje derleme komutu | ELF/map/.su/.ci üretimi, derleyici uyarıları | – |
-| `cppcheck` | cppcheck | Bellek, sınır, NULL, başlatılmamış değişken, ölü kod, kullanılmayan fonksiyon | `exhaustive: true`, `extra_args: [...]` |
+| `cppcheck` | cppcheck | Bellek, sınır, NULL, başlatılmamış değişken, ölü kod, kullanılmayan fonksiyon | `exhaustive: true`, `extra_args: [...]`, `prune_includes: false` (etkin olmayan `#if` dallarının başlıklarını da yükler), `max_configs: N` (`-D` verilmediğinde denenecek yapılandırma sayısı; varsayılan 1) |
 | `misra` | cppcheck MISRA eklentisi | MISRA C:2012 kural ihlalleri (kategori ile) | – (cppcheck ile birlikte çalışır) |
 | `clang_tidy` | clang-tidy | CERT, bugprone, clang static analyzer (yol duyarlı) | `checks: "-*,cert-*,..."` |
 | `gcc` | GCC (hedef veya host) | Katı uyarı seti (`-Wconversion`, `-Wshadow`, `-Wcast-align` ...) | `strict`, `extra_warnings`, `cxx` |
@@ -432,6 +454,20 @@ analyzers:
 ```
 
 Eşleme alanları: `rule` (glob), `path` (glob), `message`, `code` (kaynak satırı), `function` (düzenli ifade).
+
+Kod içinde uygulanan iki kalıp daha vardır:
+
+* **Linker sembolleri üzerinden sınır dışı erişim.** C ile yazılmış başlangıç kodu `_data_start`, `_sdata`, `_ebss`
+  gibi sembolleri tekil değişken olarak bildirip iki sembol arasındaki bölümü kopyalar. gcc `-fanalyzer` bunu
+  4 baytlık bir nesnenin dışına yazma olarak raporlar. Erişilen nesne projedeki bir linker betiğinde atanmışsa
+  (`_sdata = .;`, `PROVIDE(...)`) ya da bölüm sınırı adlarına uyuyorsa bulgu atlanır ve sayısı notta belirtilir.
+* **Kullanılmayan fonksiyon.** AST'nin göremediği kullanımlar dikkate alınır:
+  * kayıt makrosu argümanı (`DECL_COMMAND(fn, …)`, `SYS_INIT(fn, …)`);
+  * clang'ın hatayla ayrıştırdığı bir çeviri birimindeki çağrı (eksik `autoconf.h` ifadeyi geçersiz kılar);
+  * aynı adın birden fazla tanımı (mimari başına uygulamalar);
+  * başlangıç bölümüne konan veya `constructor`, `used`, `externally_visible` özniteliği taşıyan fonksiyonlar.
+
+  Bildirimler, yorumlar ve dizgeler kullanım sayılmaz.
 
 ### 8.6 MISRA kural yeniden kategorilendirme planı (GRP)
 

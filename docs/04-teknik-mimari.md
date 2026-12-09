@@ -182,7 +182,7 @@ flowchart LR
 | Analizör | Girdi | Yöntem | Ana metrikler |
 |---|---|---|---|
 | `build` | `build.command` | Projeyi derler; ELF, map, `.su`, `.ci` üretir (sunucuda `ESQA_BUILD_POLICY`) | dönüş kodu, uyarı/hata sayısı |
-| `cppcheck` (+`misra`) | kaynak, `compile_commands` | cppcheck XML; MISRA eklentisi; kural → bilgi tabanı. `--cppcheck-build-dir` önbelleği proje kökü, tüm argümanlar, eklenti yapılandırması ve kural metinlerinden türetilen anahtarla ayrılır; seçenek değişince (örn. MISRA kapatılınca) eski sonuçlar yeniden kullanılmaz | MISRA kural başına ihlal |
+| `cppcheck` (+`misra`) | kaynak, `compile_commands` | cppcheck XML; MISRA eklentisi; kural → bilgi tabanı. `--cppcheck-build-dir` önbelleği proje kökü, tüm argümanlar, eklenti yapılandırması ve kural metinlerinden türetilen anahtarla ayrılır; seçenek değişince (örn. MISRA kapatılınca) eski sonuçlar yeniden kullanılmaz. Include yolu analiz edilen yapılandırmaya göre daraltılır, paralellik belleğe göre sınırlanır (aşağıda) | MISRA kural başına ihlal, include dizini sayısı, en büyük birim yükü |
 | `clang_tidy` | kaynak + bayraklar | CERT, bugprone, clang-analyzer (yol duyarlı) | – |
 | `gcc` (+`gcc_analyzer`) | kaynak + bayraklar | `-fdiagnostics-format=json`, katı uyarı seti, `-fanalyzer` | seviye bazında uyarı sayısı |
 | `semgrep` | kaynak | esqa kural seti (11 kural: protokol uzunluk alanı taint, format dizgisi, zayıf kripto ...); ayrıştırılamayan ve kısmen ayrıştırılan dosyalar dosya bazında notlara yazılır (bu dosyalarda kurallar çalışmamıştır) | ayrıştırma kapsamı |
@@ -197,6 +197,31 @@ flowchart LR
 | `freertos` | `FreeRTOSConfig.h`, görev oluşturma çağrıları, stack sonuçları, isteğe bağlı çalışma zamanı dökümü | görev stack ihtiyacı (+bağlam yükü) ↔ ayrılan; yapılandırma denetimi; heap bütçesi; ölçülen CPU yükü ve high-water mark | görev tablosu, CPU yükü |
 | `sbom` | sürüm başlıkları | FreeRTOS, CMSIS, HAL, lwIP, mbedTLS, FatFs, cJSON, TinyUSB + araç zinciri → CycloneDX 1.5 | bileşen listesi |
 | `dependency_vulns` | SBOM | çevrimdışı veritabanı (+`extra_db`, +OSV.dev); sürüm aralığı ve **port/yapılandırma koşulu** (örn. FreeRTOS MPU portları) | eşleşen CVE'ler |
+
+**Include erişilebilirliği ve bellek (`core/includes.py`).** cppcheck'in önişlemcisi (simplecpp), `-D` ile tek bir
+yapılandırmayı denetlese de her `#if` dalında adı geçen başlığı yükler. Çok hedefli projelerde bir dağıtıcı başlık
+(`#if CONFIG_MACH_STM32F0 … #elif CONFIG_MACH_STM32H7 …`) her çeviri birimine dokuz aygıt ailesinin yazmaç
+başlıklarını taşır. Klipper'da bu, birim başına 160 MB metin ve işçi başına yaklaşık 2,4 GB bellek demekti; analiz
+çekirdek tarafından sonlandırılıyordu. Bu yüzden cppcheck'ten önce üç adım uygulanır:
+
+1. **Koşul değerlendirme.** Koşullar analiz edilen yapılandırmayla değerlendirilir: yapılandırmadaki `-D`'ler ve yol
+   boyunca görülen `#define`/`#undef`'ler; tanımsız makro 0'dır. Değerlendirme kendi yazdığımız küçük bir C ifade
+   ayrıştırıcısıyla yapılır, `eval` kullanılmaz. Taşma, sıfıra bölme ve `**` gibi geçersiz girdiler "bilinmiyor"
+   sayılır. Bilinmeyen bir koşulun dalı etkin kabul edilir; çözülemeyen hesaplanmış bir `#include` budamayı tamamen
+   kapatır.
+2. **Dizin budama.** Hiçbir etkin `#include`'un çözümlenmediği include dizinleri yola eklenmez.
+3. **Dosya budama (bağlantı katmanı).** Kullanılan bir dizinde yalnız etkin olmayan dallarda geçen başlıklar varsa
+   (örneğin bir aygıt paketinin ~25 parça başlığı), dizin yerine etkin dosyaların sembolik bağlantılarından oluşan
+   bir ayna verilir. Ayna mutlak yol yapısını korur, böylece etkin başlıklar arasındaki göreli include'lar çözülmeye
+   devam eder. Bulgu konumları ayna önekinden arındırılıp özgün yola çevrilir.
+
+Analiz edilen kod değişmez. Klipper STM32F407'de cppcheck bulguları budamalı ve budamasız birebir aynıdır
+(2236 = 2236) ve süre 22 saniyeden 8 saniyeye iner; Crazyflie'de bulgular yine aynıdır (3536 = 3536). `-D`
+verilmeyen projelerde cppcheck tek yapılandırmayla çalışır (`--max-configs=1`); budamanın varsaydığı da budur.
+
+Paralel iş sayısı ölçülen bellekle sınırlanır. Kullanılabilir bellek `MemAvailable` ve cgroup sınırından okunur.
+İşçi başına bellek, en büyük birimin yüklediği metnin cppcheck için yaklaşık 16, MISRA eklentisiyle yaklaşık 26 katı
+artı sabit pay olarak tahmin edilir. İş sayısı düşürülürse bu bir notla bildirilir.
 
 **Kod modeli (`core/codemodel.py`).** libclang ile her çeviri birimi bir kez ayrıştırılır; fonksiyon tanımları,
 doğrudan/dolaylı çağrılar, global ve fonksiyon-statik değişkenlere her okuma/yazma erişimi (kritik bölge içinde mi),
