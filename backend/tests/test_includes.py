@@ -128,3 +128,50 @@ def test_condition_evaluation(expr, macros, value):
 def test_unevaluable_conditions_are_unknown_and_never_executed(expr):
     with pytest.raises(_Unknown):
         _evaluate(expr, parse_defines(["F(x)=x"]))
+
+
+_PACK = {
+    "pack/include/family.h": '#if defined(PART_A)\n#include "part_a.h"\n#elif defined(PART_B)\n#include "part_b.h"\n#endif\n',
+    "pack/include/part_a.h": '#include "core.h"\ntypedef struct { int r; } REG_A;\n'
+                             "static inline int reg_read(void) { int *p = 0; return *p; }\n",
+    "pack/include/part_b.h": "typedef struct { int r; } REG_B;\n" + "/* register map */\n" * 80000,
+    "pack/include/core.h": "#define CORE 1\n",
+    "src/main.c": "#include <family.h>\n#include \"app.h\"\nint main(void) { return app() + reg_read(); }\n",
+    "src/app.h": "static inline int app(void) { int *p = 0; return *p; }\n",
+}
+
+
+def test_overlay_hides_inactive_headers_of_a_used_directory(tmp_path):
+    from esqa.core.includes import build_overlay, max_unit_load
+
+    _tree(tmp_path, _PACK)
+    dirs = [str(tmp_path / "pack/include"), str(tmp_path / "src")]
+    srcs = [tmp_path / "src/main.c"]
+    reach = active_include_dirs(srcs, dirs, ["PART_A"], estimate=False)
+    before, _ = max_unit_load(srcs, dirs)
+    new, saved = build_overlay(dirs, reach, srcs, tmp_path / "ov")
+    assert saved == (tmp_path / "pack/include/part_b.h").stat().st_size
+    mirror = tmp_path / "ov" / str((tmp_path / "pack/include").resolve()).lstrip("/")
+    assert new == [str(mirror), str(tmp_path / "src")]
+    assert sorted(p.name for p in mirror.iterdir()) == ["core.h", "family.h", "part_a.h"]   # relative include kept
+    after, _ = max_unit_load(srcs, new)
+    assert after < before - saved + 1024
+
+
+def test_cppcheck_reports_original_paths_through_the_overlay(tmp_path):
+    import shutil
+
+    if not shutil.which("cppcheck"):
+        pytest.skip("cppcheck not installed")
+    from esqa.service import AnalysisRequest, analyze
+
+    _tree(tmp_path, _PACK)
+    (tmp_path / "esqa.yml").write_text(
+        "sources:\n  include_dirs: [pack/include, src]\n  defines: [PART_A]\nanalyzers:\n  misra: false\n",
+        encoding="utf-8")
+    run, _ = analyze(AnalysisRequest(root=tmp_path, baseline="none", run_build=False, only=["cppcheck"]), store=None)
+    tool = next(t for t in run.tools if t.name == "cppcheck")
+    assert any("bağlantı katmanı" in n for n in tool.notes)
+    files = {f.location.file for f in run.findings}
+    # the finding inside the mirrored device header carries the header's own path
+    assert {"src/app.h", "pack/include/part_a.h"} <= files and not any(".esqa" in f for f in files)

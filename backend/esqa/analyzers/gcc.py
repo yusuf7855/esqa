@@ -10,8 +10,10 @@ CWE metadata and the analyzer's execution path.
 
 from __future__ import annotations
 
+import functools
 import json
 import os
+import re
 from concurrent.futures import ThreadPoolExecutor
 
 from ..core.argpolicy import gcc_warning_args, rejected_note
@@ -20,6 +22,12 @@ from ..core.utils import clip_text, run_cmd, tool_version, which
 from ..knowledge import GCC_STRICT_WARNINGS, SECURITY_KINDS, advice_for, gcc_rule, gcc_warning_level
 from ..models import Category, Confidence, Location
 from .base import Analyzer, AnalyzerOutput, register
+
+# symbol assignments in GNU ld scripts: "_sdata = .;", "PROVIDE(_estack = ORIGIN(RAM) + LENGTH(RAM));"
+_LD_ASSIGN = re.compile(r"(?:^|[;{\s])(?:PROVIDE(?:_HIDDEN)?\s*\(\s*)?([A-Za-z_][\w$]*)\s*=(?!=)", re.M)
+# usual names of section-boundary symbols when no linker script is in the tree
+_LD_NAME = re.compile(r"^_{1,2}(?:[se]?(?:data|bss|stack|heap|text|rodata|idata|ram|tdata|tbss)|sidata|etext|end|"
+                      r"(?:data|bss|stack|heap|text|rodata|ram)_(?:start|end|flash|load|begin|init))_{0,2}$")
 
 
 def _flags_for(project, rel: str) -> list[str]:
@@ -84,6 +92,26 @@ class GccAnalyzer(Analyzer):
                             pass
         return rel, diags, (text if res.timed_out else "")
 
+    @functools.cached_property
+    def _linker_symbols(self) -> set[str]:
+        """Symbols assigned in the project's linker scripts (section boundaries such as _sdata, _ebss, _data_start)."""
+        names: set[str] = set()
+        for path in self.project.root.rglob("*"):
+            if not path.is_file() or not re.search(r"\.(ld|lds|lds\.S|ld\.S|ld\.in|x)$", path.name, re.I):
+                continue
+            rel = path.relative_to(self.project.root).as_posix()
+            if rel.startswith((".git/", ".esqa/")) or path.stat().st_size > 2_000_000:
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+            names.update(_LD_ASSIGN.findall(text))
+        return names
+
+    def _linker_symbol_access(self, diag: dict) -> bool:
+        """The out-of-bounds object is a linker-defined symbol (or named like the usual section boundaries)."""
+        texts = [diag.get("message", "")] + [ch.get("message", "") for ch in diag.get("children", [])]
+        objects = {m for t in texts for m in re.findall(r"['\u2018`]([A-Za-z_]\w*)['\u2019]", t)}   # gcc may use typographic quotes
+        return any(o in self._linker_symbols or _LD_NAME.match(o) for o in objects)
+
     def run(self) -> AnalyzerOutput:
         out = AnalyzerOutput()
         p = self.project
@@ -98,6 +126,7 @@ class GccAnalyzer(Analyzer):
         by_option: dict[str, int] = {}
         by_level: dict[str, int] = {"-Wall": 0, "-Wextra": 0, "strict": 0, "analyzer": 0}
         compile_errors = 0
+        linker_oob = 0
         done = 0
         with ThreadPoolExecutor(max_workers=max(1, self.ctx.jobs)) as ex:
             for rel, diags, timeout_text in ex.map(lambda f: self._compile(f, use_analyzer), files):
@@ -146,6 +175,9 @@ class GccAnalyzer(Analyzer):
                         path_events.append({"file": p.rel(el.get("file", "")), "line": el.get("line"), "description": ev.get("description"), "function": ev.get("function")})
                         if el.get("file"):
                             related.append(Location(file=p.rel(el["file"]), line=int(el.get("line", 0)), note=ev.get("description")))
+                    if option == "-Wanalyzer-out-of-bounds" and self._linker_symbol_access(d):
+                        linker_oob += 1
+                        continue
                     is_analyzer = option.startswith("-Wanalyzer")
                     level = gcc_warning_level(option)
                     by_level[level] = by_level.get(level, 0) + 1
@@ -171,6 +203,12 @@ class GccAnalyzer(Analyzer):
                             extra={"option": option, "warning_level": level, "path": path_events} if path_events else {"option": option, "warning_level": level},
                         )
                     )
+        if linker_oob:
+            out.notes.append(
+                f"{linker_oob} gcc -fanalyzer sınır dışı erişim uyarısı atlandı: erişilen nesne linker betiğinde "
+                "tanımlı bir sembol (ör. _data_start); C'de tekil değişken olarak bildirilse de bir bellek bölgesinin "
+                "sınırını gösterir."
+            )
         out.metrics = {
             "compiler": p.toolchain.cc,
             "toolchain": p.toolchain.kind,

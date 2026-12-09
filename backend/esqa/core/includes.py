@@ -53,6 +53,7 @@ class ActiveIncludes:
     reason: str = ""
     max_load_bytes: int = 0                 # largest per-TU text a load-every-branch preprocessor reads
     heavy_unit: str | None = None
+    active_files: set[Path] = field(default_factory=set)   # every file an active #include reaches
 
 
 def _strip_comments(text: str) -> str:
@@ -323,6 +324,7 @@ class IncludeScanner:
         if depth > _MAX_DEPTH or (parsed.once and path in once) or (parsed.guard and parsed.guard in macros):
             return
         once.add(path)
+        result.active_files.add(path)
         stack: list[list] = []     # [parent_active, active, done]
         active = True
         for kind, arg in parsed.directives:
@@ -421,6 +423,60 @@ def active_include_dirs(sources: list[Path], include_dirs: list[str], defines: l
             if total > result.max_load_bytes:
                 result.max_load_bytes, result.heavy_unit = total, str(src)
     return result
+
+
+def max_unit_load(sources: list[Path], include_dirs: list[str]) -> tuple[int, Path | None]:
+    """Largest text a load-every-branch preprocessor reads for one of ``sources`` with this include path."""
+    scanner = IncludeScanner(include_dirs, [])
+    best, unit = 0, None
+    for src in sources:
+        total = sum(scanner.parsed(f).size for f in scanner.load_closure(src))
+        if total > best:
+            best, unit = total, src
+    return best, unit
+
+
+def build_overlay(include_dirs: list[str], reach: ActiveIncludes, sources: list[Path], overlay_root: Path,
+                  min_saving: int = 1 << 20) -> tuple[list[str], int]:
+    """Replace include directories holding headers that only inactive branches name by a mirror of their active files.
+
+    A device pack keeps every part header of a family in one directory (stm32f4xx.h dispatches to ~25 of them), so
+    leaving directories off the path does not help there. The mirror (``overlay_root`` + absolute path, symbolic
+    links) holds every active file, so relative includes between active headers still resolve, while the
+    inactive ones are missing. Returns the new directory list and the bytes no longer loaded per unit (estimate).
+    Findings reported under ``overlay_root`` must be mapped back by stripping the prefix.
+    """
+    scanner = IncludeScanner(include_dirs, [])
+    loaded: set[Path] = set()
+    for src in sources:
+        loaded |= scanner.load_closure(src)
+    hidden_by_dir: dict[str, int] = {}
+    for f in loaded - reach.active_files:
+        for d in include_dirs:
+            if str(f).startswith(d.rstrip("/") + "/"):
+                hidden_by_dir[d] = hidden_by_dir.get(d, 0) + scanner.parsed(f).size
+                break
+    targets = {d for d, n in hidden_by_dir.items() if n >= min_saving}
+    if not targets:
+        return include_dirs, 0
+    if overlay_root.exists():
+        import shutil
+
+        shutil.rmtree(overlay_root)
+    try:
+        for f in reach.active_files:
+            if f in sources:
+                continue
+            link = overlay_root / str(f.resolve()).lstrip("/")
+            link.parent.mkdir(parents=True, exist_ok=True)
+            if not link.exists():
+                link.symlink_to(f.resolve())
+        for d in targets:
+            (overlay_root / str(Path(d).resolve()).lstrip("/")).mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return include_dirs, 0
+    new = [str(overlay_root / str(Path(d).resolve()).lstrip("/")) if d in targets else d for d in include_dirs]
+    return new, sum(hidden_by_dir[d] for d in targets)
 
 
 def available_memory_bytes() -> int | None:

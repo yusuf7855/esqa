@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from ..core.argpolicy import cppcheck_args, rejected_note
-from ..core.includes import active_include_dirs, available_memory_bytes, human_bytes
+from ..core.includes import active_include_dirs, available_memory_bytes, build_overlay, human_bytes, max_unit_load
 from ..core.utils import run_cmd, which
 from ..knowledge import advice_for, cppcheck_rule
 from ..models import Category, Confidence, Location
@@ -123,8 +123,8 @@ class CppcheckAnalyzer(Analyzer):
         defines = p.all_defines
         include_dirs = p.all_include_dirs
         sources = [p.root / f for f in files]
-        reach = active_include_dirs(sources, include_dirs, defines)
-        if reach.exact and len(reach.used_dirs) < len(include_dirs):
+        reach = active_include_dirs(sources, include_dirs, defines, estimate=False)
+        if reach.exact and self.options.get("prune_includes", True) and len(reach.used_dirs) < len(include_dirs):
             # headers only behind inactive #if branches are never part of the analysed configuration, but cppcheck
             # would still load and tokenise them (in multi-target code: every device family's register headers)
             unused = len(include_dirs) - len(reach.used_dirs)
@@ -135,6 +135,21 @@ class CppcheckAnalyzer(Analyzer):
             )
         elif not reach.exact:
             out.notes.append(f"cppcheck: include yolu daraltılmadı (hesaplanan #include çözülemedi: {reach.reason}).")
+        overlay_root = work / "overlay"
+        if reach.exact and self.options.get("prune_includes", True):
+            # device packs keep all part headers of a family in one directory: hide the inactive files too
+            include_dirs, saved = build_overlay(include_dirs, reach, sources, overlay_root)
+            if saved:
+                out.notes.append(
+                    f"cppcheck: etkin olmayan #if dallarındaki başlıklar ({human_bytes(saved)}) yüklenmiyor; "
+                    "aynı dizindeki etkin başlıklar bir bağlantı katmanı üzerinden veriliyor."
+                )
+        ov_prefix = str(overlay_root) + "/"
+
+        def unmap(path: str) -> str:
+            return "/" + path[len(ov_prefix):] if path.startswith(ov_prefix) else path
+
+        max_load, heavy_unit = max_unit_load(sources, include_dirs)
         for d in include_dirs:
             cmd.append(f"-I{d}")
         for d in defines:
@@ -159,7 +174,7 @@ class CppcheckAnalyzer(Analyzer):
             addon_json.write_text(json.dumps(addon))
             cmd.append(f"--addon={addon_json}")
         jobs = max(1, self.ctx.jobs)
-        worker = _MEM_WORKER_BASE + _MEM_PER_LOADED_BYTE[misra] * reach.max_load_bytes
+        worker = _MEM_WORKER_BASE + _MEM_PER_LOADED_BYTE[misra] * max_load
         avail = available_memory_bytes()
         if avail:
             fit = max(1, int(avail * _MEM_SHARE // worker))
@@ -167,7 +182,7 @@ class CppcheckAnalyzer(Analyzer):
                 jobs = fit
                 out.notes.append(
                     f"cppcheck: paralel iş sayısı {self.ctx.jobs} yerine {jobs}; en büyük çeviri birimi "
-                    f"({p.rel(reach.heavy_unit or '')}) {human_bytes(reach.max_load_bytes)} kaynak yüklüyor, "
+                    f"({p.rel(str(heavy_unit or ''))}) {human_bytes(max_load)} kaynak yüklüyor, "
                     f"iş başına tahmini bellek {human_bytes(worker)}, kullanılabilir bellek {human_bytes(avail)}."
                 )
         cmd += [f"-j{jobs}", f"--cppcheck-build-dir={self._build_dir(cmd, work)}"]
@@ -197,11 +212,11 @@ class CppcheckAnalyzer(Analyzer):
             if not locs:
                 continue
             l0 = locs[0]
-            file = l0.get("file", "")
+            file = unmap(l0.get("file", ""))
             line = int(l0.get("line", "0") or 0)
             col = int(l0.get("column", "0") or 0)
             related = [
-                Location(file=p.rel(loc.get("file", "")), line=int(loc.get("line", "0") or 0),
+                Location(file=p.rel(unmap(loc.get("file", ""))), line=int(loc.get("line", "0") or 0),
                          column=int(loc.get("column", "0") or 0), note=loc.get("info"))
                 for loc in locs[1:]
             ]
@@ -257,6 +272,6 @@ class CppcheckAnalyzer(Analyzer):
         out.metrics = {
             "misra_by_rule": misra_by_rule, "files_analyzed": len(files), "misra_enabled": misra,
             "include_dirs": len(include_dirs), "include_dirs_configured": len(p.all_include_dirs), "jobs": jobs,
-            "max_unit_load_bytes": reach.max_load_bytes,
+            "max_unit_load_bytes": max_load,
         }
         return out
