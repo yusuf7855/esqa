@@ -625,6 +625,7 @@ düzeltmeye dönüştü:
 | `lib/` birinci taraf sayıldı | Varsayılan kalıplar yalnız `vendor/`, `external/` … içeriyordu | README ifadesi, `.gitmodules` ve bilinen paket adlarıyla dış kod algılama; `esqa.yml` yoksa otomatik uygulanır |
 | 425 "kullanılmayan fonksiyon" | `DECL_COMMAND(fn, …)` kaydı; eksik `autoconf.h` yüzünden clang'ın düşürdüğü çağrılar; mimari başına aynı adlı tanımlar; `.init3` bölümü | AST'nin göremediği kullanımlar ve başlangıç öznitelikleri ([docs/03 §8.5](03-kullanim-kilavuzu.md#85-bilinen-yanlış-pozitif-kalıpları)) |
 | 3 kritik "buffer overflow" (`armcm_boot.c`) | `extern uint32_t _data_start` gibi linker sembolleri arasında kopyalama | Linker betiğinde atanan semboller üzerindeki sınır dışı uyarıları atlanır |
+| 8 yüksek önemli MISRA 17.3 "örtük fonksiyon bildirimi" | `likely()`/`unlikely()` → `__builtin_expect`; cppcheck GCC yerleşiklerini tanımıyordu | cppcheck `--library=gnu` ile çalışır (Crazyflie ve demo bulguları değişmedi) |
 | Yığın analizi notu "106 birim derlenemedi" | Notta neden yoktu | Proje/üçüncü taraf ayrımı ve ilk hata iletileri |
 | F1 projelerinde `STM32F103xx` önerilirdi (CubeMX olmayan testte görüldü) | Yoğunluk ekli aileler (`STM32F103xB`) | Aygıt başlıklarından ek türetme; türetilemezse tanım yazılmaz |
 
@@ -634,11 +635,11 @@ düzeltmeye dönüştü:
 
 | Ölçü | Değer |
 |---|---|
-| Süre / en büyük süreç belleği | 35 s / 646 MB (ilk denemede OOM) |
+| Süre / en büyük süreç belleği | 37 s / 646 MB (ilk denemede OOM) |
 | Kod | 272 dosya, 30,2 KLOC, 1593 fonksiyon |
 | cppcheck | 82 include dizininden 71'i yola eklenmedi; 20 s |
 | Üçüncü taraf | `lib/` otomatik işaretlendi (371 bulgu ayrıldı) |
-| Bulgular | 8031 (yüksek 96, orta 4699, düşük 2818, bilgi 418; kritik yok) |
+| Bulgular | 8015 (yüksek 78, orta 4701, düşük 2818, bilgi 418; kritik yok) |
 | Kullanılmayan fonksiyon | 425 → 13 |
 | Skor | 55,8 (E) |
 
@@ -657,18 +658,17 @@ bir `esqa.yml` üretir:
 
 | Ölçü | Değer |
 |---|---|
-| Süre | 42 s |
+| Süre | 45 s |
 | Kod | 117 dosya, 14,3 KLOC, 712 fonksiyon |
 | cppcheck | 10,9 s. Aygıt paketinin etkin olmayan başlıkları (25 MB) katmanla gizlendi; budamalı ve budamasız bulgular aynı (2236 = 2236), yalnız cppcheck 22 s → 8 s |
-| Bulgular | 3307 (yüksek 19, orta 1386, düşük 1659, bilgi 243; kritik yok) |
-| MISRA C:2012 | 2047 ihlal. Klipper MISRA hedeflemez; değerlendirme bağlamı B.1'deki ile aynıdır |
-| Skor | 64,5 (D): güvenlik 91,1, mimari 87,0, bellek 97,7, uyum 62,9, kalite 0 |
+| Bulgular | 3299 (yüksek 11, orta 1386, düşük 1659, bilgi 243; kritik yok) |
+| MISRA C:2012 | 2039 ihlal. Klipper MISRA hedeflemez; değerlendirme bağlamı B.1'deki ile aynıdır |
+| Skor | 64,9 (D): güvenlik 91,1, mimari 87,0, bellek 97,7, uyum 65,5, kalite 0 |
 | Yığın | En kötü 280 B. Projenin 81 biriminden 17'si derlenemedi; bunlar F407 yapısına girmeyen dosyalar (`can.c`, `fdcan.c`, `n32g45x_adc.c` …) |
 
-Yüksek önemdeki 19 bulgu:
+Yüksek önemdeki 11 bulgu:
 
 * 4 karmaşıklık bulgusu (`gpio_peripheral` CCN 48);
-* 8 MISRA 17.3 ihlali;
 * 4 koşullu başlatılmamış değişken (`usb_cdc.c`, `usb_canbus.c`; `desc` ile birlikte atanan `size`/`flags` deseni);
 * 1 işaretli 31 bit kaydırma (`sensor_hx71x.c`);
 * 2 gcc `-fanalyzer` NULL işaretçi bulgusu (`usbotg.c`, aynı yol).

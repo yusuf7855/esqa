@@ -108,7 +108,7 @@ Araç, değiştirilmemiş ve derlenmemiş bir açık kaynak FreeRTOS firmware'i 
 bir örneklemi elle doğrulanmış (doğru ve yanlış pozitifler, araçların bulamadığı bir hata) ve değerlendirme sırasında
 bulunan eksikler esqa'da genel düzeltmeler olarak giderilmiştir. İkinci proje Klipper'dır: RTOS'suz, 12 mimarili ve
 Kconfig kullanan bir MCU firmware'i. İlk denemede analiz bellek yetersizliğiyle durdu; include budama, dış kod ve host
-kodu algılama gibi düzeltmelerden sonra sıfır yapılandırmayla 35 saniyede tamamlanıyor. AWDTMS kaynak kodu paylaşılmadığı için AWDTMS
+kodu algılama gibi düzeltmelerden sonra sıfır yapılandırmayla 37 saniyede tamamlanıyor. AWDTMS kaynak kodu paylaşılmadığı için AWDTMS
 analiz edilmemiştir; analizin AWDTMS üzerinde nasıl yapılacağı adım adım anlatılmıştır:
 [docs/06](docs/06-gercek-proje-degerlendirmesi.md).
 

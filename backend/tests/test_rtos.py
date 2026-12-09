@@ -343,4 +343,4 @@ def test_stack_results_of_a_previous_run_are_not_reused(tmp_path: Path):
     second, _ = analyze(req, store=None)
     names = {r["name"] for r in second.metrics["stack"]["functions"]}
     assert "gamma_fn" in names and "alpha" not in names and "beta" not in names
-    assert any("1 translation unit(s) failed" in n for t in second.tools if t.name == "stack" for n in t.notes)
+    assert any("derlenemeyen çeviri birimi: proje 1/" in n for t in second.tools if t.name == "stack" for n in t.notes)

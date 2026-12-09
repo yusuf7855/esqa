@@ -120,6 +120,10 @@ class CppcheckAnalyzer(Analyzer):
         ]
         if self.options.get("exhaustive", False):
             cmd.append("--check-level=exhaustive")
+        if self.options.get("gnu_library", True):
+            # GCC/Clang toolchains: GNU builtins and attributes (__builtin_expect behind likely()/unlikely(),
+            # __attribute__) are known to cppcheck instead of reading as undeclared functions (MISRA 17.3)
+            cmd.append("--library=gnu")
         defines = p.all_defines
         include_dirs = p.all_include_dirs
         sources = [p.root / f for f in files]

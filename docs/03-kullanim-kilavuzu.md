@@ -182,7 +182,7 @@ analizi durdurmaz: o analizör "çalışmadı" olarak işaretlenir ve ona bağl�
 | Analizör | Araç | Ne bulur | Seçenekler (`options`) |
 |---|---|---|---|
 | `build` | proje derleme komutu | ELF/map/.su/.ci üretimi, derleyici uyarıları | – |
-| `cppcheck` | cppcheck | Bellek, sınır, NULL, başlatılmamış değişken, ölü kod, kullanılmayan fonksiyon | `exhaustive: true`, `extra_args: [...]`, `prune_includes: false` (etkin olmayan `#if` dallarının başlıklarını da yükler), `max_configs: N` (`-D` verilmediğinde denenecek yapılandırma sayısı; varsayılan 1) |
+| `cppcheck` | cppcheck | Bellek, sınır, NULL, başlatılmamış değişken, ölü kod, kullanılmayan fonksiyon | `exhaustive: true`, `extra_args: [...]`, `prune_includes: false` (etkin olmayan `#if` dallarının başlıklarını da yükler), `max_configs: N` (`-D` verilmediğinde denenecek yapılandırma sayısı; varsayılan 1), `gnu_library: false` (GCC yerleşiklerini tanıyan `--library=gnu` verilmez) |
 | `misra` | cppcheck MISRA eklentisi | MISRA C:2012 kural ihlalleri (kategori ile) | – (cppcheck ile birlikte çalışır) |
 | `clang_tidy` | clang-tidy | CERT, bugprone, clang static analyzer (yol duyarlı) | `checks: "-*,cert-*,..."` |
 | `gcc` | GCC (hedef veya host) | Katı uyarı seti (`-Wconversion`, `-Wshadow`, `-Wcast-align` ...) | `strict`, `extra_warnings`, `cxx` |
