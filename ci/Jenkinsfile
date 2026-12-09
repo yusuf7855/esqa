@@ -5,7 +5,8 @@ pipeline {
   agent {
     docker {
       image 'registry.example.com/tools/esqa:1.0.0'
-      args '-u root'
+      // imajın ENTRYPOINT'i 'esqa': docker.inside'ın 'cat' komutu için sıfırlanır
+      args '-u root --entrypoint='
     }
   }
   options { timeout(time: 60, unit: 'MINUTES') }

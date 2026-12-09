@@ -10,7 +10,7 @@
 #     "Require status checks to pass" altında "esqa" işini zorunlu yapın.
 #
 # İsteğe bağlı: vars.ESQA_URL + secrets.ESQA_TOKEN → sonuç esqa sunucusundaki geçmişe yüklenir.
-# İmaj: docker/Dockerfile ile üretip kendi registry'nize gönderin (ör. ghcr.io/<org>/esqa:1.0.0).
+# İmaj: depo kökündeki Dockerfile ile üretip kendi registry'nize gönderin (ör. ghcr.io/<org>/esqa:1.0.0).
 # ---------------------------------------------------------------------------
 name: esqa
 
@@ -35,6 +35,9 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/your-org/esqa:1.0.0
+      # imaj root olmayan 'esqa' kullanıcısıyla gelir; GitHub konteyner işleri çalışma alanını
+      # runner kullanıcısıyla bağladığı için checkout/rapor yazımı root gerektirir
+      options: --user 0
     steps:
       - uses: actions/checkout@v4
         with:

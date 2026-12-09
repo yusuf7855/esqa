@@ -8,7 +8,7 @@
 #       file: ci/gitlab-ci.yml
 #
 #   variables:
-#     ESQA_IMAGE: registry.example.com/tools/esqa:1.0.0   # docker/Dockerfile ile üretilen imaj
+#     ESQA_IMAGE: registry.example.com/tools/esqa:1.0.0   # depo kökündeki Dockerfile ile üretilen imaj
 #
 # Davranış:
 #   * Merge request hattı : hedef dalın merge-base'i geçici worktree'de analiz edilir,
@@ -28,7 +28,9 @@ variables:
   ESQA_IMAGE: esqa:latest
 
 .esqa:
-  image: $ESQA_IMAGE
+  image:
+    name: $ESQA_IMAGE
+    entrypoint: [""]                    # imajın ENTRYPOINT'i 'esqa'; iş betiği kabukta çalışmalı
   stage: test
   variables:
     GIT_DEPTH: "0"                      # merge-base hesabı için tam geçmiş

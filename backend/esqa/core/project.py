@@ -84,6 +84,23 @@ def _split_flags(args: list[str], directory: str) -> tuple[list[str], list[str],
     return incs, defs, other
 
 
+def _isabs(path: str) -> bool:
+    return os.path.isabs(path) or bool(re.match(r"^[A-Za-z]:[\\/]", path))
+
+
+def _reroot(value: str, remap: tuple[str, str]) -> str:
+    """Replace the old checkout prefix in a path or in a ``-I<path>`` style argument."""
+    old, new = remap
+    v = value.replace("\\", "/")
+    for flag in ("", "-I", "-isystem", "-iquote", "-include", "-imacros", "--sysroot="):
+        head = flag + old
+        if v == head:
+            return flag + new
+        if v.startswith(head + "/"):
+            return flag + new + v[len(head):]
+    return value
+
+
 class Project:
     """A C/C++ embedded project rooted at ``root``."""
 
@@ -232,11 +249,19 @@ class Project:
         if path:
             try:
                 entries = json.loads(path.read_text(encoding="utf-8"))
+                remap: tuple[str, str] | None = None
                 for e in entries:
                     directory = e.get("directory", str(self.root))
                     args = e.get("arguments") or shlex.split(e.get("command", ""))
                     fpath = e.get("file", "")
-                    absf = fpath if os.path.isabs(fpath) else os.path.join(directory, fpath)
+                    absf = fpath if _isabs(fpath) else os.path.join(directory, fpath)
+                    if remap is None and not os.path.exists(absf):
+                        remap = self._foreign_prefix(absf)
+                        if remap:
+                            log.warning("%s was generated in %s; paths are mapped to %s", path, remap[0], remap[1])
+                    if remap:
+                        directory, absf = _reroot(directory, remap), _reroot(absf, remap)
+                        args = [_reroot(a, remap) for a in args]
                     rel = self.rel(absf)
                     incs, defs, other = _split_flags(args[1:], directory)
                     db[rel] = CompileEntry(rel, directory, args, incs, defs, other)
@@ -252,6 +277,18 @@ class Project:
             other = list(self.config.build.cflags)
             db[f.rel] = CompileEntry(f.rel, str(self.root), [], incs, defs, other)
         return db
+
+    def _foreign_prefix(self, absf: str) -> tuple[str, str] | None:
+        """``compile_commands.json`` produced in another checkout (developer machine, other CI
+        workspace): find the old root by matching the longest path suffix that exists here."""
+        norm = absf.replace("\\", "/")
+        parts = [x for x in norm.split("/") if x]
+        lead = "/" if norm.startswith("/") else ""
+        # keep at least one directory of the old root: never map "/" or "C:" as a whole
+        for i in range(1 if lead else 2, len(parts)):
+            if self.root.joinpath(*parts[i:]).is_file():
+                return (lead + "/".join(parts[:i]), str(self.root))
+        return None
 
     def flags_for(self, rel: str) -> CompileEntry:
         e = self.compile_db.get(rel)

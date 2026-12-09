@@ -4,7 +4,9 @@
 #
 # One image for both use cases:
 #   * server:  docker run -p 8000:8000 -v esqa-data:/data esqa            (web UI + REST API)
-#   * CI:      docker run --rm -v "$PWD:/src" -w /src esqa ci .           (analysis + quality gate)
+#   * CI:      docker run --rm -v "$PWD:/src" -w /src --user "$(id -u):$(id -g)" -e HOME=/tmp esqa ci .
+#              (analysis + quality gate; reports belong to the calling user)
+#   * slimmer image for C-only firmware: docker build --build-arg ARM_CXX=0 .
 #
 # The tool versions are pinned to the versions the accuracy regression test
 # (backend/tests/test_accuracy.py) was validated with; changing them may change
@@ -76,12 +78,21 @@ RUN --mount=type=secret,id=extra_ca,required=false \
  && apt-get install -y --no-install-recommends \
       python3 python3-venv ca-certificates curl git make \
       cppcheck clang-tidy gcc g++ \
-      gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib \
+      gcc-arm-none-eabi libnewlib-arm-none-eabi \
       libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core \
  && if [ -s /run/secrets/extra_ca ]; then \
       awk '/-----BEGIN CERTIFICATE-----/{n++; f=1} f{print > ("/usr/local/share/ca-certificates/esqa-extra-" n ".crt")} /-----END CERTIFICATE-----/{f=0}' /run/secrets/extra_ca \
       && update-ca-certificates; fi \
  && rm -rf /var/lib/apt/lists/*
+
+# ARM C++ runtime headers/libraries (~2.5 GB installed): needed only for C++ firmware.
+# Build a slimmer image for C-only projects with --build-arg ARM_CXX=0.
+ARG ARM_CXX=1
+RUN if [ "${ARM_CXX}" = "1" ]; then \
+      apt-get update \
+      && apt-get install -y --no-install-recommends libstdc++-arm-none-eabi-newlib \
+      && rm -rf /var/lib/apt/lists/*; \
+    fi
 
 # gitleaks (secrets): pinned release, checksum verified
 RUN set -eu; \
@@ -106,7 +117,7 @@ RUN python3 -m venv /opt/semgrep \
 # esqa itself
 COPY --from=wheel /dist/*.whl /tmp/
 RUN python3 -m venv /opt/esqa \
- && /opt/esqa/bin/pip install --no-cache-dir -q "$(ls /tmp/esqa-*.whl)[pdf]" \
+ && /opt/esqa/bin/pip install --no-cache-dir -q "$(ls /tmp/esqa-*.whl)[pdf,postgres]" \
  && rm -f /tmp/*.whl \
  && esqa doctor
 

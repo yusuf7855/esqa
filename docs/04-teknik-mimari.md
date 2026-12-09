@@ -371,9 +371,10 @@ LRU önbellekte tutulur. Triage veya inceleme değiştiğinde projenin sürümü
   geçme oranı ortalaması (yoksa ağırlığı dağıtılır); genel = ağırlıklı ortalama (güvenlik .30, kalite .25, bellek .15,
   mimari .15, uyumluluk .15); açık kritik güvenlik bulgusu genel skoru 59'la sınırlar. Ayrıntı ve gerekçe:
   [03-kullanim-kilavuzu.md §9](03-kullanim-kilavuzu.md).
-* **Kalite kapısı (`gate.py`):** `new` kipinde yalnızca baseline'a göre yeni bulgular, `total` kipinde tümü sayılır.
-  Koşullar: önem başına azami sayı, gizli bilgi sayısı (her zaman toplam), toplam azami, asgari skor, RAM/Flash
-  yüzdesi, döngüsel bağımlılık. Kapı sonucu CLI çıkış kodu (`1`), SARIF/JUnit/GitLab raporları ve MR yorumu olarak
+* **Kalite kapısı (`gate.py`):** `only_new` açık ve baseline varsa yalnızca yeni bulgular (`new` kipi), aksi halde
+  tümü (`total` kipi) sayılır. Koşullar: önem başına azami sayı (`max_new`), baseline'dan bağımsız toplam sınır
+  (`max_total`), gizli bilgi (`block_on_secrets`, kipteki havuz üzerinden), asgari skor, RAM/Flash yüzdesi, döngüsel
+  bağımlılık. Kapı sonucu CLI çıkış kodu (`1`), SARIF/JUnit/GitLab raporları ve MR yorumu olarak
   yayılır.
 
 ---

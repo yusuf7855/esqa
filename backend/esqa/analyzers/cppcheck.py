@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import shutil
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -69,9 +71,16 @@ class CppcheckAnalyzer(Analyzer):
         misra = p.config.is_enabled("misra")
         work = self.ctx.work_dir / "cppcheck"
         work.mkdir(parents=True, exist_ok=True)
-        build_dir = p.root / ".esqa" / "cache" / "cppcheck"
+        # cppcheck's incremental results contain absolute paths: key the cache by the checkout location so
+        # that a moved checkout (CI workspaces, restored caches) never reuses results with foreign paths.
+        cache_root = p.root / ".esqa" / "cache" / "cppcheck"
+        key = hashlib.sha1(str(p.root.resolve()).encode()).hexdigest()[:12]
+        build_dir = cache_root / key
         try:
             build_dir.mkdir(parents=True, exist_ok=True)
+            for old in cache_root.iterdir():
+                if old != build_dir:
+                    shutil.rmtree(old, ignore_errors=True) if old.is_dir() else old.unlink(missing_ok=True)
         except OSError:
             build_dir = work / "build"
             build_dir.mkdir(parents=True, exist_ok=True)
