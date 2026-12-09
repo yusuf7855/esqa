@@ -1,6 +1,6 @@
 # Doğruluk Değerlendirmesi – Kasıtlı Hatalı Örnek Proje
 
-*Oluşturulma: 2026-12-09T09:37:20 · esqa 1.0.0 · analiz `20261209-093716-077af8` · süre 4.06 s*
+*Oluşturulma: 2026-12-09T09:40:21 · esqa 1.0.0 · analiz `20261209-094017-1eee5d` · süre 3.95 s*
 
 Bu belge `esqa evaluate` komutu ile **otomatik** üretilir. Örnek projedeki her kasıtlı hata kaynak kodda `DEFECT:<id>` yorumu ile işaretlenmiştir; bir hatanın *tespit edildi* sayılması için aynı dosyada, işaretin ±tolerans satırı içinde ve beklenen hata sınıfıyla (CWE / bulgu türü / kural) eşleşen bir bulgu gerekir. Aynı satırdaki ilgisiz bir bulgu (ör. bir MISRA notu) tespit olarak sayılmaz.
 

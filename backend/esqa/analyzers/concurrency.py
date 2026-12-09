@@ -16,7 +16,7 @@ RTOS APIs are flagged as well.
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import defaultdict, deque
 
 from ..core.codemodel import get_code_model
 from ..core.graph import reachable
@@ -50,9 +50,13 @@ class ConcurrencyAnalyzer(Analyzer):
         model = get_code_model(self.ctx)
         funcs = model.functions
         adj: dict[str, list[str]] = defaultdict(list)
-        for a, b, _site in model.call_edges():
+        edge_site: dict[tuple[str, str], object] = {}
+        for a, b, site in model.call_edges():
             if b in funcs:
                 adj[a].append(b)
+                prev = edge_site.get((a, b))
+                if prev is None or (getattr(prev, "indirect", False) and not site.indirect):
+                    edge_site[(a, b)] = site   # prefer a direct call site as evidence
         tasks, timers = discover_tasks(p, model, p.config.memory.stack_type_size)
         self.ctx.put("rtos_tasks", tasks)
         extra_isr = list(self.options.get("isr_patterns", []))
@@ -82,21 +86,50 @@ class ConcurrencyAnalyzer(Analyzer):
                 ctx_of[fk].add(ctx)
 
         # ---------------------------------------- non ISR-safe calls in ISRs
-        for ctx, fs in reach.items():
+        # one finding per call site; the evidence is the shortest call chain from an ISR, every ISR that reaches
+        # the site is listed. A chain through a resolved function pointer is less certain (medium confidence).
+        sites: dict[tuple[str, int, str], dict] = {}
+        for ctx, root in roots.items():
             if not ctx.startswith("isr:"):
                 continue
-            for fk in fs:
+            parent = _bfs_parents(root, adj)
+            for fk in parent:
                 for c in funcs[fk].calls:
-                    if c.callee in NON_ISR_SAFE:
-                        out.findings.append(self.finding(
-                            rule_id="esqa:conc.isr-unsafe-call",
-                            title=f"ISR içinde ISR-güvenli olmayan çağrı: {c.callee}",
-                            message=f"'{c.callee}' {ctx[4:]} kesme bağlamından (via {funcs[fk].name}) çağrılıyor; "
-                                    "FreeRTOS'ta ISR içinde yalnızca ...FromISR API'leri kullanılmalı, bloklayan çağrılar yapılmamalıdır.",
-                            file=c.file, line=c.line, severity="high", kind="race-condition", cwe=[667, 828],
-                            recommendation="ISR içinde xQueueSendFromISR / xSemaphoreGiveFromISR gibi FromISR varyantlarını kullanın; işi bir göreve devredin.",
-                            confidence=Confidence.HIGH, function=funcs[fk].name,
-                        ))
+                    if c.callee not in NON_ISR_SAFE:
+                        continue
+                    chain = _chain(parent, fk)
+                    e = sites.setdefault((c.file, c.line, c.callee),
+                                         {"site": c, "fk": fk, "isrs": [], "best": None, "chains": {}})
+                    e["isrs"].append(ctx[4:])
+                    e["chains"][ctx[4:]] = [funcs[k].name for k in chain] + [c.callee]
+                    if e["best"] is None or len(chain) < len(e["best"]):
+                        e["best"] = chain
+        for (_file, _line, callee), e in sorted(sites.items()):
+            c, chain = e["site"], e["best"]
+            hops = [edge_site.get((a, b)) for a, b in zip(chain, chain[1:])]
+            indirect = any(getattr(h, "indirect", False) for h in hops)
+            names = [funcs[k].name for k in chain] + [callee]
+            path = " → ".join(names)
+            others = sorted(set(e["isrs"]) - {funcs[chain[0]].name})
+            more = f" Aynı çağrıya ayrıca {len(others)} kesme işleyicisinden ulaşılıyor: {', '.join(others[:8])}" \
+                   f"{' …' if len(others) > 8 else ''}." if others else ""
+            caution = (" Zincir bir işlev işaretçisi üzerinden çözümlendi; işaretçinin bu bağlamda gerçekten bu hedefi "
+                       "çağırıp çağırmadığını doğrulayın.") if indirect else ""
+            related = [Location(file=h.file, line=h.line,
+                                note=f"{funcs[a].name} → {funcs[b].name}{' (işlev işaretçisi)' if h.indirect else ''}")
+                       for (a, b), h in zip(zip(chain, chain[1:]), hops) if h is not None]
+            out.findings.append(self.finding(
+                rule_id="esqa:conc.isr-unsafe-call",
+                title=f"ISR içinde ISR-güvenli olmayan çağrı: {callee}",
+                message=f"'{callee}' kesme bağlamından çağrılıyor: {path}.{more}{caution} FreeRTOS'ta ISR içinde "
+                        "yalnızca ...FromISR API'leri kullanılmalı, bloklayan çağrılar yapılmamalıdır.",
+                file=c.file, line=c.line, severity="high", kind="race-condition", cwe=[667, 828],
+                recommendation="ISR içinde xQueueSendFromISR / xSemaphoreGiveFromISR gibi FromISR varyantlarını kullanın; işi bir göreve devredin.",
+                confidence=Confidence.MEDIUM if indirect else Confidence.HIGH, function=funcs[e["fk"]].name,
+                related=related,
+                extra={"call_chain": names, "isr_contexts": sorted(set(e["isrs"])), "via_function_pointer": indirect,
+                       "chains_by_isr": {k: e["chains"][k] for k in sorted(e["chains"])[:12]}},
+            ))
 
         # ------------------------------------------------------ shared data
         by_var: dict[str, list] = defaultdict(list)
@@ -210,3 +243,23 @@ class ConcurrencyAnalyzer(Analyzer):
             "timer_callbacks": timers,
         }
         return out
+
+
+def _bfs_parents(start: str, adj: dict[str, list[str]]) -> dict[str, str | None]:
+    """Breadth-first search; parent links give a shortest call chain to every reachable function."""
+    parent: dict[str, str | None] = {start: None}
+    queue = deque([start])
+    while queue:
+        n = queue.popleft()
+        for m in adj.get(n, ()):
+            if m not in parent:
+                parent[m] = n
+                queue.append(m)
+    return parent
+
+
+def _chain(parent: dict[str, str | None], node: str) -> list[str]:
+    out = [node]
+    while parent[out[-1]] is not None:
+        out.append(parent[out[-1]])
+    return out[::-1]
