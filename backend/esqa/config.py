@@ -1,0 +1,205 @@
+"""Project configuration (``esqa.yml``).
+
+The configuration file lives in the analysed project's root directory (it can
+be committed together with the firmware so that CI and developers use the same
+settings). Every field has a sensible default so that ``esqa analyze <dir>``
+works on an unconfigured STM32Cube / FreeRTOS project.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+from typing import Any
+
+import yaml
+from pydantic import BaseModel, Field, field_validator
+
+CONFIG_FILENAMES = ("esqa.yml", "esqa.yaml", ".esqa.yml", ".esqa.yaml")
+
+DEFAULT_EXCLUDES = [
+    "**/build/**", "**/Build/**", "**/Debug/**", "**/Release/**", "**/.git/**",
+    "**/cmake-build-*/**", "**/node_modules/**", "**/.esqa/**", "**/out/**",
+]
+
+# Directory names that are treated as third-party / vendor code by default.
+DEFAULT_THIRD_PARTY = [
+    "**/Middlewares/**", "**/Third_Party/**", "**/third_party/**", "**/ThirdParty/**",
+    "**/vendor/**", "**/external/**", "**/Drivers/CMSIS/**", "**/Drivers/STM32*_HAL_Driver/**",
+    "**/FreeRTOS/Source/**", "**/FreeRTOS-Kernel/**", "**/lwip/**", "**/mbedtls/**",
+]
+
+
+class TargetConfig(BaseModel):
+    mcu: str | None = None
+    cpu: str | None = None  # e.g. cortex-m7
+    toolchain: str = "auto"  # auto | arm-none-eabi | host
+    word_size: int = 4
+
+
+class SourcesConfig(BaseModel):
+    include: list[str] = Field(default_factory=lambda: ["**"])
+    exclude: list[str] = Field(default_factory=list)
+    third_party: list[str] = Field(default_factory=list)
+    include_dirs: list[str] = Field(default_factory=list)  # auto-detected when empty
+    defines: list[str] = Field(default_factory=list)
+    extensions: list[str] = Field(
+        default_factory=lambda: [".c", ".h", ".cpp", ".hpp", ".cc", ".cxx", ".hh", ".hxx"]
+    )
+    analyze_third_party: bool = False  # report quality findings for vendor code
+    module_depth: int = 0  # 0 = module per file stem (foo.c + foo.h); N = directory depth
+
+
+class BuildConfig(BaseModel):
+    command: str | None = None  # optional build command executed before memory analysis
+    workdir: str = "."
+    timeout_s: int = 900
+    compile_commands: str | None = None  # path to compile_commands.json
+    elf: str | None = None
+    map: str | None = None
+    stack_usage_dir: str | None = None  # where *.su / *.ci files are produced
+    cflags: list[str] = Field(default_factory=list)
+
+
+class MemoryConfig(BaseModel):
+    regions: list[dict[str, Any]] = Field(default_factory=list)  # override MEMORY regions
+    ram_regions: list[str] = Field(default_factory=lambda: ["RAM", "SRAM", "DTCM", "DTCMRAM", "RAM_D1", "RAM_D2", "RAM_D3", "SRAM1", "SRAM2", "CCMRAM", "ITCMRAM"])
+    flash_regions: list[str] = Field(default_factory=lambda: ["FLASH", "ROM", "ITCM_FLASH", "FLASH_ITCM"])
+    stack_type_size: int = 4  # sizeof(StackType_t)
+    freertos_config: str | None = None
+    runtime_stats: str | None = None  # vTaskList / vTaskGetRunTimeStats dump or JSON
+    isr_stack_bytes: int | None = None  # main stack (MSP) size, auto from linker symbols
+
+
+class ThresholdConfig(BaseModel):
+    ccn_warning: int = 10
+    ccn_error: int = 20
+    nloc_warning: int = 80
+    params_warning: int = 6
+    nesting_warning: int = 4
+    duplication_min_tokens: int = 60
+    duplication_min_lines: int = 6
+    function_stack_warning: int = 512
+    function_stack_error: int = 2048
+    task_stack_margin_pct: int = 20
+    ram_warning_pct: int = 80
+    ram_error_pct: int = 95
+    flash_warning_pct: int = 85
+    flash_error_pct: int = 95
+    fan_out_warning: int = 10
+    module_fan_out_warning: int = 8
+    global_access_warning: int = 5
+
+
+class AnalyzerToggle(BaseModel):
+    enabled: bool = True
+    options: dict[str, Any] = Field(default_factory=dict)
+    timeout_s: int = 900
+
+
+def _default_analyzers() -> dict[str, AnalyzerToggle]:
+    names = [
+        "cppcheck", "misra", "clang_tidy", "gcc", "gcc_analyzer", "semgrep", "gitleaks",
+        "complexity", "duplication", "architecture", "insecure_api", "concurrency",
+        "memory", "stack", "freertos", "sbom", "dependency_vulns",
+    ]
+    return {n: AnalyzerToggle() for n in names}
+
+
+class QualityGateConfig(BaseModel):
+    enabled: bool = True
+    only_new: bool = True  # gate on findings that are new compared to the baseline
+    max_new: dict[str, int] = Field(default_factory=lambda: {"critical": 0, "high": 0})
+    max_total: dict[str, int] = Field(default_factory=dict)
+    min_score: float | None = None
+    max_ram_pct: float | None = None
+    max_flash_pct: float | None = None
+    block_on_secrets: bool = True
+    block_on_cycles: bool = False
+
+
+class SuppressionRule(BaseModel):
+    rule: str = "*"  # glob on rule_id
+    path: str = "**"  # glob on file path
+    line: int | None = None
+    reason: str = ""
+    author: str | None = None
+    expires: str | None = None  # ISO date, after which the suppression is ignored
+
+
+class ProjectConfig(BaseModel):
+    name: str | None = None
+    description: str | None = None
+    version: str | None = None
+    target: TargetConfig = Field(default_factory=TargetConfig)
+    sources: SourcesConfig = Field(default_factory=SourcesConfig)
+    build: BuildConfig = Field(default_factory=BuildConfig)
+    memory: MemoryConfig = Field(default_factory=MemoryConfig)
+    thresholds: ThresholdConfig = Field(default_factory=ThresholdConfig)
+    analyzers: dict[str, AnalyzerToggle] = Field(default_factory=_default_analyzers)
+    standards: list[str] = Field(
+        default_factory=lambda: [
+            "MISRA-C:2012", "CERT-C", "CWE", "ISO-IEC-12207", "ISO-IEC-25010",
+            "EN-50716", "EN-50126", "IEC-61508", "AQAP-2210", "IEC-62443",
+        ]
+    )
+    quality_gate: QualityGateConfig = Field(default_factory=QualityGateConfig)
+    suppressions: list[SuppressionRule] = Field(default_factory=list)
+    components: list[dict[str, Any]] = Field(default_factory=list)  # manual SBOM entries
+
+    @field_validator("analyzers", mode="before")
+    @classmethod
+    def _merge_analyzers(cls, v: Any) -> Any:
+        base = {k: t.model_dump() for k, t in _default_analyzers().items()}
+        if isinstance(v, dict):
+            for k, val in v.items():
+                if isinstance(val, bool):
+                    base[k] = {"enabled": val}
+                elif isinstance(val, dict):
+                    merged = dict(base.get(k, {}))
+                    merged.update(val)
+                    base[k] = merged
+        return base
+
+    def analyzer(self, name: str) -> AnalyzerToggle:
+        return self.analyzers.get(name) or AnalyzerToggle()
+
+    def is_enabled(self, name: str) -> bool:
+        return self.analyzer(name).enabled
+
+    def fingerprint(self) -> str:
+        data = json.dumps(self.model_dump(mode="json"), sort_keys=True)
+        return hashlib.sha256(data.encode()).hexdigest()[:16]
+
+
+def find_config_file(root: Path) -> Path | None:
+    for name in CONFIG_FILENAMES:
+        p = root / name
+        if p.is_file():
+            return p
+    return None
+
+
+def load_config(root: Path, explicit: Path | None = None) -> ProjectConfig:
+    path = explicit or find_config_file(root)
+    if path is None:
+        cfg = ProjectConfig()
+    else:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        if not isinstance(raw, dict):
+            raise ValueError(f"{path}: top level of the configuration must be a mapping")
+        # Accept the documented nested 'project:' section as well as flat keys.
+        proj = raw.pop("project", None)
+        if isinstance(proj, dict):
+            for k in ("name", "description", "version", "target"):
+                if k in proj and k not in raw:
+                    raw[k] = proj[k]
+        cfg = ProjectConfig.model_validate(raw)
+    if not cfg.name:
+        cfg.name = root.resolve().name
+    return cfg
+
+
+def dump_config(cfg: ProjectConfig) -> str:
+    return yaml.safe_dump(cfg.model_dump(mode="json", exclude_none=True), sort_keys=False, allow_unicode=True)

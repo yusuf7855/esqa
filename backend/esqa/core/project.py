@@ -1,0 +1,360 @@
+"""Project model: source discovery, third-party classification, compile flags
+and toolchain detection.
+"""
+
+from __future__ import annotations
+
+import functools
+import json
+import os
+import re
+import shlex
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from ..config import DEFAULT_EXCLUDES, DEFAULT_THIRD_PARTY, ProjectConfig, load_config
+from .utils import glob_any, log, run_cmd, which
+
+HEADER_EXT = {".h", ".hpp", ".hh", ".hxx", ".inc"}
+CXX_EXT = {".cpp", ".cc", ".cxx", ".hpp", ".hh", ".hxx"}
+
+
+@dataclass
+class SourceFile:
+    path: Path
+    rel: str
+    is_header: bool
+    third_party: bool
+    language: str  # "c" | "c++"
+    size: int = 0
+
+
+@dataclass
+class CompileEntry:
+    file: str  # project relative
+    directory: str
+    arguments: list[str]
+    include_dirs: list[str] = field(default_factory=list)  # absolute
+    defines: list[str] = field(default_factory=list)
+    other_flags: list[str] = field(default_factory=list)
+
+
+@dataclass
+class Toolchain:
+    kind: str  # "arm-none-eabi" | "host"
+    cc: str | None
+    size: str | None
+    objdump: str | None
+    nm: str | None
+    system_includes: list[str]
+    target_flags: list[str]  # e.g. -mcpu=cortex-m7 -mthumb
+    clang_target: str | None  # e.g. arm-none-eabi
+
+
+def _split_flags(args: list[str], directory: str) -> tuple[list[str], list[str], list[str]]:
+    incs: list[str] = []
+    defs: list[str] = []
+    other: list[str] = []
+    i = 0
+    while i < len(args):
+        a = args[i]
+        nxt = args[i + 1] if i + 1 < len(args) else None
+        if a in ("-I", "-isystem", "-iquote") and nxt is not None:
+            incs.append(os.path.normpath(os.path.join(directory, nxt)))
+            i += 2
+            continue
+        if a.startswith("-I"):
+            incs.append(os.path.normpath(os.path.join(directory, a[2:])))
+        elif a.startswith("-isystem") and len(a) > 8:
+            incs.append(os.path.normpath(os.path.join(directory, a[8:])))
+        elif a == "-D" and nxt is not None:
+            defs.append(nxt)
+            i += 2
+            continue
+        elif a.startswith("-D"):
+            defs.append(a[2:])
+        elif a in ("-o", "-MF", "-MT", "-MQ") and nxt is not None:
+            i += 2
+            continue
+        elif a in ("-c", "-MD", "-MMD", "-MP") or a.startswith("-o"):
+            pass
+        elif a.startswith("-m") or a.startswith("-std") or a.startswith("-f") and "stack-usage" not in a and "callgraph" not in a:
+            other.append(a)
+        i += 1
+    return incs, defs, other
+
+
+class Project:
+    """A C/C++ embedded project rooted at ``root``."""
+
+    def __init__(self, root: Path | str, config: ProjectConfig | None = None, config_path: Path | None = None):
+        self.root = Path(root).resolve()
+        if not self.root.is_dir():
+            raise FileNotFoundError(f"project directory not found: {self.root}")
+        self.config = config or load_config(self.root, config_path)
+        self._files: list[SourceFile] | None = None
+        self._compile_db: dict[str, CompileEntry] | None = None
+        self._lines_cache: dict[str, list[str]] = {}
+        self._toolchain: Toolchain | None = None
+
+    # ------------------------------------------------------------------ files
+    @property
+    def name(self) -> str:
+        return self.config.name or self.root.name
+
+    def _excluded(self, rel: str) -> bool:
+        return glob_any(rel, DEFAULT_EXCLUDES + self.config.sources.exclude)
+
+    def is_third_party(self, rel: str) -> bool:
+        return glob_any(rel, self.config.sources.third_party or []) or glob_any(rel, DEFAULT_THIRD_PARTY)
+
+    @property
+    def files(self) -> list[SourceFile]:
+        if self._files is None:
+            self._files = self._discover()
+        return self._files
+
+    def _discover(self) -> list[SourceFile]:
+        exts = {e.lower() for e in self.config.sources.extensions}
+        result: list[SourceFile] = []
+        for dirpath, dirnames, filenames in os.walk(self.root):
+            rel_dir = os.path.relpath(dirpath, self.root).replace(os.sep, "/")
+            rel_dir = "" if rel_dir == "." else rel_dir
+            # prune excluded/hidden directories early
+            keep = []
+            for d in sorted(dirnames):
+                rd = f"{rel_dir}/{d}" if rel_dir else d
+                if d.startswith(".") or self._excluded(rd + "/x"):
+                    continue
+                keep.append(d)
+            dirnames[:] = keep
+            for fn in sorted(filenames):
+                ext = os.path.splitext(fn)[1].lower()
+                if ext not in exts:
+                    continue
+                rel = f"{rel_dir}/{fn}" if rel_dir else fn
+                if self._excluded(rel) or not glob_any(rel, self.config.sources.include or ["**"]):
+                    continue
+                p = Path(dirpath) / fn
+                result.append(
+                    SourceFile(
+                        path=p,
+                        rel=rel,
+                        is_header=ext in HEADER_EXT,
+                        third_party=self.is_third_party(rel),
+                        language="c++" if ext in CXX_EXT else "c",
+                        size=p.stat().st_size,
+                    )
+                )
+        return result
+
+    def sources(self, include_third_party: bool | None = None, headers: bool = False) -> list[SourceFile]:
+        if include_third_party is None:
+            include_third_party = self.config.sources.analyze_third_party
+        out = []
+        for f in self.files:
+            if f.is_header and not headers:
+                continue
+            if f.third_party and not include_third_party:
+                continue
+            out.append(f)
+        return out
+
+    def first_party_files(self, headers: bool = True) -> list[SourceFile]:
+        return [f for f in self.files if not f.third_party and (headers or not f.is_header)]
+
+    def rel(self, path: str | Path) -> str:
+        """Normalise a path reported by a tool to a project relative POSIX path."""
+        p = str(path).replace("\\", "/")
+        try:
+            pp = Path(p)
+            if not pp.is_absolute():
+                pp = self.root / pp
+            return pp.resolve().relative_to(self.root).as_posix()
+        except (ValueError, OSError):
+            return p
+
+    def abspath(self, rel: str) -> Path:
+        return (self.root / rel).resolve()
+
+    def lines(self, rel: str) -> list[str]:
+        if rel not in self._lines_cache:
+            try:
+                self._lines_cache[rel] = (self.root / rel).read_text(encoding="utf-8", errors="replace").splitlines()
+            except OSError:
+                self._lines_cache[rel] = []
+        return self._lines_cache[rel]
+
+    def line_text(self, rel: str, line: int) -> str:
+        ls = self.lines(rel)
+        return ls[line - 1] if 0 < line <= len(ls) else ""
+
+    def module_of(self, rel: str) -> str:
+        depth = self.config.sources.module_depth
+        parts = rel.split("/")
+        if depth <= 0:
+            stem = os.path.splitext(parts[-1])[0]
+            return stem
+        return "/".join(parts[:-1][:depth]) or parts[0]
+
+    # --------------------------------------------------------------- includes
+    @functools.cached_property
+    def include_dirs(self) -> list[str]:
+        """Absolute include directories (configured or auto-detected)."""
+        if self.config.sources.include_dirs:
+            return [str((self.root / d).resolve()) for d in self.config.sources.include_dirs]
+        dirs: set[str] = set()
+        for f in self.files:
+            if f.is_header:
+                dirs.add(str(f.path.parent))
+        return sorted(dirs)
+
+    # ---------------------------------------------------------- compile db
+    def find_compile_commands(self) -> Path | None:
+        if self.config.build.compile_commands:
+            p = self.root / self.config.build.compile_commands
+            return p if p.is_file() else None
+        for cand in ("compile_commands.json", "build/compile_commands.json", "Debug/compile_commands.json"):
+            p = self.root / cand
+            if p.is_file():
+                return p
+        return None
+
+    @property
+    def compile_db(self) -> dict[str, CompileEntry]:
+        if self._compile_db is None:
+            self._compile_db = self._load_compile_db()
+        return self._compile_db
+
+    def _load_compile_db(self) -> dict[str, CompileEntry]:
+        db: dict[str, CompileEntry] = {}
+        path = self.find_compile_commands()
+        if path:
+            try:
+                entries = json.loads(path.read_text(encoding="utf-8"))
+                for e in entries:
+                    directory = e.get("directory", str(self.root))
+                    args = e.get("arguments") or shlex.split(e.get("command", ""))
+                    fpath = e.get("file", "")
+                    absf = fpath if os.path.isabs(fpath) else os.path.join(directory, fpath)
+                    rel = self.rel(absf)
+                    incs, defs, other = _split_flags(args[1:], directory)
+                    db[rel] = CompileEntry(rel, directory, args, incs, defs, other)
+                log.info("loaded %d compile commands from %s", len(db), path)
+            except (OSError, ValueError) as exc:
+                log.warning("cannot read %s: %s", path, exc)
+        # synthesize entries for sources missing from the database
+        for f in self.sources(include_third_party=True):
+            if f.rel in db:
+                continue
+            incs = list(self.include_dirs)
+            defs = list(self.config.sources.defines)
+            other = list(self.config.build.cflags)
+            db[f.rel] = CompileEntry(f.rel, str(self.root), [], incs, defs, other)
+        return db
+
+    def flags_for(self, rel: str) -> CompileEntry:
+        e = self.compile_db.get(rel)
+        if e is None:
+            e = CompileEntry(rel, str(self.root), [], list(self.include_dirs), list(self.config.sources.defines), list(self.config.build.cflags))
+        return e
+
+    @functools.cached_property
+    def all_defines(self) -> list[str]:
+        seen: dict[str, None] = {}
+        for e in self.compile_db.values():
+            for d in e.defines:
+                seen.setdefault(d, None)
+        for d in self.config.sources.defines:
+            seen.setdefault(d, None)
+        return list(seen)
+
+    @functools.cached_property
+    def all_include_dirs(self) -> list[str]:
+        seen: dict[str, None] = {}
+        for e in self.compile_db.values():
+            for d in e.include_dirs:
+                seen.setdefault(d, None)
+        for d in self.include_dirs:
+            seen.setdefault(d, None)
+        return list(seen)
+
+    # ------------------------------------------------------------- toolchain
+    @property
+    def toolchain(self) -> Toolchain:
+        if self._toolchain is None:
+            self._toolchain = detect_toolchain(self)
+        return self._toolchain
+
+    def is_embedded_target(self) -> bool:
+        return self.toolchain.kind == "arm-none-eabi"
+
+
+def _looks_like_arm_project(project: Project) -> bool:
+    if project.config.target.cpu or project.config.target.mcu:
+        return True
+    pat = re.compile(r"core_cm\d|stm32|cortex-m|__arm__|CMSIS|FreeRTOSConfig", re.I)
+    for f in project.files[:400]:
+        if pat.search(f.rel):
+            return True
+    for p in list(project.root.glob("*.ld")) + list(project.root.glob("**/startup_*.s"))[:3]:
+        if p.exists():
+            return True
+    return False
+
+
+def _system_includes(cc: str) -> list[str]:
+    r = run_cmd([cc, "-xc", "-E", "-v", "-"], timeout=60, input_text="")
+    text = r.stderr
+    out, on = [], False
+    for line in text.splitlines():
+        if line.startswith("#include <...> search starts here"):
+            on = True
+            continue
+        if line.startswith("End of search list"):
+            break
+        if on:
+            out.append(os.path.normpath(line.strip()))
+    return out
+
+
+def _cpu_flags(project: Project) -> list[str]:
+    for e in project.compile_db.values():
+        flags = [a for a in e.other_flags if a.startswith(("-mcpu", "-mthumb", "-mfpu", "-mfloat-abi", "-march"))]
+        if flags:
+            return flags
+    cpu = project.config.target.cpu
+    flags = [a for a in project.config.build.cflags if a.startswith(("-mcpu", "-mthumb", "-mfpu", "-mfloat-abi"))]
+    if flags:
+        return flags
+    if cpu:
+        return [f"-mcpu={cpu}", "-mthumb"]
+    return ["-mcpu=cortex-m4", "-mthumb"]
+
+
+def detect_toolchain(project: Project) -> Toolchain:
+    pref = project.config.target.toolchain
+    arm_cc = which("arm-none-eabi-gcc")
+    use_arm = pref == "arm-none-eabi" or (pref == "auto" and arm_cc and _looks_like_arm_project(project))
+    if use_arm and arm_cc:
+        return Toolchain(
+            kind="arm-none-eabi",
+            cc=arm_cc,
+            size=which("arm-none-eabi-size"),
+            objdump=which("arm-none-eabi-objdump"),
+            nm=which("arm-none-eabi-nm"),
+            system_includes=_system_includes(arm_cc),
+            target_flags=_cpu_flags(project),
+            clang_target="arm-none-eabi",
+        )
+    host_cc = which("gcc") or which("cc")
+    return Toolchain(
+        kind="host",
+        cc=host_cc,
+        size=which("size"),
+        objdump=which("objdump"),
+        nm=which("nm"),
+        system_includes=_system_includes(host_cc) if host_cc else [],
+        target_flags=[],
+        clang_target=None,
+    )

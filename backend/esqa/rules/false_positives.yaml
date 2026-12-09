@@ -1,0 +1,39 @@
+# Known false-positive patterns of the integrated tools on embedded C code.
+# Each entry is matched against a finding (rule/tool glob, path glob, regex on
+# message, on the source line or on the enclosing function). 'suppress' hides
+# the finding (kept in the report with the reason); 'downgrade' keeps it with
+# low severity and low confidence. Projects can add entries in esqa.yml under
+# analyzers.postprocess.options.false_positives.
+
+- id: linker-symbol-pointer-compare
+  rule: "cppcheck:comparePointers"
+  code: "(_s|_e)(data|bss|idata|text|stack|heap)\\b|__(bss|data)_(start|end)__|_sidata|&?_end\\b|__heap_|_estack"
+  reason: >-
+    Startup code walks memory between linker-defined section symbols (_sdata/_edata, _sbss/_ebss).
+    cppcheck models them as unrelated objects, the comparison is well defined for the linker layout.
+
+- id: vector-table-handler-unused
+  rule: "cppcheck:unusedFunction"
+  function: "(_IRQHandler|_Handler|^Reset_Handler|^SystemInit|^_(sbrk|write|read|close|fstat|isatty|lseek|getpid|kill|exit)|^vApplication\\w+Hook|^vApplicationGetIdleTaskMemory)$"
+  reason: >-
+    Interrupt handlers, C runtime stubs and RTOS hooks are referenced from the vector table, the C library
+    or the kernel by name and are therefore never called from project code.
+
+- id: vector-table-handler-unused-msg
+  rule: "cppcheck:unusedFunction"
+  message: "'(\\w+_IRQHandler|\\w+_Handler|Reset_Handler|SystemInit|_sbrk|_write|_read|_close|_fstat|_isatty|_lseek|_getpid|_kill|_exit|vApplication\\w+Hook|vApplicationGetIdleTaskMemory)'"
+  reason: >-
+    Interrupt handlers, C runtime stubs and RTOS hooks are referenced by name from the vector table / C library.
+
+- id: hw-register-cast
+  rule: "misra-c2012-11.4"
+  code: "\\(\\s*\\(\\s*\\w+_TypeDef\\s*\\*\\s*\\)\\s*\\w*BASE|\\(\\s*\\(\\s*volatile\\s+uint32_t\\s*\\*\\s*\\)\\s*0x"
+  action: downgrade
+  reason: >-
+    Memory mapped peripheral access requires an integer-to-pointer conversion. MISRA allows this as a
+    documented deviation; it is kept as advisory evidence for the compliance report.
+
+- id: clang-tidy-reserved-identifier-cmsis
+  rule: "clang-tidy:bugprone-reserved-identifier"
+  code: "__(IO|I|O|IM|OM|IOM|STATIC_INLINE|ASM|NOP|DSB|ISB|WFI)\\b"
+  reason: CMSIS mandated macro names.

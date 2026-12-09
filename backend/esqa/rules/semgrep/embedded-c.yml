@@ -1,0 +1,205 @@
+# ESQA semgrep rules for embedded C firmware.
+# Every rule carries metadata used by ESQA to classify the finding
+# (kind, cwe, severity, standards) - see esqa/analyzers/semgrep.py.
+rules:
+  - id: esqa-protocol-tainted-length
+    languages: [c]
+    severity: ERROR
+    message: >-
+      A length taken from received data ('$LEN') is used as copy size without being validated
+      against the destination size. A malformed frame overflows the destination buffer.
+    metadata: {kind: unchecked-input, cwe: [130, 20, 787], severity: high, cert: [ARR38-C], misra: ["Dir 4.14"],
+               iec62443: ["CR 3.5"], recommendation: "Uzunluk alanını hedef tampon boyutu ve gelen çerçeve uzunluğu ile karşılaştırın; geçersizse çerçeveyi reddedin."}
+    mode: taint
+    pattern-sources: &rx_sources
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  $RET $FUNC(..., const uint8_t *$FRAME, ...) { ... }
+              - pattern-inside: |
+                  $RET $FUNC(..., uint8_t *$FRAME, ...) { ... }
+              - pattern-inside: |
+                  $RET $FUNC(..., const char *$FRAME, ...) { ... }
+              - pattern-inside: |
+                  $RET $FUNC(..., const unsigned char *$FRAME, ...) { ... }
+          - metavariable-regex:
+              metavariable: $FRAME
+              regex: (?i).*(frame|rx|pkt|packet|msg|payload|request|req|datagram|telegram).*
+          - pattern: $FRAME[$I]
+    pattern-sanitizers: &bound_checks
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $X > $Y
+              - pattern: $X >= $Y
+              - pattern: $X < $Y
+              - pattern: $X <= $Y
+              - pattern: MIN($X, $Y)
+          - focus-metavariable: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: memcpy($D, $S, $LEN)
+              - pattern: memmove($D, $S, $LEN)
+              - pattern: memset($D, $S, $LEN)
+              - pattern: strncpy($D, $S, $LEN)
+          - focus-metavariable: $LEN
+
+  - id: esqa-protocol-tainted-index
+    languages: [c]
+    severity: ERROR
+    message: >-
+      Array/table index '$IDX' comes from received data and is not range checked before use
+      (out-of-bounds access / jump through arbitrary function pointer).
+    metadata: {kind: unchecked-input, cwe: [129, 20, 125], severity: high, cert: [ARR30-C], misra: ["Dir 4.14"],
+               iec62443: ["CR 3.5"], recommendation: "İndeksi kullanmadan önce dizi boyutu ile karşılaştırın (idx < N)."}
+    mode: taint
+    pattern-sources: *rx_sources
+    pattern-sanitizers: *bound_checks
+    pattern-sinks:
+      - patterns:
+          - pattern: $ARR[$IDX]
+          - metavariable-regex:
+              metavariable: $IDX
+              regex: ^[A-Za-z_]\w*$
+          - focus-metavariable: $IDX
+
+  - id: esqa-protocol-tainted-alloc
+    languages: [c]
+    severity: ERROR
+    message: Allocation size derived from received data without validation.
+    metadata: {kind: unchecked-input, cwe: [789, 20], severity: high, cert: [MEM35-C], misra: ["Dir 4.14"],
+               recommendation: "Ayrılacak boyutu üst sınır ile doğrulayın; gömülü sistemlerde dinamik bellekten kaçının."}
+    mode: taint
+    pattern-sources: *rx_sources
+    pattern-sanitizers: *bound_checks
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: malloc($S)
+              - pattern: pvPortMalloc($S)
+              - pattern: calloc($S, ...)
+          - focus-metavariable: $S
+
+  - id: esqa-alloc-size-multiplication
+    languages: [c]
+    severity: WARNING
+    message: >-
+      Allocation size is computed with an unchecked multiplication ($A * $B); the product can wrap
+      around and allocate a buffer that is smaller than expected (integer overflow to buffer overflow).
+    metadata: {kind: integer-overflow, cwe: [190, 680], severity: high, cert: [INT30-C, MEM35-C],
+               recommendation: "Çarpmadan önce a > SIZE_MAX / b kontrolü yapın veya calloc kullanın."}
+    patterns:
+      - pattern-either:
+          - pattern: malloc($A * $B)
+          - pattern: pvPortMalloc($A * $B)
+          - pattern: realloc($P, $A * $B)
+      - metavariable-regex:
+          metavariable: $A
+          regex: ^(?!\d).*
+
+  - id: esqa-format-string
+    languages: [c]
+    severity: ERROR
+    message: The format string is not a literal ('$FMT'); attacker controlled data can read/write memory via %n / %s.
+    metadata: {kind: format-string, cwe: [134], severity: high, cert: [FIO30-C],
+               recommendation: "printf(\"%s\", msg) biçiminde sabit format dizgesi kullanın."}
+    patterns:
+      - pattern-either:
+          - pattern: printf($FMT, ...)
+          - pattern: sprintf($B, $FMT, ...)
+          - pattern: snprintf($B, $N, $FMT, ...)
+          - pattern: fprintf($F, $FMT, ...)
+          - pattern: vsnprintf($B, $N, $FMT, ...)
+          - pattern: syslog($P, $FMT, ...)
+      - metavariable-regex:
+          metavariable: $FMT
+          regex: ^[^"].*
+
+  - id: esqa-hardcoded-credential
+    languages: [c]
+    severity: ERROR
+    message: Hard-coded credential / key in '$NAME'. Anyone with the firmware image can extract it.
+    metadata: {kind: hardcoded-credential, cwe: [798, 259, 321], severity: critical, cert: [MSC41-C],
+               iec62443: ["CR 1.5", "CR 4.3"], recommendation: "Kimlik bilgilerini cihaz bazlı provisioning ve güvenli depolama (OTP/secure element) ile yönetin."}
+    patterns:
+      - pattern-either:
+          - pattern: $T $NAME[] = "$V";
+          - pattern: $T *$NAME = "$V";
+          - pattern: $T * const $NAME = "$V";
+          - pattern: "#define $NAME \"$V\""
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: (?i).*(passw|passwd|pwd|secret|api_?key|apikey|auth_?key|token|private_?key|credential|psk).*
+      - metavariable-regex:
+          metavariable: $V
+          regex: ^.{6,}$
+
+  - id: esqa-timing-unsafe-compare
+    languages: [c]
+    severity: WARNING
+    message: Secret data is compared with a non constant-time function; the comparison time leaks how many bytes matched.
+    metadata: {kind: timing-attack, cwe: [208], severity: medium, iec62443: ["CR 1.5"],
+               recommendation: "Sabit zamanlı karşılaştırma (ör. tüm baytları XOR ile biriktirme) kullanın."}
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: strcmp($A, $B)
+              - pattern: strncmp($A, $B, $N)
+              - pattern: memcmp($A, $B, $N)
+          - metavariable-regex:
+              metavariable: $B
+              regex: (?i).*(passw|pwd|secret|key|token|mac|hmac|digest|signature|auth).*
+      - patterns:
+          - pattern-either:
+              - pattern: strcmp($A, $B)
+              - pattern: strncmp($A, $B, $N)
+              - pattern: memcmp($A, $B, $N)
+          - metavariable-regex:
+              metavariable: $A
+              regex: (?i).*(passw|pwd|secret|key|token|mac|hmac|digest|signature|auth).*
+
+  - id: esqa-strncpy-unterminated
+    languages: [c]
+    severity: WARNING
+    message: strncpy with a bound equal to the destination size does not null-terminate the result when the source is long enough.
+    metadata: {kind: unterminated-string, cwe: [170], severity: medium, cert: [STR32-C],
+               recommendation: "strncpy(d, s, sizeof d - 1); d[sizeof d - 1] = '\\0'; kullanın."}
+    patterns:
+      - pattern: strncpy($D, $S, sizeof($D));
+      - pattern-not-inside: |
+          strncpy($D, $S, sizeof($D));
+          ...
+          $D[$N] = $Z;
+
+  - id: esqa-realloc-leak
+    languages: [c]
+    severity: WARNING
+    message: If realloc fails the original block pointed to by '$P' is leaked because the pointer is overwritten with NULL.
+    metadata: {kind: memory-leak, cwe: [401], severity: medium, cert: [MEM31-C],
+               recommendation: "realloc sonucunu geçici bir pointer'a atayın ve NULL kontrolünden sonra kullanın."}
+    pattern: $P = realloc($P, ...);
+
+  - id: esqa-unchecked-hal-status
+    languages: [c]
+    severity: INFO
+    message: The HAL_StatusTypeDef returned by HAL_$F() is ignored; communication / flash errors go unnoticed.
+    metadata: {kind: unchecked-return, cwe: [252], severity: low, cert: [ERR33-C], misra: ["Dir 4.7", "17.7"],
+               recommendation: "HAL dönüş değerini kontrol edin (HAL_OK) ve hata durumunu ele alın."}
+    patterns:
+      - pattern: HAL_$F(...);
+      - metavariable-regex:
+          metavariable: $F
+          regex: ^(UART|USART|SPI|I2C|CAN|FDCAN|FLASH|FLASHEx|ADC|DAC|RTC|IWDG|WWDG|DMA|ETH|SD|QSPI|PCD|CRC|RNG|HASH|CRYP|TIM)_(?!.*(IRQHandler|Callback|GetState|GetError|MspInit|MspDeInit)).*$
+
+  - id: esqa-weak-crypto
+    languages: [c]
+    severity: WARNING
+    message: Use of a broken or risky cryptographic primitive ($FN).
+    metadata: {kind: weak-crypto, cwe: [327], severity: medium, iec62443: ["CR 4.3"],
+               recommendation: "AES-GCM/ChaCha20-Poly1305, SHA-256+ ve onaylı kütüphane (mbedTLS/wolfSSL) kullanın."}
+    patterns:
+      - pattern: $FN(...)
+      - metavariable-regex:
+          metavariable: $FN
+          regex: ^(MD5_\w+|MD4_\w+|SHA1_\w+|DES_\w+|RC4\w*|mbedtls_md5\w*|mbedtls_sha1\w*|mbedtls_des\w*|mbedtls_arc4\w*|wc_Md5\w*|wc_ShaUpdate|wc_Des\w*|wc_Arc4\w*)$

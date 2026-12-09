@@ -1,0 +1,39 @@
+# ESQA project configuration for the demo firmware
+project:
+  name: demo-firmware
+  description: Wayside monitoring unit demo firmware (intentionally defective accuracy benchmark)
+  version: 1.4.0
+  target:
+    mcu: STM32F767ZI
+    cpu: cortex-m7
+    toolchain: arm-none-eabi
+
+sources:
+  include: ["Core/**", "App/**", "Middlewares/**"]
+  exclude: ["build/**"]
+  third_party: ["Middlewares/**"]
+  include_dirs:
+    - Core/Inc
+    - App/Inc
+    - Middlewares/Third_Party/FreeRTOS/Source/include
+    - Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM7/r0p1
+  defines: [STM32F767xx]
+
+build:
+  command: make -j4 all compiledb
+  compile_commands: build/compile_commands.json
+  elf: build/demo-firmware.elf
+  map: build/demo-firmware.map
+  stack_usage_dir: build/obj
+  cflags: [-mcpu=cortex-m7, -mthumb, -mfpu=fpv5-d16, -mfloat-abi=hard, -std=gnu11]
+
+memory:
+  freertos_config: Core/Inc/FreeRTOSConfig.h
+  stack_type_size: 4
+
+quality_gate:
+  only_new: true
+  max_new: { critical: 0, high: 0 }
+  min_score: 40
+  max_ram_pct: 90
+  max_flash_pct: 90

@@ -1,0 +1,188 @@
+"""Cppcheck integration (core checks + MISRA C:2012 add-on)."""
+
+from __future__ import annotations
+
+import json
+import re
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+from ..core.utils import run_cmd, which
+from ..knowledge import advice_for, cppcheck_rule
+from ..models import Category, Confidence, Location
+from ..standards.misra import MISRA_RULES, misra_severity
+from .base import Analyzer, AnalyzerOutput, register
+
+_SEV = {"error": "high", "warning": "medium", "style": "low", "performance": "low", "portability": "low", "information": "info"}
+_IGNORED_IDS = {
+    "missingInclude", "missingIncludeSystem", "checkersReport", "unmatchedSuppression", "toomanyconfigs",
+    "noValidConfiguration", "normalCheckLevelMaxBranches", "internalAstError", "preprocessorErrorDirective",
+    "unknownMacro", "funcArgNamesDifferent", "syntaxError", "cppcheckError", "internalError", "ctuOneDefinitionRuleViolation",
+}
+_MISRA_RE = re.compile(r"misra-c2012-(\d+\.\d+|dir-\d+\.\d+)")
+
+
+def _std_flag(project) -> str:
+    for e in list(project.compile_db.values())[:50]:
+        for a in e.other_flags:
+            m = re.match(r"-std=(?:gnu|c|iso9899:)(\d\d)", a)
+            if m:
+                return {"89": "c89", "90": "c89", "99": "c99", "11": "c11", "17": "c17", "18": "c17", "2x": "c11", "23": "c11"}.get(m.group(1), "c11")
+    for a in project.config.build.cflags:
+        m = re.match(r"-std=(?:gnu|c)(\d\d)", a)
+        if m:
+            return {"89": "c89", "99": "c99", "11": "c11", "17": "c17"}.get(m.group(1), "c11")
+    return "c11"
+
+
+def _find_addon_dir() -> Path | None:
+    exe = which("cppcheck")
+    candidates = [
+        Path("/usr/lib/x86_64-linux-gnu/cppcheck/addons"), Path("/usr/lib/cppcheck/addons"),
+        Path("/usr/share/cppcheck/addons"), Path("/usr/local/share/Cppcheck/addons"),
+    ]
+    if exe:
+        candidates.insert(0, Path(exe).resolve().parent / "addons")
+    for c in candidates:
+        if (c / "misra.py").is_file():
+            return c
+    return None
+
+
+@register
+class CppcheckAnalyzer(Analyzer):
+    name = "cppcheck"
+    title = "Cppcheck (core + MISRA C:2012)"
+    description = "Data-flow based bug detection (bounds, null, leaks, UB) and MISRA C:2012 rule checking."
+    category = Category.QUALITY
+    executable = "cppcheck"
+    after = ("build",)
+
+    def run(self) -> AnalyzerOutput:
+        out = AnalyzerOutput()
+        p = self.project
+        files = [f.rel for f in p.sources(headers=False)]
+        if not files:
+            out.notes.append("no C/C++ source files to analyse")
+            return out
+        misra = p.config.is_enabled("misra")
+        work = self.ctx.work_dir / "cppcheck"
+        work.mkdir(parents=True, exist_ok=True)
+        build_dir = p.root / ".esqa" / "cache" / "cppcheck"
+        try:
+            build_dir.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            build_dir = work / "build"
+            build_dir.mkdir(parents=True, exist_ok=True)
+
+        platform = "arm32-wchar_t4" if p.is_embedded_target() else "native"
+        cmd = [
+            "cppcheck", "--xml", "--xml-version=2", "--enable=warning,style,performance,portability",
+            "--inconclusive", f"--std={_std_flag(p)}", f"--platform={platform}", "--inline-suppr",
+            "--suppress=missingIncludeSystem", "--suppress=missingInclude", "--suppress=unmatchedSuppression",
+            "--suppress=checkersReport", f"-j{max(1, self.ctx.jobs)}", f"--cppcheck-build-dir={build_dir}",
+        ]
+        if self.options.get("exhaustive", False):
+            cmd.append("--check-level=exhaustive")
+        for d in p.all_include_dirs:
+            cmd.append(f"-I{d}")
+        for d in p.all_defines:
+            cmd.append(f"-D{d}")
+        for extra in self.options.get("extra_args", []):
+            cmd.append(str(extra))
+        if misra:
+            addon_dir = _find_addon_dir()
+            addon = {"script": str(addon_dir / "misra.py") if addon_dir else "misra.py", "args": []}
+            rule_texts = p.config.analyzer("misra").options.get("rule_texts")
+            if rule_texts:
+                rt = (p.root / rule_texts).resolve()
+                if rt.is_file():
+                    addon["args"].append(f"--rule-texts={rt}")
+            addon_json = work / "misra.json"
+            addon_json.write_text(json.dumps(addon))
+            cmd.append(f"--addon={addon_json}")
+        # file list via a list file (avoids command line length limits)
+        lst = work / "files.txt"
+        lst.write_text("\n".join(str(p.root / f) for f in files))
+        cmd.append(f"--file-list={lst}")
+
+        self.ctx.progress(self.name, 0.1, f"cppcheck: {len(files)} dosya")
+        res = run_cmd(cmd, cwd=p.root, timeout=self.timeout)
+        (work / "cppcheck.xml").write_text(res.stderr)
+        if res.timed_out:
+            raise RuntimeError(f"cppcheck timeout after {self.timeout}s")
+        xml_start = res.stderr.find("<?xml")
+        if xml_start < 0:
+            raise RuntimeError(f"cppcheck produced no XML (rc={res.returncode}): {res.stderr[-500:]}")
+        root = ET.fromstring(res.stderr[xml_start:])
+        misra_by_rule: dict[str, int] = {}
+        for err in root.iter("error"):
+            cid = err.get("id", "")
+            if cid in _IGNORED_IDS:
+                continue
+            if cid == "misra-config":
+                out.notes.append("MISRA add-on configuration warning: " + err.get("msg", ""))
+                continue
+            locs = err.findall("location")
+            if not locs:
+                continue
+            l0 = locs[0]
+            file = l0.get("file", "")
+            line = int(l0.get("line", "0") or 0)
+            col = int(l0.get("column", "0") or 0)
+            related = [
+                Location(file=p.rel(l.get("file", "")), line=int(l.get("line", "0") or 0),
+                         column=int(l.get("column", "0") or 0), note=l.get("info"))
+                for l in locs[1:]
+            ]
+            msg = err.get("verbose") or err.get("msg") or cid
+            info = cppcheck_rule(cid)
+            cwe = list(info.cwe)
+            if err.get("cwe"):
+                try:
+                    c = int(err.get("cwe"))
+                    if c and c not in cwe:
+                        cwe.insert(0, c)
+                except ValueError:
+                    pass
+            m = _MISRA_RE.match(cid)
+            standards: dict[str, list[str]] = {}
+            if m:
+                rule = m.group(1).replace("dir-", "Dir ")
+                rinfo = MISRA_RULES.get(rule, {"summary": "MISRA C:2012 rule", "category": "Required"})
+                misra_by_rule[rule] = misra_by_rule.get(rule, 0) + 1
+                standards["MISRA C:2012"] = [f"Rule {rule}" if not rule.startswith("Dir") else rule]
+                title = f"MISRA C:2012 {'Rule ' if not rule.startswith('Dir') else ''}{rule}: {rinfo['summary']}"
+                if "use --rule-texts" in msg or msg.startswith("misra violation"):
+                    msg = f"{rinfo['summary']} ({rinfo['category']})."
+                f = self.finding(
+                    rule_id=cid, title=title, message=msg, file=file, line=line, column=col,
+                    severity=misra_severity(rule), kind="misra", category=Category.QUALITY, cwe=[],
+                    standards=standards, recommendation=advice_for("misra"), confidence=Confidence.HIGH,
+                    related=related, tool="cppcheck-misra", extra={"misra_category": rinfo["category"]},
+                )
+                out.findings.append(f)
+                continue
+            if info.cert:
+                standards["CERT C"] = list(info.cert)
+            if info.misra:
+                standards["MISRA C:2012"] = [r if r.startswith("Dir") else f"Rule {r}" for r in info.misra]
+            if cwe:
+                standards["CWE"] = [f"CWE-{c}" for c in cwe]
+            sev = info.severity or _SEV.get(err.get("severity", "style"), "low")
+            conf = Confidence.LOW if err.get("inconclusive") == "true" else Confidence.HIGH
+            kind = info.kind if info.kind != "general" else {"style": "style", "performance": "performance", "portability": "portability"}.get(err.get("severity", ""), "compiler-warning")
+            cat = None
+            from ..knowledge import SECURITY_KINDS
+
+            cat = Category.SECURITY if kind in SECURITY_KINDS else Category.QUALITY
+            out.findings.append(
+                self.finding(
+                    rule_id=f"cppcheck:{cid}", title=err.get("msg", cid)[:160], message=msg, file=file, line=line,
+                    column=col, severity=sev, kind=kind, category=cat, cwe=cwe, standards=standards,
+                    recommendation=advice_for(kind), confidence=conf, related=related, tool="cppcheck",
+                    extra={"cppcheck_id": cid, "cppcheck_severity": err.get("severity")},
+                )
+            )
+        out.metrics = {"misra_by_rule": misra_by_rule, "files_analyzed": len(files), "misra_enabled": misra}
+        return out

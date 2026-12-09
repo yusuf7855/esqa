@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kalite Analiz Raporu – {{ run.project_name }} – {{ run.git.short_commit or run.run_id }}</title>
+<style>
+  :root { --fg:#111827; --muted:#6b7280; --line:#e5e7eb; --bg:#ffffff; --soft:#f8fafc; --accent:#1d4ed8; }
+  * { box-sizing: border-box; }
+  body { font-family: "DejaVu Sans", "Segoe UI", Roboto, Arial, sans-serif; color: var(--fg); background: var(--bg);
+         margin: 0; font-size: 12.5px; line-height: 1.45; }
+  .page { max-width: 1120px; margin: 0 auto; padding: 28px 36px 60px; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  h2 { font-size: 18px; margin: 34px 0 10px; padding-bottom: 6px; border-bottom: 2px solid var(--accent); }
+  h3 { font-size: 14px; margin: 20px 0 8px; }
+  .muted { color: var(--muted); }
+  .small { font-size: 11px; }
+  header.cover { display: flex; justify-content: space-between; gap: 24px; align-items: flex-start;
+                 border-bottom: 1px solid var(--line); padding-bottom: 18px; }
+  .meta td { padding: 1px 10px 1px 0; vertical-align: top; }
+  .meta td:first-child { color: var(--muted); white-space: nowrap; }
+  .scorebox { text-align: center; min-width: 170px; border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .score { font-size: 44px; font-weight: 800; line-height: 1; }
+  .grade { display: inline-block; font-size: 18px; font-weight: 700; color: #fff; border-radius: 6px; padding: 2px 10px; margin-top: 6px; }
+  .gate { margin-top: 8px; font-weight: 700; }
+  .gate.pass { color: #15803d; } .gate.fail { color: #b91c1c; }
+  .kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-top: 16px; }
+  .kpi { border: 1px solid var(--line); border-radius: 8px; padding: 10px; background: var(--soft); }
+  .kpi .v { font-size: 20px; font-weight: 700; }
+  .kpi .l { color: var(--muted); font-size: 11px; }
+  table.t { width: 100%; border-collapse: collapse; margin: 6px 0 10px; }
+  table.t th { text-align: left; background: #f1f5f9; font-weight: 600; font-size: 11.5px; }
+  table.t th, table.t td { border-bottom: 1px solid var(--line); padding: 5px 7px; vertical-align: top; }
+  table.t td.num, table.t th.num { text-align: right; white-space: nowrap; }
+  .sev { display: inline-block; color: #fff; border-radius: 4px; padding: 0 6px; font-size: 10.5px; font-weight: 700; white-space: nowrap; }
+  .pill { display: inline-block; border-radius: 10px; padding: 0 8px; font-size: 10.5px; font-weight: 600; color: #fff; white-space: nowrap; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .card { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  .finding { border: 1px solid var(--line); border-left: 5px solid #999; border-radius: 6px; padding: 10px 12px; margin: 10px 0; page-break-inside: avoid; }
+  .finding .hdr { display: flex; justify-content: space-between; gap: 10px; }
+  .finding .loc { font-family: "DejaVu Sans Mono", Consolas, monospace; font-size: 11px; color: #374151; }
+  .finding .rec { background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 5px; padding: 6px 8px; margin-top: 6px; }
+  table.snippet { border-collapse: collapse; width: 100%; margin-top: 6px; background: #0f172a; color: #e2e8f0; border-radius: 5px; }
+  table.snippet td { padding: 0 8px; font-family: "DejaVu Sans Mono", Consolas, monospace; font-size: 10.5px; white-space: pre; }
+  table.snippet td.ln { color: #64748b; text-align: right; width: 42px; user-select: none; }
+  table.snippet tr.hl td { background: #7f1d1d; color: #fff; }
+  table.std td:first-child { width: 26%; }
+  code { font-family: "DejaVu Sans Mono", Consolas, monospace; }
+  .note { background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; padding: 8px 12px; }
+  .disclaimer { background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 6px; padding: 10px 12px; margin-top: 10px; }
+  .legend span { margin-right: 12px; font-size: 11px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  .toc a { color: var(--accent); text-decoration: none; margin-right: 14px; }
+  .donut-na { width: 88px; height: 88px; display: flex; align-items: center; justify-content: center; text-align: center; color: var(--muted); font-size: 11px; border: 1px dashed var(--line); border-radius: 50%; }
+  .break-word { word-break: break-word; }
+  @page { size: A4; margin: 14mm 12mm 16mm;
+          @bottom-left { content: "{{ run.project_name }} · {{ run.git.short_commit or run.run_id }} · esqa {{ version }}"; font-size: 8pt; color: #6b7280; }
+          @bottom-right { content: "Sayfa " counter(page) " / " counter(pages); font-size: 8pt; color: #6b7280; } }
+  {% if for_pdf %}
+  body { font-size: 9.5pt; } .page { padding: 0; max-width: none; } .kpis { grid-template-columns: repeat(6, 1fr); }
+  h2 { page-break-after: avoid; } .pb { page-break-before: always; } .toc { display: none; }
+  {% endif %}
+</style>
+</head>
+<body>
+<div class="page">
+
+<header class="cover">
+  <div>
+    <div class="muted small">GÖMÜLÜ YAZILIM KALİTE VE GÜVENLİK ANALİZ RAPORU</div>
+    <h1>{{ run.project_name }}</h1>
+    <table class="meta small">
+      <tr><td>Analiz kimliği</td><td><code>{{ run.run_id }}</code></td></tr>
+      <tr><td>Tarih</td><td>{{ run.started_at.strftime('%d.%m.%Y %H:%M') }} UTC · süre {{ run.duration_s }} s</td></tr>
+      {% if run.git.is_repo and not run.git.commit %}
+      <tr><td>Revizyon</td><td class="muted">Git deposu – henüz commit yok</td></tr>
+      {% elif run.git.is_repo %}
+      <tr><td>Revizyon</td><td><code>{{ run.git.commit }}</code>{% if run.git.dirty %} <b style="color:#b91c1c">(commit edilmemiş değişiklikler var)</b>{% endif %}</td></tr>
+      <tr><td>Dal / yazar</td><td>{{ run.git.branch or '-' }} · {{ run.git.author or '-' }}</td></tr>
+      <tr><td>Commit mesajı</td><td>{{ run.git.message or '-' }}</td></tr>
+      {% else %}
+      <tr><td>Revizyon</td><td class="muted">Git deposu değil – sonuç bir revizyona bağlanamadı</td></tr>
+      {% endif %}
+      {% set tgt = run.config_snapshot.get('target', {}) %}
+      <tr><td>Hedef</td><td>{{ tgt.get('mcu') or '-' }} {{ tgt.get('cpu') or '' }} · araç zinciri {{ tgt.get('toolchain', 'auto') }}</td></tr>
+      <tr><td>Kod tabanı</td><td>{{ s.files }} dosya · {{ '{:,}'.format(s.loc) }} kod satırı · {{ s.functions }} fonksiyon</td></tr>
+      {% if run.baseline_run_id %}<tr><td>Karşılaştırma</td><td>önceki analiz <code>{{ run.baseline_run_id }}</code></td></tr>{% endif %}
+      <tr><td>Rapor</td><td>{{ generated }} · esqa {{ version }}</td></tr>
+    </table>
+  </div>
+  <div class="scorebox">
+    <div class="muted small">KALİTE SKORU</div>
+    <div class="score" style="color: {{ score_color(run.score.overall) }}">{{ '%.1f'|format(run.score.overall) }}</div>
+    <div class="grade" style="background: {{ score_color(run.score.overall) }}">{{ run.score.grade }}</div>
+    {% if gate %}
+    <div class="gate {{ 'pass' if gate.passed else 'fail' }}">{{ 'KALİTE KAPISI GEÇTİ' if gate.passed else 'KALİTE KAPISI BAŞARISIZ' }}</div>
+    {% endif %}
+    {% if run.status != 'completed' %}<div class="gate fail">Analiz durumu: {{ run.status }}</div>{% endif %}
+  </div>
+</header>
+
+<p class="toc small"><a href="#ozet">Özet</a><a href="#uyum">Standartlar</a><a href="#kalite">Kod kalitesi</a><a href="#mimari">Mimari</a><a href="#bellek">Bellek</a><a href="#guvenlik">Güvenlik</a><a href="#bulgular">Bulgular</a><a href="#ekler">Ekler</a></p>
+
+<h2 id="ozet">1. Yönetici Özeti</h2>
+<div class="kpis">
+  <div class="kpi"><div class="v">{{ s.findings_total }}</div><div class="l">Açık bulgu</div></div>
+  <div class="kpi"><div class="v" style="color:#b91c1c">{{ s.by_severity.get('critical', 0) }}</div><div class="l">Kritik</div></div>
+  <div class="kpi"><div class="v" style="color:#ea580c">{{ s.by_severity.get('high', 0) }}</div><div class="l">Yüksek</div></div>
+  <div class="kpi"><div class="v">{{ s.security_vulnerabilities }}</div><div class="l">Güvenlik bulgusu ({{ s.critical_security }} kritik)</div></div>
+  <div class="kpi"><div class="v">{{ s.misra_violations }}</div><div class="l">MISRA ihlali</div></div>
+  <div class="kpi"><div class="v">{{ s.compiler_warnings }}</div><div class="l">Derleyici uyarısı</div></div>
+  <div class="kpi"><div class="v">{{ '%.1f'|format(s.avg_complexity) }} / {{ s.max_complexity }}</div><div class="l">Ort. / maks. karmaşıklık</div></div>
+  <div class="kpi"><div class="v">%{{ '%.1f'|format(s.duplication_pct) }}</div><div class="l">Kod tekrarı</div></div>
+  <div class="kpi"><div class="v">{{ s.dead_code }}</div><div class="l">Ölü / kullanılmayan kod</div></div>
+  <div class="kpi"><div class="v">{% if s.ram_total %}%{{ '%.1f'|format(100 * s.ram_used / s.ram_total) }}{% else %}-{% endif %}</div><div class="l">RAM kullanımı</div></div>
+  <div class="kpi"><div class="v">{% if s.flash_total %}%{{ '%.1f'|format(100 * s.flash_used / s.flash_total) }}{% else %}-{% endif %}</div><div class="l">Flash kullanımı</div></div>
+  <div class="kpi"><div class="v">{% if s.compliance_pct is not none %}%{{ s.compliance_pct }}{% else %}-{% endif %}</div><div class="l">Standart kontrolleri</div></div>
+</div>
+{% if s.new_findings is not none %}
+<p class="note">Önceki analize göre <b>{{ s.new_findings }}</b> yeni bulgu, <b>{{ s.fixed_findings }}</b> düzeltilmiş bulgu.</p>
+{% endif %}
+
+<div class="grid2" style="margin-top:14px">
+  <div class="card">
+    <h3 style="margin-top:0">Skor bileşenleri</h3>
+    <table class="t">
+      {% for key, label in [('security','Güvenlik'),('quality','Kod kalitesi'),('memory','Bellek / performans'),('architecture','Mimari'),('compliance','Standart uyumu')] %}
+      {% set v = run.score[key] %}
+      <tr><td>{{ label }}</td><td>{{ bar(v, 100, score_color(v)) }}</td><td class="num"><b>{{ '%.1f'|format(v) }}</b></td></tr>
+      {% endfor %}
+    </table>
+    <div class="small muted">Puanlama: aktif bulguların önem × güven ağırlıklı yoğunluğu (KLOC başına) üstel olarak 0–100'e eşlenir; açık kritik güvenlik bulgusu genel skoru 59 ile sınırlar. Ayrıntı Ek C'dedir.</div>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">Önem dağılımı</h3>
+    {{ stacked(s.by_severity, 460) }}
+    <div class="legend" style="margin-top:6px">{% for k in ['critical','high','medium','low','info'] %}<span><i style="background:{{ SEV_COLOR[k] }}"></i>{{ SEV_TR[k] }} {{ s.by_severity.get(k, 0) }}</span>{% endfor %}</div>
+    <h3>Kategori dağılımı</h3>
+    {% set catmax = (s.by_category.values()|list + [1])|max %}
+    <table class="t">
+      {% for k in ['security','quality','memory','architecture'] %}
+      <tr><td>{{ CAT_TR[k] }}</td><td>{{ bar(s.by_category.get(k, 0), catmax, '#1d4ed8') }}</td><td class="num">{{ s.by_category.get(k, 0) }}</td></tr>
+      {% endfor %}
+    </table>
+  </div>
+</div>
+
+{% if gate %}
+<h3>Kalite kapısı ({{ 'yeni bulgular' if gate.mode == 'new' else 'tüm bulgular' }})</h3>
+<table class="t">
+  <tr><th>Koşul</th><th class="num">Gerçekleşen</th><th class="num">Sınır</th><th>Sonuç</th></tr>
+  {% for c in gate.conditions %}
+  <tr><td>{{ c.message }}</td><td class="num">{{ c.actual }}</td><td class="num">{{ c.limit }}</td>
+      <td><span class="pill" style="background:{{ '#15803d' if c.passed else '#b91c1c' }}">{{ 'Geçti' if c.passed else 'Kaldı' }}</span></td></tr>
+  {% endfor %}
+</table>
+{% endif %}
+
+{# ------------------------------------------------------------------ standards #}
+<h2 id="uyum" class="pb">2. Standartlara Uygunluk</h2>
+{% set comp = run.compliance %}
+{% if comp %}
+<table class="t std">
+  <tr><th>Standart</th><th>Otomasyon</th><th>Durum</th><th class="num">Puan</th><th class="num">Geçti</th><th class="num">Kaldı</th><th class="num">Uyarı</th><th class="num">Manuel</th><th class="num">Değerl. dışı</th></tr>
+  {% for st in comp.standards %}
+  <tr><td><b>{{ st.name }}</b><br><span class="small muted">{{ st.edition }}</span></td>
+      <td class="small">{{ {'full':'Tam','partial':'Kısmi','evidence':'Kanıt üretimi'}.get(st.automation, st.automation) }}</td>
+      <td><span class="pill" style="background:{{ STATUS_COLOR[st.status] }}">{{ STATUS_TR[st.status] }}</span></td>
+      <td class="num">{% if st.score_pct is not none %}%{{ st.score_pct }}{% else %}-{% endif %}</td>
+      <td class="num">{{ st.counts.pass }}</td><td class="num">{{ st.counts.fail }}</td><td class="num">{{ st.counts.warning }}</td>
+      <td class="num">{{ st.counts.manual }}</td><td class="num">{{ st.counts.not_evaluated }}</td></tr>
+  {% endfor %}
+</table>
+
+{% set mis = comp.misra %}
+{% if mis %}
+<h3>MISRA C:2012 kural matrisi özeti</h3>
+<p class="small">{{ mis.total_rules }} kural/direktifin {{ mis.automated_rules }} tanesi otomatik denetlenmektedir. Otomatik denetlenen kurallarda uygunluk:
+  <b>{% if mis.compliance_pct is not none %}%{{ mis.compliance_pct }}{% else %}-{% endif %}</b>.
+  Zorunlu (Mandatory) ihlal: <b>{{ mis.mandatory_violations }}</b>, Gerekli (Required): <b>{{ mis.required_violations }}</b>, Tavsiye (Advisory): <b>{{ mis.advisory_violations }}</b>.</p>
+<table class="t">
+  <tr><th>Kategori</th><th class="num">Uygun</th><th class="num">İhlal</th><th class="num">Sapma</th><th class="num">Manuel</th><th class="num">Değerl. dışı</th></tr>
+  {% for cat, c in mis.by_category.items() %}
+  <tr><td>{{ cat }}</td><td class="num">{{ c.compliant }}</td><td class="num">{{ c.violated }}</td><td class="num">{{ c.deviated }}</td><td class="num">{{ c.manual }}</td><td class="num">{{ c.not_evaluated }}</td></tr>
+  {% endfor %}
+</table>
+{% set violated = mis.rules|selectattr('status', 'equalto', 'violated')|list %}
+{% if violated %}
+<table class="t small">
+  <tr><th>Kural</th><th>Kategori</th><th>Özet</th><th class="num">İhlal</th></tr>
+  {% for r in violated|sort(attribute='violations', reverse=true) %}
+  <tr><td><b>{{ r.rule }}</b></td><td>{{ r.category }}</td><td>{{ r.summary }}</td><td class="num">{{ r.violations }}</td></tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% endif %}
+
+{% for st in comp.standards %}
+<h3>{{ st.name }} <span class="pill" style="background:{{ STATUS_COLOR[st.status] }}">{{ STATUS_TR[st.status] }}</span></h3>
+<p class="small"><b>Kapsam:</b> {{ st.scope }}<br><b>Uygulanabilirlik:</b> {{ st.applicability }}<br><b>Otomasyon:</b> {{ st.automation_note }}</p>
+<table class="t small">
+  <tr><th style="width:38%">Kontrol</th><th>Madde</th><th>Tür</th><th>Sonuç</th><th>Kanıt</th></tr>
+  {% for c in st.checks %}
+  <tr><td>{{ c.title }}</td><td>{{ c.clause }}</td><td>{{ {'findings':'Bulgu','metric':'Metrik','analyzer':'Süreç kanıtı','manual':'Manuel'}.get(c.type, c.type) }}</td>
+      <td><span class="pill" style="background:{{ STATUS_COLOR[c.status] }}">{{ STATUS_TR[c.status] }}</span></td>
+      <td class="break-word">{{ c.evidence }}</td></tr>
+  {% endfor %}
+</table>
+{% endfor %}
+<div class="disclaimer small"><b>Önemli:</b> {{ comp.disclaimer }}</div>
+{% endif %}
+
+{# ------------------------------------------------------------------ quality #}
+<h2 id="kalite" class="pb">3. Kod Kalitesi</h2>
+<div class="grid2">
+  <div>
+    <h3>En karmaşık fonksiyonlar</h3>
+    <table class="t small">
+      <tr><th>Fonksiyon</th><th>Dosya</th><th class="num">CCN</th><th class="num">Bilişsel</th><th class="num">Satır</th><th class="num">İç içe</th></tr>
+      {% for f in top_ccn %}
+      <tr><td><code>{{ f.name }}</code></td><td>{{ f.file }}:{{ f.start_line }}</td>
+          <td class="num" style="color:{{ '#b91c1c' if f.ccn > run.config_snapshot.thresholds.ccn_error else ('#ca8a04' if f.ccn > run.config_snapshot.thresholds.ccn_warning else 'inherit') }}"><b>{{ f.ccn }}</b></td>
+          <td class="num">{{ f.cognitive }}</td><td class="num">{{ f.nloc }}</td><td class="num">{{ f.nesting }}</td></tr>
+      {% endfor %}
+    </table>
+  </div>
+  <div>
+    <h3>Derleyici uyarıları (seviyeye göre)</h3>
+    {% set g = m.get('gcc', {}) %}
+    <table class="t small">
+      {% for lvl, n in (g.get('warnings_by_level') or {}).items() %}<tr><td>{{ lvl }}</td><td class="num">{{ n }}</td></tr>{% endfor %}
+    </table>
+    <p class="small muted">Derleyici: {{ g.get('compiler', '-') }} · {{ g.get('translation_units', 0) }} çeviri birimi · -fanalyzer: {{ 'açık' if g.get('analyzer_enabled') else 'kapalı' }}</p>
+    {% if misra_rules %}
+    <h3>En sık ihlal edilen MISRA kuralları</h3>
+    <table class="t small">{% for r, n in misra_rules %}<tr><td>Rule {{ r }}</td><td class="num">{{ n }}</td></tr>{% endfor %}</table>
+    {% endif %}
+  </div>
+</div>
+{% set dup = m.get('duplication', {}) %}
+<h3>Kod tekrarı: %{{ dup.get('duplication_pct', 0) }} ({{ dup.get('clone_count', 0) }} klon, {{ dup.get('duplicated_lines', 0) }} satır)</h3>
+{% if dup.get('clones') %}
+<table class="t small">
+  <tr><th>Konum A</th><th>Konum B</th><th class="num">Satır</th><th class="num">Token</th><th>Tür</th></tr>
+  {% for c in dup.clones[:10] %}
+  <tr><td>{{ c.a.file }}:{{ c.a.start }}–{{ c.a.end }}</td><td>{{ c.b.file }}:{{ c.b.start }}–{{ c.b.end }}</td><td class="num">{{ c.lines }}</td><td class="num">{{ c.tokens }}</td><td>{{ 'birebir' if c.exact else 'yeniden adlandırılmış' }}</td></tr>
+  {% endfor %}
+</table>
+{% endif %}
+
+{# ------------------------------------------------------------------ architecture #}
+{% set arch = m.get('architecture', {}) %}
+<h2 id="mimari" class="pb">4. Mimari</h2>
+{% if arch %}
+<p class="small">{{ arch.summary.modules }} modül · {{ arch.summary.functions }} fonksiyon · {{ arch.summary.call_edges }} çağrı ilişkisi · {{ arch.summary.cycles }} döngüsel bağımlılık · {{ arch.summary.globals }} global değişken · {{ arch.summary.unused_functions }} kullanılmayan fonksiyon · maks. fan-out {{ arch.summary.max_fan_out }}</p>
+{% if arch.cycles %}
+<h3>Döngüsel bağımlılıklar</h3>
+<ul class="small">{% for c in arch.cycles %}<li><b>{{ 'Modül' if c.type == 'module' else '#include' }}:</b> {{ c.nodes|join(' → ') }}</li>{% endfor %}</ul>
+{% endif %}
+{% if arch.recursive_functions %}<p class="small"><b>Özyinelemeli fonksiyonlar:</b> {{ arch.recursive_functions|join(', ') }}</p>{% endif %}
+<h3>Modül bağımlılık metrikleri</h3>
+<table class="t small">
+  <tr><th>Modül</th><th class="num">Fonksiyon</th><th class="num">Gelen (Ca)</th><th class="num">Giden (Ce)</th><th class="num">Kararsızlık I</th><th class="num">Global</th><th>Döngüde</th></tr>
+  {% for mo in arch.modules|sort(attribute='efferent', reverse=true) %}
+  {% if mo.functions or mo.afferent or mo.efferent %}
+  <tr><td>{{ mo.name }}</td><td class="num">{{ mo.functions }}</td><td class="num">{{ mo.afferent }}</td><td class="num">{{ mo.efferent }}</td>
+      <td class="num">{{ '%.2f'|format(mo.instability) }}</td><td class="num">{{ mo.globals }}</td><td>{{ 'evet' if mo.in_cycle else '' }}</td></tr>
+  {% endif %}
+  {% endfor %}
+</table>
+{% set shared = arch.globals|selectattr('modules')|list %}
+<h3>Paylaşılan global değişkenler</h3>
+<table class="t small">
+  <tr><th>Değişken</th><th>Tanım</th><th>Modüller</th><th class="num">Okuma</th><th class="num">Yazma</th><th>volatile</th></tr>
+  {% for gv in shared|sort(attribute='writes', reverse=true) %}{% if gv.modules|length > 1 %}
+  <tr><td><code>{{ gv.name }}</code></td><td>{{ gv.file }}:{{ gv.line }}</td><td>{{ gv.modules|join(', ') }}</td><td class="num">{{ gv.reads }}</td><td class="num">{{ gv.writes }}</td><td>{{ 'evet' if gv.volatile else 'hayır' }}</td></tr>
+  {% endif %}{% endfor %}
+</table>
+{% else %}<p class="muted">Mimari analizi çalıştırılmadı.</p>{% endif %}
+
+{# ------------------------------------------------------------------ memory #}
+{% set mem = m.get('memory', {}) %}
+<h2 id="bellek" class="pb">5. Bellek ve Performans</h2>
+{% if mem.get('available') %}
+<div class="grid3">
+  <div class="card" style="text-align:center"><div class="muted small">RAM</div>{{ donut(mem.ram.pct, '#2563eb') }}<div class="small">{{ fmt_bytes(mem.ram.used) }} / {{ fmt_bytes(mem.ram.total) }}</div></div>
+  <div class="card" style="text-align:center"><div class="muted small">Flash</div>{{ donut(mem.flash.pct, '#7c3aed') }}<div class="small">{{ fmt_bytes(mem.flash.used) }} / {{ fmt_bytes(mem.flash.total) }}</div></div>
+  <div class="card"><div class="muted small">Ayrılmış alanlar</div>
+    <table class="t small">
+      {% for k, label in [('rtos_heap','FreeRTOS heap (ucHeap)'),('c_heap_reserved','C heap (_Min_Heap_Size)'),('main_stack_reserved','Ana stack / MSP (_Min_Stack_Size)')] %}
+      <tr><td>{{ label }}</td><td class="num">{{ fmt_bytes(mem.heap.get(k)) }}</td></tr>{% endfor %}
+      {% set stk = m.get('stack', {}) %}
+      <tr><td>En kötü durum stack (çağrı zinciri)</td><td class="num">{{ fmt_bytes(stk.get('max_worst_case')) }}</td></tr>
+      <tr><td>ISR stack üst sınırı (iç içe)</td><td class="num">{{ fmt_bytes((stk.get('isr') or {}).get('nested_upper_bound')) }}</td></tr>
+    </table></div>
+</div>
+<h3>Bellek bölgeleri</h3>
+<table class="t small">
+  <tr><th>Bölge</th><th>Tür</th><th>Başlangıç</th><th class="num">Boyut</th><th class="num">Kullanılan</th><th></th><th class="num">%</th></tr>
+  {% for r in mem.regions %}
+  <tr><td>{{ r.name }}</td><td>{{ r.kind }}</td><td><code>{{ r.origin }}</code></td><td class="num">{{ fmt_bytes(r.length) }}</td><td class="num">{{ fmt_bytes(r.used) }}</td>
+      <td>{{ bar(r.used, r.length, '#b91c1c' if r.pct >= 95 else ('#ca8a04' if r.pct >= 80 else '#2563eb')) }}</td><td class="num">{{ r.pct }}</td></tr>
+  {% endfor %}
+</table>
+<div class="grid2">
+  <div><h3>Modül bazında bellek</h3>
+    <table class="t small"><tr><th>Modül / kütüphane</th><th class="num">Flash</th><th class="num">RAM</th></tr>
+      {% for mo in mem.modules[:15] %}<tr><td>{{ mo.module }}</td><td class="num">{{ fmt_bytes(mo.flash) }}</td><td class="num">{{ fmt_bytes(mo.ram) }}</td></tr>{% endfor %}
+    </table></div>
+  <div><h3>En büyük RAM sembolleri</h3>
+    <table class="t small"><tr><th>Sembol</th><th>Bölüm</th><th class="num">Boyut</th></tr>
+      {% for sy in mem.largest_ram_symbols[:15] %}<tr><td><code>{{ sy.name }}</code></td><td>{{ sy.section }}</td><td class="num">{{ fmt_bytes(sy.size) }}</td></tr>{% endfor %}
+    </table></div>
+</div>
+{% else %}
+<p class="note">ELF / map dosyası bulunamadığı için RAM/Flash analizi yapılamadı. esqa.yml içinde <code>build.command</code> veya <code>build.elf</code>/<code>build.map</code> tanımlayın.</p>
+{% endif %}
+{% if stack_rows %}
+<h3>En yüksek stack kullanan çağrı zincirleri (statik, en kötü durum)</h3>
+<table class="t small">
+  <tr><th>Fonksiyon</th><th class="num">Çerçeve</th><th class="num">En kötü</th><th>Zincir</th><th>Not</th></tr>
+  {% for r in stack_rows %}
+  <tr><td><code>{{ r.name }}</code></td><td class="num">{{ r.frame }}</td><td class="num"><b>{{ r.worst_case }}</b></td><td class="break-word">{{ r.path|join(' → ') }}</td>
+      <td>{% if r.unbounded %}sınırsız{% elif r.recursive %}özyineleme{% elif r.indirect %}dolaylı çağrı{% endif %}</td></tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% set rtos = m.get('freertos', {}) %}
+{% if rtos.get('detected') %}
+<h3>FreeRTOS görev stack analizi (çekirdek {{ rtos.kernel.version or '?' }}, bağlam yükü {{ rtos.context_overhead }} B{{ ', FPU' if rtos.fpu }})</h3>
+<table class="t small">
+  <tr><th>Görev</th><th>Giriş</th><th class="num">Öncelik</th><th class="num">Ayrılan</th><th class="num">Gereken (en kötü + bağlam)</th><th class="num">Kullanım %</th><th class="num">Ölçülen HWM</th><th class="num">CPU %</th><th>Durum</th></tr>
+  {% for t in rtos.tasks %}
+  <tr><td>{{ t.name }}</td><td><code>{{ t.entry }}</code></td><td class="num">{{ t.priority if t.priority is not none else '-' }}</td>
+      <td class="num">{{ fmt_bytes(t.allocated) }}</td><td class="num">{{ fmt_bytes(t.required) }}</td><td class="num">{{ t.usage_pct if t.usage_pct is not none else '-' }}</td>
+      <td class="num">{{ t.measured_hwm_words if t.measured_hwm_words is not none else '-' }}</td><td class="num">{{ t.cpu_pct if t.cpu_pct is not none else '-' }}</td>
+      <td><span class="pill" style="background:{{ STATUS_COLOR.get(t.status, '#64748b') }}">{{ STATUS_TR.get(t.status, t.status) }}</span></td></tr>
+  {% endfor %}
+</table>
+<p class="small muted">Çekirdek yapılandırması: heap {{ fmt_bytes(rtos.kernel.total_heap) }} ({{ rtos.kernel.heap_scheme or '?' }}), configCHECK_FOR_STACK_OVERFLOW={{ rtos.kernel.check_stack_overflow }}, configUSE_MALLOC_FAILED_HOOK={{ rtos.kernel.malloc_failed_hook }}, configASSERT {{ 'tanımlı' if rtos.kernel.assert_defined else 'tanımsız' }}.
+{% if not rtos.runtime %} Çalışma zamanı ölçümü (vTaskGetRunTimeStats / uxTaskGetStackHighWaterMark çıktısı) sağlanmadığı için CPU yükü ve ölçülen HWM değerlendirilemedi; <code>memory.runtime_stats</code> ile ekleyebilirsiniz.{% endif %}</p>
+{% endif %}
+
+{# ------------------------------------------------------------------ security #}
+<h2 id="guvenlik" class="pb">6. Güvenlik</h2>
+<div class="grid2">
+  <div>
+    <h3>Zayıflık sınıfları (CWE grubu)</h3>
+    {% set gmax = (by_cwe_group|map(attribute=1)|list + [1])|max %}
+    <table class="t small">{% for grp, n in by_cwe_group %}<tr><td>{{ grp }}</td><td>{{ bar(n, gmax, '#b91c1c') }}</td><td class="num">{{ n }}</td></tr>{% endfor %}</table>
+  </div>
+  <div>
+    <h3>Yazılım bileşenleri (SBOM – CycloneDX 1.5)</h3>
+    <table class="t small"><tr><th>Bileşen</th><th>Sürüm</th><th>Lisans</th><th>Konum</th></tr>
+      {% for c in (m.get('sbom') or {}).get('components', []) %}<tr><td>{{ c.name }}</td><td>{{ c.version or '?' }}</td><td>{{ c.license or '-' }}</td><td class="small">{{ c.path or c.evidence }}</td></tr>{% endfor %}
+    </table>
+  </div>
+</div>
+{% set vulns = (m.get('dependency_vulns') or {}).get('vulnerabilities', []) %}
+<h3>Bağımlılık zafiyetleri ({{ vulns|length }})</h3>
+{% if vulns %}
+<table class="t small"><tr><th>Kimlik</th><th>Bileşen</th><th class="num">CVSS</th><th>Uygulanabilir</th><th>Düzeltilmiş sürüm</th><th>Açıklama</th></tr>
+  {% for v in vulns %}<tr><td><b>{{ v.id }}</b></td><td>{{ v.component }} {{ v.version }}</td><td class="num">{{ v.cvss }}</td><td>{{ 'evet' if v.applicable else 'hayır (yapılandırmada yok)' }}</td><td>{{ v.fixed|join(', ') }}</td><td>{{ v.summary }}</td></tr>{% endfor %}
+</table>
+{% else %}<p class="small muted">Bilinen zafiyet eşleşmesi yok.</p>{% endif %}
+
+{# ------------------------------------------------------------------ findings #}
+<h2 id="bulgular" class="pb">7. Bulgular (Orta ve üzeri, ayrıntılı)</h2>
+<p class="small muted">Her bulgu için dosya, satır, açıklama, önem derecesi, ilgili standart/CWE eşlemesi ve önerilen düzeltme verilmiştir. Birden fazla aracın raporladığı aynı hata tek bulgu olarak birleştirilmiştir ("ayrıca raporlayan").{% if detail_truncated %} Rapor boyutu nedeniyle ilk {{ detail|length }} bulgu ayrıntılı gösterilmiştir; tamamı Ek A'dadır.{% endif %}</p>
+{% for f in detail %}
+<div class="finding" style="border-left-color: {{ SEV_COLOR[f.severity.value] }}">
+  <div class="hdr">
+    <div><span class="sev" style="background:{{ SEV_COLOR[f.severity.value] }}">{{ SEV_TR[f.severity.value] }}</span>
+      <b>{{ f.title }}</b>{% if f.baseline_state == 'new' %} <span class="pill" style="background:#7c3aed">YENİ</span>{% endif %}</div>
+    <div class="small muted">{{ CAT_TR[f.category.value] }} · {{ f.tool }} · güven: {{ {'high':'yüksek','medium':'orta','low':'düşük'}[f.confidence.value] }}</div>
+  </div>
+  <div class="loc">{{ f.location.file }}:{{ f.location.line }}{% if f.function %} · {{ f.function }}(){% endif %} · <span class="muted">{{ f.rule_id }}</span></div>
+  <div style="margin-top:4px">{{ f.message }}</div>
+  {% if f.cwe or f.standards %}<div class="small muted" style="margin-top:3px">
+    {% for c in f.cwe %}CWE-{{ c }} ({{ cwe_name(c) }}){{ '; ' if not loop.last }}{% endfor %}
+    {% for k, v in f.standards.items() %}{% if k != 'CWE' %} · {{ k }}: {{ v|join(', ') }}{% endif %}{% endfor %}</div>{% endif %}
+  {% if f.also_reported_by %}<div class="small muted">Ayrıca raporlayan: {{ f.also_reported_by|join(', ') }}</div>{% endif %}
+  {{ snippet(f) }}
+  {% if f.recommendation %}<div class="rec small"><b>Önerilen düzeltme:</b> {{ f.recommendation }}</div>{% endif %}
+</div>
+{% endfor %}
+
+{# ------------------------------------------------------------------ appendix #}
+<h2 id="ekler" class="pb">Ek A – Tüm açık bulgular ({{ active|length }})</h2>
+<table class="t small">
+  <tr><th>Önem</th><th>Tür</th><th>Dosya</th><th class="num">Satır</th><th>Açıklama</th><th>Araç</th></tr>
+  {% for f in active %}
+  <tr><td><span class="sev" style="background:{{ SEV_COLOR[f.severity.value] }}">{{ SEV_TR[f.severity.value] }}</span></td><td>{{ f.kind }}</td>
+      <td class="break-word">{{ f.location.file }}</td><td class="num">{{ f.location.line }}</td><td>{{ f.title }}</td><td>{{ f.tool }}</td></tr>
+  {% endfor %}
+</table>
+
+{% if suppressed or dismissed %}
+<h2>Ek B – Bastırılan ve yanlış pozitif olarak işaretlenen bulgular</h2>
+<p class="small muted">Bu bulgular skora ve kalite kapısına dahil edilmez; gerekçeleriyle birlikte denetim izi için listelenmiştir.</p>
+<table class="t small">
+  <tr><th>Dosya:Satır</th><th>Kural</th><th>Başlık</th><th>Durum / gerekçe</th></tr>
+  {% for f in suppressed %}<tr><td>{{ f.location.file }}:{{ f.location.line }}</td><td>{{ f.rule_id }}</td><td>{{ f.title }}</td><td>{{ f.suppression_reason }}</td></tr>{% endfor %}
+  {% for f in dismissed %}<tr><td>{{ f.location.file }}:{{ f.location.line }}</td><td>{{ f.rule_id }}</td><td>{{ f.title }}</td><td>{{ f.triage.value }}{% if f.triage_comment %}: {{ f.triage_comment }}{% endif %}</td></tr>{% endfor %}
+</table>
+{% endif %}
+
+<h2>Ek C – Araçlar, yöntem ve puanlama</h2>
+<table class="t small">
+  <tr><th>Analizör</th><th>Sürüm</th><th>Durum</th><th class="num">Bulgu</th><th class="num">Süre (s)</th><th>Not</th></tr>
+  {% for t in run.tools %}
+  <tr><td>{{ t.name }}</td><td class="break-word">{{ t.version or '-' }}</td>
+      <td>{% if t.ran %}çalıştı{% elif not t.enabled %}devre dışı{% elif not t.available %}araç yok{% else %}çalışmadı{% endif %}{% if t.error %} – <span style="color:#b91c1c">{{ t.error }}</span>{% endif %}</td>
+      <td class="num">{{ t.findings }}</td><td class="num">{{ t.duration_s }}</td><td class="break-word">{{ t.notes|join('; ') }}</td></tr>
+  {% endfor %}
+</table>
+<h3>Puan hesabı</h3>
+<ul class="small">{% for e in run.score.explanation %}<li>{{ e }}</li>{% endfor %}</ul>
+{% set pp = m.get('postprocess', {}) %}
+<p class="small">Ham bulgu sayısı {{ pp.get('raw', '-') }}; tekrarlar ayıklandıktan sonra {{ pp.get('after_exact_dedup', '-') }}; araçlar arası birleştirme sonrası {{ pp.get('after_merge', '-') }}.
+Bilinen yanlış pozitif kalıbı: {{ pp.get('fp_rules_applied', 0) }}, satır içi bastırma: {{ pp.get('inline_suppressed', 0) }}, yapılandırma ile bastırma: {{ pp.get('config_suppressed', 0) }}.</p>
+<div class="disclaimer small">Bu rapor esqa {{ version }} tarafından otomatik üretilmiştir. Statik analiz araçları yanlış pozitif ve yanlış negatif üretebilir; bulgular uzman tarafından değerlendirilmelidir. Otomatik analiz sonuçları bir standarda uygunluğu tek başına kanıtlamaz.</div>
+</div>
+</body>
+</html>

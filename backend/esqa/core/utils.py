@@ -1,0 +1,154 @@
+"""Small helpers shared across the engine (glob matching, process execution)."""
+
+from __future__ import annotations
+
+import functools
+import hashlib
+import logging
+import os
+import re
+import shutil
+import subprocess
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+log = logging.getLogger("esqa")
+
+
+@functools.lru_cache(maxsize=512)
+def _glob_regex(pattern: str) -> re.Pattern[str]:
+    p = pattern.replace("\\", "/").strip()
+    if p.startswith("./"):
+        p = p[2:]
+    i, n, out = 0, len(p), []
+    while i < n:
+        c = p[i]
+        if c == "*":
+            if i + 1 < n and p[i + 1] == "*":
+                # '**' : any number of path segments
+                if i + 2 < n and p[i + 2] == "/":
+                    out.append("(?:.*/)?")
+                    i += 3
+                    continue
+                out.append(".*")
+                i += 2
+                continue
+            out.append("[^/]*")
+        elif c == "?":
+            out.append("[^/]")
+        elif c == "[":
+            j = p.find("]", i + 1)
+            if j == -1:
+                out.append(re.escape(c))
+            else:
+                body = p[i + 1 : j].replace("!", "^", 1) if p[i + 1 : i + 2] == "!" else p[i + 1 : j]
+                out.append(f"[{body}]")
+                i = j
+        elif c == "/" and p[i + 1 : i + 3] == "**" and i + 3 == n:
+            out.append("(?:/.*)?")
+            i += 3
+            continue
+        else:
+            out.append(re.escape(c))
+        i += 1
+    return re.compile("^" + "".join(out) + "$")
+
+
+def glob_match(path: str, pattern: str) -> bool:
+    """Match a POSIX relative path against a glob supporting ``**``."""
+    path = path.replace("\\", "/")
+    if pattern in ("**", "**/*", "*"):
+        return True if pattern != "*" else "/" not in path
+    return bool(_glob_regex(pattern).match(path))
+
+
+def glob_any(path: str, patterns: list[str]) -> bool:
+    return any(glob_match(path, p) for p in patterns)
+
+
+@dataclass
+class ProcResult:
+    cmd: list[str]
+    returncode: int
+    stdout: str
+    stderr: str
+    duration_s: float
+    timed_out: bool = False
+
+
+def run_cmd(
+    cmd: list[str],
+    cwd: Path | str | None = None,
+    timeout: float | None = 600,
+    env: dict[str, str] | None = None,
+    input_text: str | None = None,
+) -> ProcResult:
+    """Run a command, never raising for non-zero exit codes or timeouts."""
+    t0 = time.monotonic()
+    full_env = os.environ.copy()
+    full_env.setdefault("LC_ALL", "C.UTF-8")
+    if env:
+        full_env.update(env)
+    log.debug("run: %s (cwd=%s)", " ".join(cmd), cwd)
+    try:
+        cp = subprocess.run(
+            cmd,
+            cwd=str(cwd) if cwd else None,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=timeout,
+            env=full_env,
+            input=input_text,
+        )
+        return ProcResult(cmd, cp.returncode, cp.stdout, cp.stderr, time.monotonic() - t0)
+    except subprocess.TimeoutExpired as e:
+        out = e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
+        err = e.stderr.decode(errors="replace") if isinstance(e.stderr, bytes) else (e.stderr or "")
+        return ProcResult(cmd, -1, out, err + f"\n[esqa] timeout after {timeout}s", time.monotonic() - t0, True)
+    except FileNotFoundError as e:
+        return ProcResult(cmd, 127, "", str(e), time.monotonic() - t0)
+
+
+@functools.lru_cache(maxsize=64)
+def which(name: str) -> str | None:
+    return shutil.which(name)
+
+
+@functools.lru_cache(maxsize=64)
+def tool_version(exe: str, arg: str = "--version") -> str | None:
+    if not which(exe):
+        return None
+    r = run_cmd([exe, arg], timeout=60)
+    text = (r.stdout or r.stderr).strip().splitlines()
+    if not text:
+        return None
+    m = re.search(r"(\d+\.\d+(?:\.\d+)?)", text[0])
+    return m.group(1) if m else text[0][:60]
+
+
+def sha1(text: str) -> str:
+    return hashlib.sha1(text.encode("utf-8", "replace")).hexdigest()
+
+
+def human_bytes(n: int | float | None) -> str:
+    if n is None:
+        return "-"
+    n = float(n)
+    for unit in ("B", "KB", "MB", "GB"):
+        if abs(n) < 1024 or unit == "GB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+    return f"{n:.1f} GB"
+
+
+def safe_relpath(root: Path, candidate: str) -> Path | None:
+    """Resolve ``candidate`` inside ``root``; return None for traversal attempts."""
+    try:
+        root_r = root.resolve()
+        p = (root_r / candidate).resolve()
+        p.relative_to(root_r)
+        return p
+    except (ValueError, OSError):
+        return None

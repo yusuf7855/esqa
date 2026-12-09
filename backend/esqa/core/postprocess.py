@@ -1,0 +1,421 @@
+"""Finding post-processing shared by the CLI, API and CI integrations.
+
+Order of operations (see :func:`postprocess`):
+
+1. same-tool duplicates are dropped (headers analysed once per translation unit)
+2. code snippets are attached
+3. known false-positive patterns (``rules/false_positives.yaml``) are applied
+4. findings of different tools describing the same defect are merged
+   (``also_reported_by``) so that a defect is counted once
+5. stable fingerprints are computed (independent of line shifts)
+6. inline / configuration suppressions are applied
+7. findings are compared to a baseline run (new / existing / fixed)
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+from typing import Iterable
+
+import yaml
+
+from ..config import ProjectConfig
+from ..models import Confidence, Finding, Severity, TriageState
+from .project import Project
+from .utils import glob_match
+
+# kinds that describe the same defect class when reported by different tools
+_KIND_CANON = {
+    "out-of-bounds": "bounds", "buffer-overflow": "bounds",
+    "dangling-pointer": "use-after-free", "use-after-free": "use-after-free",
+    "secret": "hardcoded-credential", "hardcoded-credential": "hardcoded-credential",
+    "integer-conversion": "integer-conversion", "sign-compare": "sign-compare",
+    "unused-function": "dead-code", "dead-code": "dead-code",
+    "always-false": "always-false",
+}
+# kinds whose findings are only merged with exactly the same rule (compliance evidence must stay per rule)
+_NO_CROSS_MERGE = {"misra", "complexity", "duplication", "style"}
+
+# preference when several tools report the same defect (higher = preferred primary)
+_TOOL_PRIORITY = {
+    "gcc-analyzer": 90, "clang-tidy": 80, "cppcheck": 70, "semgrep": 65, "gitleaks": 64, "gcc": 60,
+    "insecure_api": 55, "concurrency": 50, "stack": 45, "freertos": 45, "architecture": 40, "cppcheck-misra": 30,
+}
+
+# findings about the product as a whole that are located in vendored files on purpose
+# (e.g. a CVE of the bundled RTOS is reported on its version header) - never filtered as "third party"
+PROJECT_LEVEL_KINDS = {"vulnerable-dependency"}
+
+_RULES_DIR = Path(__file__).resolve().parent.parent / "rules"
+
+
+def canon_kind(kind: str) -> str:
+    return _KIND_CANON.get(kind, kind)
+
+
+# --------------------------------------------------------------------------- snippets
+def attach_snippets(project: Project, findings: Iterable[Finding], context: int = 2) -> None:
+    for f in findings:
+        if f.snippet is not None or not f.location.file or f.location.line <= 0:
+            continue
+        lines = project.lines(f.location.file)
+        if not lines:
+            continue
+        ln = f.location.line
+        start = max(1, ln - context)
+        end = min(len(lines), (f.location.end_line or ln) + context)
+        if start > len(lines):
+            continue
+        f.snippet = "\n".join(lines[start - 1:end])
+        f.extra["snippet_start"] = start
+
+
+# --------------------------------------------------------------------------- false positives
+@dataclass
+class FpRule:
+    id: str
+    reason: str
+    action: str = "suppress"  # suppress | downgrade
+    rule: str = "*"
+    path: str = "**"
+    message: re.Pattern | None = None
+    code: re.Pattern | None = None
+    function: re.Pattern | None = None
+
+    def matches(self, f: Finding, line_text: str) -> bool:
+        if not glob_match(f.rule_id, self.rule) and not glob_match(f"{f.tool}:{f.rule_id}", self.rule):
+            return False
+        if self.path != "**" and not glob_match(f.location.file, self.path):
+            return False
+        if self.message and not self.message.search(f.message):
+            return False
+        if self.code and not self.code.search(line_text):
+            return False
+        if self.function and not (f.function and self.function.search(f.function)):
+            return False
+        return True
+
+
+def load_fp_rules(extra: list[dict] | None = None) -> list[FpRule]:
+    data = yaml.safe_load((_RULES_DIR / "false_positives.yaml").read_text()) or []
+    data += extra or []
+    rules = []
+    for d in data:
+        rules.append(FpRule(
+            id=d["id"], reason=d["reason"], action=d.get("action", "suppress"), rule=d.get("rule", "*"),
+            path=d.get("path", "**"),
+            message=re.compile(d["message"]) if d.get("message") else None,
+            code=re.compile(d["code"]) if d.get("code") else None,
+            function=re.compile(d["function"]) if d.get("function") else None,
+        ))
+    return rules
+
+
+def apply_fp_rules(project: Project, findings: list[Finding], rules: list[FpRule]) -> int:
+    n = 0
+    for f in findings:
+        text = project.line_text(f.location.file, f.location.line) if f.location.file and f.location.line else ""
+        for r in rules:
+            if r.matches(f, text):
+                n += 1
+                f.extra["fp_rule"] = r.id
+                if r.action == "downgrade":
+                    f.severity = Severity.LOW if f.severity.rank > Severity.LOW.rank else f.severity
+                    f.confidence = Confidence.LOW
+                    f.extra["fp_reason"] = r.reason
+                else:
+                    f.suppressed = True
+                    f.suppression_reason = f"Bilinen yanlış pozitif kalıbı ({r.id}): {r.reason}"
+                break
+    return n
+
+
+# --------------------------------------------------------------------------- de-duplication
+def drop_exact_duplicates(findings: list[Finding]) -> list[Finding]:
+    seen: set[tuple] = set()
+    out = []
+    for f in findings:
+        key = (f.tool, f.rule_id, f.location.file, f.location.line, f.location.column, f.message)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(f)
+    return out
+
+
+def _merge_key_compatible(a: Finding, b: Finding) -> bool:
+    if a.tool == b.tool and a.rule_id != b.rule_id:
+        return False
+    if a.kind in _NO_CROSS_MERGE or b.kind in _NO_CROSS_MERGE:
+        return a.rule_id == b.rule_id or (a.kind == b.kind == "misra" and _misra_rule(a) == _misra_rule(b))
+    if canon_kind(a.kind) == canon_kind(b.kind):
+        return True
+    if {a.kind, b.kind} == {"double-free", "use-after-free"} and _FREE_CALL.search(_line_of(a)):
+        # "pointer used after free" reported on a second free() call is the double free itself
+        return True
+    # different kinds but the same weakness (e.g. 'null-dereference' vs 'compiler-warning' with CWE-476)
+    return bool(set(a.cwe) & set(b.cwe)) and "compiler-warning" not in (a.kind, b.kind)
+
+
+_FREE_CALL = re.compile(r"\b(free|vPortFree|mem_free|k_free)\s*\(")
+
+
+def _line_of(f: Finding) -> str:
+    if not f.snippet:
+        return ""
+    idx = f.location.line - int(f.extra.get("snippet_start", f.location.line))
+    lines = f.snippet.splitlines()
+    return lines[idx] if 0 <= idx < len(lines) else ""
+
+
+def _misra_rule(f: Finding) -> str | None:
+    vals = f.standards.get("MISRA C:2012") or []
+    return vals[0] if vals else None
+
+
+def _priority(f: Finding) -> tuple:
+    return (f.severity.rank, _TOOL_PRIORITY.get(f.tool, 10), len(f.cwe), len(f.recommendation))
+
+
+def merge_cross_tool(findings: list[Finding]) -> list[Finding]:
+    """Merge findings of different tools on the same location describing the same defect."""
+    by_loc: dict[tuple[str, int], list[Finding]] = {}
+    for f in findings:
+        by_loc.setdefault((f.location.file, f.location.line), []).append(f)
+    result: list[Finding] = []
+    for (_file, _line), group in by_loc.items():
+        if len(group) == 1 or not _file:
+            result.extend(group)
+            continue
+        clusters: list[list[Finding]] = []
+        for f in sorted(group, key=_priority, reverse=True):
+            for cl in clusters:
+                if all(_merge_key_compatible(f, g) for g in cl) and f.tool not in {g.tool for g in cl}:
+                    cl.append(f)
+                    break
+            else:
+                clusters.append([f])
+        for cl in clusters:
+            primary = cl[0]
+            for other in cl[1:]:
+                tag = f"{other.tool}:{other.rule_id}"
+                if tag not in primary.also_reported_by:
+                    primary.also_reported_by.append(tag)
+                primary.cwe = sorted(set(primary.cwe) | set(other.cwe))
+                for std, refs in other.standards.items():
+                    cur = primary.standards.setdefault(std, [])
+                    for r in refs:
+                        if r not in cur:
+                            cur.append(r)
+                if not primary.recommendation and other.recommendation:
+                    primary.recommendation = other.recommendation
+                if other.confidence == Confidence.HIGH or len(cl) >= 2:
+                    # independent confirmation raises confidence
+                    primary.confidence = Confidence.HIGH
+                primary.extra.setdefault("merged", []).append(
+                    {"tool": other.tool, "rule_id": other.rule_id, "message": other.message[:300],
+                     "fingerprint": other.fingerprint})
+                if primary.suppressed and not other.suppressed:
+                    primary.suppressed, primary.suppression_reason = False, None
+            result.append(primary)
+    return result
+
+
+# --------------------------------------------------------------------------- fingerprints
+_WS = re.compile(r"\s+")
+
+
+def _norm_line(text: str) -> str:
+    return _WS.sub(" ", text.strip())
+
+
+def compute_fingerprints(project: Project, findings: list[Finding]) -> None:
+    """Fingerprints survive unrelated edits: they hash the rule, file, function and the
+    normalised source line - not the line number - plus an ordinal for repeats."""
+    counts: dict[str, int] = {}
+    for f in sorted(findings, key=lambda x: (x.location.file, x.location.line, x.location.column, x.rule_id)):
+        base = _fp_base(project, f.rule_id, f)
+        n = counts.get(base, 0)
+        counts[base] = n + 1
+        f.fingerprint = hashlib.sha1(f"{base}|{n}".encode()).hexdigest()[:20]
+        alts = []
+        for m in f.extra.get("merged", []):
+            alts.append(hashlib.sha1(f"{_fp_base(project, m['rule_id'], f)}|0".encode()).hexdigest()[:20])
+        if alts:
+            f.extra["alt_fingerprints"] = alts
+
+
+def _fp_base(project: Project, rule_id: str, f: Finding) -> str:
+    text = ""
+    if f.location.file and f.location.line:
+        text = _norm_line(project.line_text(f.location.file, f.location.line))
+    if not text:
+        # project-level findings (memory budget, config) - identify by title instead of line
+        text = re.sub(r"\d+(\.\d+)?", "#", f.title)
+    return f"{rule_id}|{f.location.file}|{f.function or ''}|{text}"
+
+
+# --------------------------------------------------------------------------- suppressions
+_INLINE = re.compile(r"esqa-(suppress|deviation)\s*(?:[\(\[]([^\)\]]*)[\)\]])?\s*:?\s*(.*?)(?:\*/|$)", re.I)
+_NOLINT = re.compile(r"NOLINT(NEXTLINE)?(?:\(([^)]*)\))?")
+_CPPCHECK = re.compile(r"cppcheck-suppress\s+(\S+)")
+
+
+def _rule_matches(f: Finding, pattern: str) -> bool:
+    pattern = pattern.strip()
+    if not pattern or pattern == "*":
+        return True
+    cands = [f.rule_id, f"{f.tool}:{f.rule_id}", f.kind] + list(f.cwe and [f"CWE-{c}" for c in f.cwe])
+    cands += f.standards.get("MISRA C:2012", [])
+    cands += [r.replace("Rule ", "MISRA ") for r in f.standards.get("MISRA C:2012", [])]
+    cands += f.standards.get("CERT C", [])
+    return any(glob_match(c, pattern) or c.endswith(pattern) for c in cands)
+
+
+def apply_inline_suppressions(project: Project, findings: list[Finding]) -> int:
+    n = 0
+    for f in findings:
+        if f.suppressed or not f.location.file or f.location.line <= 0:
+            continue
+        cur = project.line_text(f.location.file, f.location.line)
+        prev = project.line_text(f.location.file, f.location.line - 1) if f.location.line > 1 else ""
+        done = False
+        for text, is_prev in ((cur, False), (prev, True)):
+            if not text:
+                continue
+            m = _INLINE.search(text)
+            if m and (not is_prev or text.strip().startswith(("//", "/*", "*"))):
+                rules = [r for r in re.split(r"[,\s]+", m.group(2) or "*") if r] or ["*"]
+                if any(_rule_matches(f, r) for r in rules):
+                    f.suppressed = True
+                    kind = m.group(1).lower()
+                    reason = (m.group(3) or "").strip() or "gerekçe belirtilmemiş"
+                    f.suppression_reason = ("Belgelenmiş sapma (deviation): " if kind == "deviation" else
+                                            "Satır içi bastırma: ") + reason
+                    if kind == "deviation":
+                        f.extra["deviation"] = True
+                    done = True
+                    break
+            if f.tool == "clang-tidy":
+                m = _NOLINT.search(text)
+                if m and (bool(m.group(1)) == is_prev):
+                    checks = m.group(2)
+                    if not checks or any(glob_match(f.rule_id, c.strip()) for c in checks.split(",")):
+                        f.suppressed, f.suppression_reason = True, "NOLINT yorumu ile bastırıldı"
+                        done = True
+                        break
+            if f.tool in ("cppcheck", "cppcheck-misra"):
+                m = _CPPCHECK.search(text)
+                if m and is_prev and (m.group(1) == f.rule_id or f.rule_id.endswith(m.group(1))):
+                    f.suppressed, f.suppression_reason = True, "cppcheck-suppress yorumu ile bastırıldı"
+                    done = True
+                    break
+            if f.tool == "semgrep" and "nosemgrep" in text:
+                f.suppressed, f.suppression_reason = True, "nosemgrep yorumu ile bastırıldı"
+                done = True
+                break
+            if f.tool == "gitleaks" and "gitleaks:allow" in text and not is_prev:
+                f.suppressed, f.suppression_reason = True, "gitleaks:allow yorumu ile bastırıldı"
+                done = True
+                break
+        if done:
+            n += 1
+    return n
+
+
+def apply_config_suppressions(config: ProjectConfig, findings: list[Finding], today: date | None = None) -> tuple[int, list[str]]:
+    today = today or date.today()
+    n, expired = 0, []
+    for s in config.suppressions:
+        if s.expires:
+            try:
+                if date.fromisoformat(str(s.expires)) < today:
+                    expired.append(f"suppression '{s.rule}' on '{s.path}' expired on {s.expires}")
+                    continue
+            except ValueError:
+                expired.append(f"suppression '{s.rule}': invalid expiry date '{s.expires}'")
+                continue
+        for f in findings:
+            if f.suppressed:
+                continue
+            if not _rule_matches(f, s.rule):
+                continue
+            if s.path != "**" and not glob_match(f.location.file, s.path):
+                continue
+            if s.line is not None and f.location.line != s.line:
+                continue
+            f.suppressed = True
+            who = f" ({s.author})" if s.author else ""
+            f.suppression_reason = f"Yapılandırma ile bastırıldı{who}: {s.reason or 'gerekçe belirtilmemiş'}"
+            n += 1
+    return n, expired
+
+
+# --------------------------------------------------------------------------- triage + baseline
+def apply_triage(findings: list[Finding], triage: dict[str, dict]) -> int:
+    n = 0
+    for f in findings:
+        keys = [f.fingerprint] + f.extra.get("alt_fingerprints", [])
+        for k in keys:
+            t = triage.get(k)
+            if t:
+                f.triage = TriageState(t["state"])
+                f.triage_comment = t.get("comment")
+                n += 1
+                break
+    return n
+
+
+def diff_baseline(findings: list[Finding], baseline: list[Finding]) -> list[Finding]:
+    """Mark findings new/existing and return the baseline findings that disappeared (fixed)."""
+    base_keys: dict[str, Finding] = {}
+    for b in baseline:
+        base_keys[b.fingerprint] = b
+        for a in b.extra.get("alt_fingerprints", []):
+            base_keys.setdefault(a, b)
+    matched: set[str] = set()
+    for f in findings:
+        keys = [f.fingerprint] + f.extra.get("alt_fingerprints", [])
+        hit = next((base_keys[k] for k in keys if k in base_keys), None)
+        if hit is not None:
+            f.baseline_state = "existing"
+            matched.add(hit.fingerprint)
+        else:
+            f.baseline_state = "new"
+    fixed = []
+    for b in baseline:
+        if b.fingerprint not in matched and b.is_active:
+            fb = b.model_copy(deep=True)
+            fb.baseline_state = "fixed"
+            fixed.append(fb)
+    return fixed
+
+
+def postprocess(project: Project, findings: list[Finding], *, fp_rules: list[FpRule] | None = None,
+                baseline: list[Finding] | None = None, triage: dict[str, dict] | None = None) -> tuple[list[Finding], list[Finding], dict]:
+    stats: dict = {"raw": len(findings)}
+    findings = drop_exact_duplicates(findings)
+    stats["after_exact_dedup"] = len(findings)
+    for f in findings:
+        if f.location.file and not f.third_party and f.kind not in PROJECT_LEVEL_KINDS:
+            f.third_party = project.is_third_party(f.location.file)
+    attach_snippets(project, findings)
+    stats["fp_rules_applied"] = apply_fp_rules(project, findings, fp_rules if fp_rules is not None else load_fp_rules())
+    findings = merge_cross_tool(findings)
+    stats["after_merge"] = len(findings)
+    compute_fingerprints(project, findings)
+    stats["inline_suppressed"] = apply_inline_suppressions(project, findings)
+    n, expired = apply_config_suppressions(project.config, findings)
+    stats["config_suppressed"] = n
+    stats["expired_suppressions"] = expired
+    if triage:
+        stats["triaged"] = apply_triage(findings, triage)
+    fixed: list[Finding] = []
+    if baseline is not None:
+        fixed = diff_baseline(findings, baseline)
+    findings.sort(key=lambda f: (-f.severity.rank, f.location.file, f.location.line))
+    return findings, fixed, stats

@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "esqa"
+version = "1.0.0"
+description = "Embedded Software Quality & Security Analyzer - static, architecture, memory and security analysis platform for C/C++ embedded projects"
+readme = "../README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+  "pydantic>=2.5",
+  "pyyaml>=6.0",
+  "fastapi>=0.110",
+  "uvicorn[standard]>=0.27",
+  "sqlalchemy>=2.0",
+  "jinja2>=3.1",
+  "lizard>=1.17",
+  "libclang>=16.0",
+  "pyelftools>=0.30",
+]
+
+[project.optional-dependencies]
+pdf = ["weasyprint>=60"]
+security = ["semgrep>=1.50"]
+dev = ["pytest>=7", "httpx>=0.25"]
+
+[project.scripts]
+esqa = "esqa.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["esqa*"]
+
+[tool.setuptools.package-data]
+esqa = ["standards/*.yaml", "rules/**/*", "reporting/templates/*", "data/*", "web/**/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

@@ -1,0 +1,28 @@
+# ESQA gitleaks configuration: default gitleaks rules + C/C++ firmware specific rules.
+title = "esqa-gitleaks"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "c-hardcoded-secret-literal"
+description = "Hard-coded secret assigned to a C/C++ variable or array"
+regex = '''(?i)\b[\w]*(?:api_?key|apikey|secret|token|passw(?:or)?d|pwd|private_?key|auth_?key|psk|credential)[\w]*\s*(?:\[\s*\w*\s*\])?\s*=\s*\{?\s*"([^"\\]{8,128})"'''
+secretGroup = 1
+entropy = 2.5
+keywords = ["key", "secret", "token", "pass", "pwd", "psk", "credential"]
+
+[[rules]]
+id = "c-hardcoded-secret-define"
+description = "Hard-coded secret in a preprocessor macro"
+regex = '''(?i)#\s*define\s+\w*(?:api_?key|secret|token|passw(?:or)?d|pwd|psk|credential)\w*\s+"([^"\\]{8,128})"'''
+secretGroup = 1
+entropy = 2.5
+keywords = ["define"]
+
+[[rules]]
+id = "c-hex-key-array"
+description = "Cryptographic key stored as a byte array"
+regex = '''(?i)\b\w*(?:key|secret|iv|nonce|salt)\w*\s*\[\s*\w*\s*\]\s*=\s*\{\s*((?:0x[0-9a-f]{2}\s*,\s*){15,}0x[0-9a-f]{2})'''
+secretGroup = 1
+keywords = ["0x"]

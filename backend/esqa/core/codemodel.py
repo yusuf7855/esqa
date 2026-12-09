@@ -1,0 +1,648 @@
+"""Semantic code model built from the Clang AST (via libclang).
+
+The model contains function definitions, the direct/indirect call graph,
+global (and function-static) variables with every read/write access, the
+include graph, and which header declarations every translation unit really
+uses. It is built once per run and shared by the architecture, concurrency,
+insecure-API and stack analyzers.
+"""
+
+from __future__ import annotations
+
+import functools
+import os
+import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+
+from .project import Project
+from .utils import log, run_cmd, which
+
+try:  # pragma: no cover - import guard
+    import clang.cindex as ci
+
+    _CK = ci.CursorKind
+    HAVE_LIBCLANG = True
+except Exception:  # pragma: no cover
+    ci = None
+    HAVE_LIBCLANG = False
+
+LOCK_ENTER = {
+    "vPortEnterCritical", "vTaskSuspendAll", "xQueueSemaphoreTake", "xQueueTakeMutexRecursive",
+    "ulPortRaiseBASEPRI", "vPortRaiseBASEPRI", "__disable_irq", "osMutexWait", "osMutexAcquire",
+    "osKernelLock", "taskENTER_CRITICAL", "portDISABLE_INTERRUPTS", "xSemaphoreTake", "pthread_mutex_lock",
+    "k_mutex_lock", "irq_lock", "__set_BASEPRI_MAX", "tx_mutex_get", "chSysLock", "chMtxLock",
+}
+LOCK_EXIT = {
+    "vPortExitCritical", "xTaskResumeAll", "xQueueGiveMutexRecursive", "vPortSetBASEPRI", "__enable_irq",
+    "osMutexRelease", "osKernelUnlock", "osKernelRestoreLock", "taskEXIT_CRITICAL", "portENABLE_INTERRUPTS",
+    "xSemaphoreGive", "pthread_mutex_unlock", "k_mutex_unlock", "irq_unlock", "tx_mutex_put", "chSysUnlock",
+    "chMtxUnlock",
+}
+LOCK_EXIT_AFTER_TAKE = {"xQueueGenericSend"}  # xSemaphoreGive expands to this
+# library functions whose first argument is written (destination buffers)
+DEST_WRITERS = {
+    "memcpy", "memmove", "memset", "strcpy", "strncpy", "strcat", "strncat", "sprintf", "snprintf", "vsprintf",
+    "vsnprintf", "strlcpy", "strlcat", "gets", "fgets", "read", "sscanf", "__builtin_memcpy", "__builtin_memset",
+}
+
+
+@dataclass
+class Access:
+    var: str  # USR
+    function: str  # function key
+    file: str
+    line: int
+    column: int
+    kind: str  # read | write | rmw | addr
+    protected: bool = False
+
+
+@dataclass
+class CallSite:
+    caller: str  # function key
+    callee: str  # function name (or <indirect:expr>)
+    file: str
+    line: int
+    column: int
+    indirect: bool = False
+    arg_funcs: list[str] = field(default_factory=list)
+    arg_texts: list[str] = field(default_factory=list)
+    targets: list[str] = field(default_factory=list)  # resolved indirect targets
+    table_usr: str | None = None  # function pointer table used by an indirect call
+
+
+@dataclass
+class FunctionInfo:
+    key: str
+    name: str
+    file: str
+    line: int
+    end_line: int
+    is_static: bool
+    module: str
+    third_party: bool = False
+    address_taken: bool = False
+    calls: list[CallSite] = field(default_factory=list)
+    lock_events: list[tuple[int, int, str]] = field(default_factory=list)  # (line, col, enter|exit)
+    accesses: list[Access] = field(default_factory=list)
+    #: local variable -> functions whose return value was assigned to it
+    local_calls: dict[str, list[str]] = field(default_factory=dict)
+    #: returned values: "call:<fn>" or "var:<local>"
+    returns: list[str] = field(default_factory=list)
+
+
+@dataclass
+class GlobalVar:
+    usr: str
+    name: str
+    file: str
+    line: int
+    is_static: bool
+    is_volatile: bool
+    is_const: bool
+    type: str
+    size: int
+    module: str
+    owner_function: str | None = None  # function-static variables
+    func_refs: list[str] = field(default_factory=list)  # functions referenced in the initializer
+    third_party: bool = False
+
+
+@dataclass
+class IncludeEdge:
+    src: str
+    line: int
+    dst: str
+
+
+@dataclass
+class CodeModel:
+    functions: dict[str, FunctionInfo] = field(default_factory=dict)
+    globals: dict[str, GlobalVar] = field(default_factory=dict)
+    includes: list[IncludeEdge] = field(default_factory=list)
+    used_headers: dict[str, dict[str, int]] = field(default_factory=dict)  # tu -> header -> refs
+    module_refs: dict[tuple[str, str], int] = field(default_factory=dict)  # (from_module, to_module) -> refs
+    parse_errors: list[str] = field(default_factory=list)
+    tu_count: int = 0
+    backend: str = "libclang"
+
+    def by_name(self, name: str) -> list[FunctionInfo]:
+        return [f for f in self.functions.values() if f.name == name]
+
+    @functools.cached_property
+    def name_index(self) -> dict[str, list[str]]:
+        idx: dict[str, list[str]] = {}
+        for k, f in self.functions.items():
+            idx.setdefault(f.name, []).append(k)
+        return idx
+
+    def resolve(self, caller_file: str, callee: str) -> str | None:
+        keys = self.name_index.get(callee, [])
+        if not keys:
+            return None
+        if len(keys) == 1:
+            return keys[0]
+        for k in keys:  # prefer the static function of the same file
+            if self.functions[k].file == caller_file:
+                return k
+        for k in keys:
+            if not self.functions[k].is_static:
+                return k
+        return keys[0]
+
+    def call_edges(self) -> list[tuple[str, str, CallSite]]:
+        """(caller_key, callee_key_or_external_name, site) including resolved indirect targets."""
+        out = []
+        for f in self.functions.values():
+            for c in f.calls:
+                if c.indirect:
+                    for t in c.targets:
+                        k = self.resolve(f.file, t)
+                        out.append((f.key, k or t, c))
+                    continue
+                k = self.resolve(f.file, c.callee)
+                out.append((f.key, k or c.callee, c))
+        return out
+
+
+@functools.lru_cache(maxsize=1)
+def clang_resource_include() -> str | None:
+    if which("clang"):
+        r = run_cmd(["clang", "-print-resource-dir"], timeout=30)
+        d = r.stdout.strip()
+        if d and os.path.isdir(os.path.join(d, "include")):
+            return os.path.join(d, "include")
+    for base in ("/usr/lib/llvm-18", "/usr/lib/llvm-17", "/usr/lib/llvm-16", "/usr/lib/llvm-15", "/usr/lib/llvm-14"):
+        if os.path.isdir(base + "/lib/clang"):
+            for v in sorted(os.listdir(base + "/lib/clang"), reverse=True):
+                inc = f"{base}/lib/clang/{v}/include"
+                if os.path.isdir(inc):
+                    return inc
+    return None
+
+
+def clang_args(project: Project, rel: str) -> list[str]:
+    e = project.flags_for(rel)
+    args: list[str] = []
+    std = [a for a in e.other_flags if a.startswith("-std=")]
+    args += std[-1:] or ["-std=gnu11"]
+    res = clang_resource_include()
+    tc = project.toolchain
+    if project.is_embedded_target():
+        args.append(f"--target={tc.clang_target}")
+        tf = [a for a in e.other_flags if a.startswith(("-mcpu", "-mthumb", "-mfloat-abi", "-mfpu"))]
+        args += tf or tc.target_flags
+    if res:
+        args += ["-isystem", res]
+    for inc in tc.system_includes:
+        if res and "/lib/gcc/" in inc.replace("\\", "/"):
+            continue
+        args += ["-isystem", inc]
+    for d in e.include_dirs:
+        args.append(f"-I{d}")
+    for d in e.defines:
+        args.append(f"-D{d}")
+    args += ["-ferror-limit=0", "-Wno-everything"]
+    return args
+
+
+_TRANSPARENT = None
+
+
+def _transparent_kinds():
+    global _TRANSPARENT
+    if _TRANSPARENT is None:
+        _TRANSPARENT = {_CK.UNEXPOSED_EXPR, _CK.PAREN_EXPR, _CK.CSTYLE_CAST_EXPR}
+    return _TRANSPARENT
+
+
+def _strip(cur):
+    """Skip casts, parentheses and implicit conversions around an expression."""
+    while cur is not None and cur.kind in (_CK.UNEXPOSED_EXPR, _CK.CSTYLE_CAST_EXPR, _CK.PAREN_EXPR):
+        ch = list(cur.get_children())
+        if not ch:
+            break
+        cur = ch[-1]
+    return cur
+
+
+def _called_function(cur) -> str | None:
+    cur = _strip(cur)
+    if cur is not None and cur.kind == _CK.CALL_EXPR and cur.referenced is not None \
+            and cur.referenced.kind == _CK.FUNCTION_DECL:
+        return cur.referenced.spelling
+    return None
+
+
+def _is_local_var(ref) -> bool:
+    return (ref is not None and ref.kind in (_CK.VAR_DECL, _CK.PARM_DECL)
+            and ref.semantic_parent is not None and ref.semantic_parent.kind != _CK.TRANSLATION_UNIT
+            and ref.storage_class != ci.StorageClass.STATIC)
+
+
+def _split_call_args(call) -> list[str] | None:
+    """Arguments of a call exactly as written in the source (macro names preserved)."""
+    toks = [t.spelling for t in call.get_tokens()]
+    if "(" not in toks:
+        return None
+    i = toks.index("(")
+    depth, cur, out = 0, [], []
+    for t in toks[i + 1:]:
+        if t in ("(", "[", "{"):
+            depth += 1
+        elif t in (")", "]", "}"):
+            if depth == 0:
+                if cur:
+                    out.append(" ".join(cur))
+                return out
+            depth -= 1
+        if t == "," and depth == 0:
+            out.append(" ".join(cur))
+            cur = []
+            continue
+        cur.append(t)
+    return None
+
+
+class _TUWalker:
+    def __init__(self, project: Project, model: CodeModel, lock: threading.Lock):
+        self.p = project
+        self.model = model
+        self.lock = lock
+        self._file_cache: dict[str, str | None] = {}
+        self._taken_names: set[str] = set()
+
+    def relfile(self, f) -> str | None:
+        if f is None:
+            return None
+        name = f.name
+        if name not in self._file_cache:
+            r = self.p.rel(name)
+            self._file_cache[name] = None if (r.startswith("/") or r.startswith("..")) else r
+        return self._file_cache[name]
+
+    def is_first_party(self, rel: str | None) -> bool:
+        return rel is not None and (not self.p.is_third_party(rel) or self.p.config.sources.analyze_third_party)
+
+    # ------------------------------------------------------------------
+    def walk_tu(self, tu, main_rel: str) -> None:
+        used: dict[str, int] = {}
+        local_globals: dict[str, GlobalVar] = {}
+        local_funcs: dict[str, FunctionInfo] = {}
+        for inc in tu.get_includes():
+            src = self.relfile(inc.source)
+            dst = self.relfile(inc.include)
+            if src and dst:
+                with self.lock:
+                    self.model.includes.append(IncludeEdge(src, inc.location.line, dst))
+        for cur in tu.cursor.get_children():
+            rel = self.relfile(cur.location.file)
+            if rel is None:
+                continue
+            kind = cur.kind
+            if kind == _CK.MACRO_INSTANTIATION:
+                if rel == main_rel:
+                    ref = cur.referenced
+                    if ref is not None and ref.location.file is not None:
+                        hf = self.relfile(ref.location.file)
+                        if hf and hf != main_rel:
+                            used[hf] = used.get(hf, 0) + 1
+                continue
+            if not self.is_first_party(rel):
+                continue
+            if kind == _CK.FUNCTION_DECL and cur.is_definition():
+                self._function(cur, rel, main_rel, used, local_globals, local_funcs)
+            elif kind == _CK.VAR_DECL:
+                self._global_var(cur, rel, None, local_globals)
+                if rel == main_rel:
+                    self._collect_refs(cur, main_rel, used)
+            elif rel == main_rel:
+                self._collect_refs(cur, main_rel, used)
+        with self.lock:
+            for k, g in local_globals.items():
+                existing = self.model.globals.get(k)
+                if existing is None or (existing.file != g.file and not g.file.endswith(".h")):
+                    self.model.globals[k] = g
+            for k, f in local_funcs.items():
+                if k not in self.model.functions:
+                    self.model.functions[k] = f
+            prev = self.model.used_headers.setdefault(main_rel, {})
+            for h, n in used.items():
+                prev[h] = prev.get(h, 0) + n
+
+    def _collect_refs(self, cur, main_rel: str, used: dict[str, int]) -> None:
+        stack = [cur]
+        while stack:
+            c = stack.pop()
+            k = c.kind
+            if k in (_CK.DECL_REF_EXPR, _CK.TYPE_REF, _CK.MEMBER_REF_EXPR, _CK.CALL_EXPR):
+                ref = c.referenced
+                if ref is not None and ref.location.file is not None:
+                    hf = self.relfile(ref.location.file)
+                    if hf and hf != main_rel:
+                        used[hf] = used.get(hf, 0) + 1
+            stack.extend(c.get_children())
+
+    def _global_var(self, cur, rel: str, owner: str | None, sink: dict[str, GlobalVar]) -> None:
+        sc = cur.storage_class
+        if owner is None and sc == ci.StorageClass.EXTERN and not cur.is_definition():
+            return  # pure extern declaration (e.g. linker symbols); tentative definitions are kept
+        t = cur.type
+        is_vol = t.is_volatile_qualified()
+        is_const = t.is_const_qualified()
+        et = t
+        while et.kind in (ci.TypeKind.CONSTANTARRAY, ci.TypeKind.INCOMPLETEARRAY):
+            et = et.element_type
+            is_vol = is_vol or et.is_volatile_qualified()
+            is_const = is_const or et.is_const_qualified()
+        try:
+            size = t.get_size()
+        except Exception:
+            size = -1
+        usr = cur.get_usr() or f"{rel}:{cur.spelling}"
+        func_refs = []
+        for ch in cur.walk_preorder():
+            if ch.kind == _CK.DECL_REF_EXPR and ch.referenced is not None and ch.referenced.kind == _CK.FUNCTION_DECL:
+                func_refs.append(ch.referenced.spelling)
+        sink[usr] = GlobalVar(
+            usr=usr, name=cur.spelling, file=rel, line=cur.location.line,
+            is_static=(sc == ci.StorageClass.STATIC), is_volatile=is_vol, is_const=is_const,
+            type=t.spelling, size=size if size and size > 0 else 0, module=self.p.module_of(rel),
+            owner_function=owner, func_refs=sorted(set(func_refs)), third_party=self.p.is_third_party(rel),
+        )
+
+    def _function(self, cur, rel, main_rel, used, local_globals, local_funcs) -> None:
+        name = cur.spelling
+        is_static = cur.linkage == ci.LinkageKind.INTERNAL
+        key = f"{rel}::{name}" if is_static else name
+        if key in local_funcs or key in self.model.functions:
+            return
+        fi = FunctionInfo(
+            key=key, name=name, file=rel, line=cur.location.line, end_line=cur.extent.end.line,
+            is_static=is_static, module=self.p.module_of(rel), third_party=self.p.is_third_party(rel),
+        )
+        local_funcs[key] = fi
+        self._walk_body(cur, fi, rel, main_rel, used, local_globals, "read")
+        self._compute_protection(fi)
+
+    def _walk_body(self, root, fi: FunctionInfo, rel, main_rel, used, local_globals, mode) -> None:
+        # explicit stack: (cursor, mode, parent_kind)
+        stack = [(c, "read") for c in root.get_children()]
+        transparent = _transparent_kinds()
+        while stack:
+            c, mode = stack.pop()
+            k = c.kind
+            if main_rel == rel and k in (_CK.DECL_REF_EXPR, _CK.TYPE_REF, _CK.MEMBER_REF_EXPR):
+                ref = c.referenced
+                if ref is not None and ref.location.file is not None:
+                    hf = self.relfile(ref.location.file)
+                    if hf and hf != main_rel:
+                        used[hf] = used.get(hf, 0) + 1
+            if k == _CK.VAR_DECL:
+                if c.storage_class == ci.StorageClass.STATIC:
+                    self._global_var(c, rel, fi.key, local_globals)
+                else:
+                    kids = list(c.get_children())
+                    fn = _called_function(kids[-1]) if kids else None
+                    if fn:
+                        fi.local_calls.setdefault(c.spelling, []).append(fn)
+                stack.extend((ch, "read") for ch in c.get_children())
+                continue
+            if k == _CK.RETURN_STMT:
+                kids = list(c.get_children())
+                if kids:
+                    e = _strip(kids[0])
+                    if e is not None and e.kind == _CK.CALL_EXPR and e.referenced is not None:
+                        fi.returns.append("call:" + e.referenced.spelling)
+                    elif e is not None and e.kind == _CK.DECL_REF_EXPR and _is_local_var(e.referenced):
+                        fi.returns.append("var:" + e.referenced.spelling)
+                stack.extend((ch, "read") for ch in kids)
+                continue
+            if k == _CK.CALL_EXPR:
+                self._call(c, fi, rel, stack, main_rel, used)
+                continue
+            if k in (_CK.ASM_STMT, _CK.MS_ASM_STMT) or k.name == "GCC_ASM_STMT":
+                toks = " ".join(t.spelling for t in c.get_tokens()).lower()
+                if "cpsid" in toks:
+                    fi.lock_events.append((c.location.line, c.location.column, "enter"))
+                elif "cpsie" in toks:
+                    fi.lock_events.append((c.location.line, c.location.column, "exit"))
+                continue
+            if k == _CK.DECL_REF_EXPR:
+                ref = c.referenced
+                if ref is None:
+                    continue
+                if ref.kind == _CK.VAR_DECL:
+                    is_global = ref.semantic_parent is not None and ref.semantic_parent.kind == _CK.TRANSLATION_UNIT
+                    is_fstatic = ref.storage_class == ci.StorageClass.STATIC and not is_global
+                    if is_global or is_fstatic:
+                        acc = mode
+                        if mode == "arg":
+                            acc = "addr" if ref.type.kind in (ci.TypeKind.CONSTANTARRAY, ci.TypeKind.INCOMPLETEARRAY) else "read"
+                        fi.accesses.append(Access(ref.get_usr() or ref.spelling, fi.key, self.relfile(c.location.file) or rel,
+                                                  c.location.line, c.location.column, acc))
+                elif ref.kind == _CK.FUNCTION_DECL:
+                    # function used as a value (address taken, e.g. callback / task entry)
+                    self._taken_names.add(ref.spelling)
+                continue
+            if k == _CK.BINARY_OPERATOR:
+                ch = list(c.get_children())
+                if len(ch) == 2:
+                    op = self._op_token(c, ch[0])
+                    if op == "=":
+                        lhs = _strip(ch[0])
+                        if lhs is not None and lhs.kind == _CK.DECL_REF_EXPR and _is_local_var(lhs.referenced):
+                            fn = _called_function(ch[1])
+                            if fn:
+                                fi.local_calls.setdefault(lhs.referenced.spelling, []).append(fn)
+                        stack.append((ch[0], "write"))
+                        stack.append((ch[1], "read"))
+                    else:
+                        stack.append((ch[0], "read"))
+                        stack.append((ch[1], "read"))
+                    continue
+            if k == _CK.COMPOUND_ASSIGNMENT_OPERATOR:
+                ch = list(c.get_children())
+                if len(ch) == 2:
+                    stack.append((ch[0], "rmw"))
+                    stack.append((ch[1], "read"))
+                    continue
+            if k == _CK.UNARY_OPERATOR:
+                toks = [t.spelling for t in c.get_tokens()]
+                ch = list(c.get_children())
+                if toks and (toks[0] in ("++", "--") or toks[-1] in ("++", "--")):
+                    stack.extend((x, "rmw") for x in ch)
+                    continue
+                if toks and toks[0] == "&":
+                    stack.extend((x, "addr") for x in ch)
+                    continue
+                stack.extend((x, "read") for x in ch)
+                continue
+            if k == _CK.ARRAY_SUBSCRIPT_EXPR:
+                ch = list(c.get_children())
+                if len(ch) == 2:
+                    stack.append((ch[0], mode))
+                    stack.append((ch[1], "read"))
+                    continue
+            if k == _CK.MEMBER_REF_EXPR:
+                ch = list(c.get_children())
+                arrow = any(t.spelling == "->" for t in c.get_tokens())
+                stack.extend((x, "read" if arrow else mode) for x in ch)
+                continue
+            if k in transparent:
+                stack.extend((x, mode) for x in c.get_children())
+                continue
+            stack.extend((x, "read") for x in c.get_children())
+
+    @staticmethod
+    def _op_token(cur, lhs) -> str | None:
+        end = lhs.extent.end.offset
+        for t in cur.get_tokens():
+            if t.extent.start.offset >= end and t.kind == ci.TokenKind.PUNCTUATION:
+                return t.spelling
+        return None
+
+    def _call(self, c, fi: FunctionInfo, rel, stack, main_rel, used) -> None:
+        ref = c.referenced
+        children = list(c.get_children())
+        args = list(c.get_arguments())
+        line, col = c.location.line, c.location.column
+        site_file = self.relfile(c.location.file) or rel
+        if ref is not None and ref.kind == _CK.FUNCTION_DECL:
+            callee = ref.spelling
+            indirect = False
+            if main_rel == rel and ref.location.file is not None:
+                hf = self.relfile(ref.location.file)
+                if hf and hf != main_rel:
+                    used[hf] = used.get(hf, 0) + 1
+        else:
+            toks = [t.spelling for t in (children[0].get_tokens() if children else [])]
+            callee = "<indirect:" + "".join(toks)[:60] + ">"
+            indirect = True
+            # callee expression accesses (e.g. table[idx]())
+            if children:
+                stack.append((children[0], "read"))
+        arg_funcs, arg_texts = [], []
+        written = _split_call_args(c)
+        if written is not None and len(written) != len(args):
+            written = None  # call produced by a function-like macro: fall back to per-argument tokens
+        for i, a in enumerate(args):
+            if written is not None:
+                txt = written[i][:120]
+            else:
+                txt = " ".join(t.spelling for t in a.get_tokens())[:120]
+                if ";" in txt or "#" in txt:  # argument extent resolved into a macro definition
+                    txt = ""
+            arg_texts.append(txt)
+            for ch in a.walk_preorder():
+                if ch.kind == _CK.DECL_REF_EXPR and ch.referenced is not None and ch.referenced.kind == _CK.FUNCTION_DECL:
+                    arg_funcs.append(ch.referenced.spelling)
+            stack.append((a, "write" if (i == 0 and not indirect and callee in DEST_WRITERS) else "arg"))
+        site = CallSite(fi.key, callee, site_file, line, col, indirect, arg_funcs, arg_texts)
+        if indirect and children:
+            # resolve calls through constant function pointer tables
+            for ch in children[0].walk_preorder():
+                if ch.kind == _CK.DECL_REF_EXPR and ch.referenced is not None and ch.referenced.kind == _CK.VAR_DECL:
+                    usr = ch.referenced.get_usr()
+                    site.table_usr = usr
+        fi.calls.append(site)
+        if callee in LOCK_ENTER:
+            fi.lock_events.append((line, col, "enter"))
+        elif callee in LOCK_EXIT:
+            fi.lock_events.append((line, col, "exit"))
+        elif callee in LOCK_EXIT_AFTER_TAKE and any(e[2] == "enter" for e in fi.lock_events):
+            fi.lock_events.append((line, col, "exit"))
+
+    @staticmethod
+    def _compute_protection(fi: FunctionInfo) -> None:
+        if not fi.lock_events:
+            return
+        events = sorted(fi.lock_events)
+        for a in fi.accesses:
+            depth = 0
+            for (l, ccol, kind) in events:
+                if (l, ccol) > (a.line, a.column):
+                    break
+                depth = depth + 1 if kind == "enter" else max(0, depth - 1)
+            a.protected = depth > 0
+
+
+def build_code_model(project: Project, jobs: int = 4, progress=None, cancel=None) -> CodeModel:
+    model = CodeModel()
+    if not HAVE_LIBCLANG:
+        model.backend = "unavailable"
+        model.parse_errors.append("libclang python bindings are not installed")
+        return model
+    sys.setrecursionlimit(max(sys.getrecursionlimit(), 20000))
+    files = [f.rel for f in project.sources(headers=False)]
+    lock = threading.Lock()
+    local = threading.local()
+
+    def parse(rel: str):
+        if cancel is not None and cancel.is_set():
+            return rel, None, []
+        if not hasattr(local, "index"):
+            local.index = ci.Index.create()
+        try:
+            tu = local.index.parse(
+                str(project.root / rel), args=clang_args(project, rel),
+                options=ci.TranslationUnit.PARSE_DETAILED_PROCESSING_RECORD,
+            )
+        except ci.TranslationUnitLoadError as exc:
+            return rel, None, [f"{rel}: {exc}"]
+        errs = [f"{d.location.file}:{d.location.line}: {d.spelling}" for d in tu.diagnostics if d.severity >= ci.Diagnostic.Error][:5]
+        return rel, tu, errs
+
+    walker = _TUWalker(project, model, lock)
+    with ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
+        for i, (rel, tu, errs) in enumerate(ex.map(parse, files)):
+            if progress:
+                progress(i / max(1, len(files)), f"AST: {rel}")
+            model.parse_errors.extend(errs)
+            if tu is None:
+                continue
+            model.tu_count += 1
+            walker.walk_tu(tu, rel)
+            del tu
+    # address-taken functions (references can appear before the definition was walked)
+    for f in model.functions.values():
+        if f.name in walker._taken_names:
+            f.address_taken = True
+    for g in model.globals.values():
+        for fn in g.func_refs:
+            for k in model.name_index.get(fn, []):
+                model.functions[k].address_taken = True
+    # resolve indirect calls through function pointer tables
+    for f in model.functions.values():
+        for c in f.calls:
+            usr = c.table_usr
+            if c.indirect and usr and usr in model.globals:
+                c.targets = list(model.globals[usr].func_refs)
+    # module reference graph
+    for tu_file, headers in model.used_headers.items():
+        src_mod = project.module_of(tu_file)
+        for h, n in headers.items():
+            dst_mod = project.module_of(h)
+            if dst_mod != src_mod and (not project.is_third_party(h)):
+                model.module_refs[(src_mod, dst_mod)] = model.module_refs.get((src_mod, dst_mod), 0) + n
+    log.info("code model: %d functions, %d globals, %d TUs", len(model.functions), len(model.globals), model.tu_count)
+    return model
+
+
+_MODEL_LOCK = threading.Lock()
+
+
+def get_code_model(ctx) -> CodeModel:
+    """Build the code model once per analysis run (thread safe, lazy)."""
+    with _MODEL_LOCK:
+        model = ctx.shared.get("code_model")
+        if model is None:
+            model = build_code_model(
+                ctx.project, jobs=ctx.jobs,
+                progress=lambda pct, msg: ctx.progress("architecture", pct * 0.5, msg),
+                cancel=ctx.cancel_event,
+            )
+            ctx.shared["code_model"] = model
+        return model

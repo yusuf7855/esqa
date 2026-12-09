@@ -1,0 +1,585 @@
+# Standards compliance catalogue.
+#
+# For every standard: scope, applicability to embedded C firmware, how much of it
+# can be automated, and the concrete checks esqa evaluates. Check types:
+#
+#   findings  - passes when the number of *active* (not suppressed, not dismissed,
+#               first-party) findings matching the selector is <= max (default 0)
+#   metric    - compares a run metric (dotted path in RunResult.metrics) against a value
+#               ($thresholds.<name> refers to esqa.yml thresholds)
+#   analyzer  - evidence that an analysis activity was performed (analyzer ran OK)
+#   manual    - cannot be decided by a tool; needs a recorded human review
+#               (stored per project in the UI / API with reviewer, date and comment)
+#
+# Clause references are given for orientation. They follow the published
+# editions named in 'edition'; verify them against the licensed copy used by
+# your project, and note that automated results never prove compliance on
+# their own (see 'disclaimer').
+
+disclaimer: >-
+  Otomatik analiz sonuçları bir standarda uygunluğu tek başına kanıtlamaz. Araçlar kuralların yalnızca
+  karar verilebilir (decidable) kısmını denetler; süreç, dokümantasyon, gereksinim izlenebilirliği,
+  bağımsız doğrulama ve sapma (deviation) onayları gibi gereklilikler insan incelemesi ve kayıtlı kanıt
+  gerektirir. Bu rapor bir değerlendirme kanıtıdır, sertifikasyon veya uygunluk beyanı değildir.
+
+standards:
+  - id: MISRA-C:2012
+    name: MISRA C:2012
+    edition: "MISRA C:2012 (3rd edition, 1st revision) + Amendment 2-4 / MISRA C:2023; MISRA Compliance:2020"
+    domain: Güvenlik-kritik gömülü C kodlama kuralları
+    scope: >-
+      Kritik sistemlerde C dilinin güvenli bir alt kümesini tanımlar: tanımsız/belirsiz davranışlardan kaçınma,
+      tip güvenliği, kontrol akışı, işaretçi ve bellek kullanımı, standart kütüphane kısıtları. Kurallar
+      Mandatory / Required / Advisory olarak sınıflandırılır; Directive'ler kısmen karar verilemezdir.
+    applicability: >-
+      Otomotiv dışında demiryolu (EN 50716), savunma ve endüstriyel (IEC 61508) projelerde kodlama standardı olarak
+      fiilen zorunludur. STM32/FreeRTOS uygulama koduna doğrudan uygulanır; üçüncü taraf kod (HAL, RTOS) için
+      MISRA Compliance:2020 'adopted code' süreci uygulanır.
+    automation: partial
+    automation_note: >-
+      Rule'ların çoğu statik olarak karar verilebilir ve cppcheck MISRA eklentisi + clang-tidy/gcc ile denetlenir.
+      Directive'ler (ör. Dir 4.1 çalışma zamanı hatalarını en aza indirme) ve 'undecidable' kurallar araç sonucu
+      ile kısmen desteklenir, nihai karar insan incelemesidir. Uygunluk beyanı için Guideline Enforcement Plan,
+      sapma kayıtları ve Guideline Compliance Summary gerekir (MISRA Compliance:2020).
+    checks:
+      - id: misra.mandatory
+        title: Mandatory kural ihlali yok
+        clause: "MISRA Compliance:2020 §4 (Mandatory guidelines may not be deviated)"
+        type: findings
+        select: { kinds: [misra], misra_categories: [Mandatory] }
+      - id: misra.required
+        title: Required kural ihlalleri sapma kaydı ile kapatılmış
+        clause: "MISRA Compliance:2020 §5 (deviation records for Required guidelines)"
+        type: findings
+        select: { kinds: [misra], misra_categories: [Required] }
+      - id: misra.advisory
+        title: Advisory kural ihlalleri gözden geçirilmiş
+        clause: "MISRA Compliance:2020 §6 (Advisory - disapplied or followed)"
+        type: findings
+        select: { kinds: [misra], misra_categories: [Advisory] }
+        severity_on_fail: warning
+      - id: misra.dir4.1
+        title: "Dir 4.1: çalışma zamanı hatası riski (taşma, sıfıra bölme, NULL, sınır dışı erişim)"
+        clause: "Dir 4.1"
+        type: findings
+        select: { kinds: [buffer-overflow, out-of-bounds, null-dereference, division-by-zero, integer-overflow, shift-overflow, uninitialized, use-after-free, double-free] }
+      - id: misra.dir4.12
+        title: "Dir 4.12: dinamik bellek tahsisi kullanılmamalı"
+        clause: "Dir 4.12 / Rule 21.3"
+        type: findings
+        select: { rules: ["misra-c2012-21.3", "esqa:mem.mismatched-dealloc"] }
+      - id: misra.rule17.2
+        title: "Rule 17.2: doğrudan/dolaylı özyineleme yok"
+        clause: "Rule 17.2"
+        type: findings
+        select: { kinds: [recursion] }
+      - id: misra.rule2.1
+        title: "Rule 2.1/2.2: erişilemeyen ve ölü kod yok"
+        clause: "Rule 2.1, 2.2"
+        type: findings
+        select: { kinds: [dead-code, unused-function, always-false] }
+        severity_on_fail: warning
+      - id: misra.gep
+        title: Guideline Enforcement Plan (hangi aracın hangi kuralı denetlediği) belgelenmiş
+        clause: "MISRA Compliance:2020 §3.2"
+        type: manual
+      - id: misra.deviations
+        title: Sapma kayıtları gerekçe, risk ve onay ile kayıtlı
+        clause: "MISRA Compliance:2020 §4.2"
+        type: manual
+      - id: misra.adopted
+        title: Üçüncü taraf (adopted) kod için uygunluk değerlendirmesi yapılmış
+        clause: "MISRA Compliance:2020 §3.5"
+        type: manual
+
+  - id: CERT-C
+    name: SEI CERT C Coding Standard
+    edition: "SEI CERT C Coding Standard, 2016 Edition (+ wiki updates)"
+    domain: Güvenli kodlama
+    scope: >-
+      Güvenlik açıklarına yol açan C programlama hatalarını önlemeye yönelik kurallar (rules) ve öneriler
+      (recommendations). Her kural için önem, olasılık ve giderme maliyetinden türetilen öncelik (L1-L3) verilir.
+    applicability: >-
+      Ağ/seri protokol işleyen, kriptografi kullanan veya saha güncellemesi alan tüm gömülü yazılımlar için
+      uygundur. MISRA ile birlikte kullanılır: MISRA güvenilirliği, CERT C güvenliği hedefler.
+    automation: partial
+    automation_note: >-
+      Bellek güvenliği (ARR, STR, MEM), tamsayı (INT), ifade (EXP) kurallarının büyük kısmı statik analizle
+      (clang-tidy cert-*, cppcheck, gcc -fanalyzer, semgrep taint) denetlenir. Eşzamanlılık (CON) ve hata
+      yönetimi (ERR) kurallarının bir kısmı veri akışı / bağlam bilgisi gerektirir ve kısmen otomatiktir.
+    checks:
+      - id: cert.arr30
+        title: "ARR30-C / STR31-C: dizi ve tampon sınırları aşılmıyor"
+        clause: "ARR30-C, ARR38-C, STR31-C"
+        type: findings
+        select: { kinds: [buffer-overflow, out-of-bounds, unterminated-string] }
+      - id: cert.int30
+        title: "INT30/31/32-C: tamsayı taşması ve dönüşüm hatası yok"
+        clause: "INT30-C, INT31-C, INT32-C, INT34-C"
+        type: findings
+        select: { kinds: [integer-overflow, integer-conversion, shift-overflow], min_severity: medium }
+      - id: cert.mem30
+        title: "MEM30/31/34-C: serbest bırakılmış bellek kullanılmıyor, çift free yok, uyumsuz free yok"
+        clause: "MEM30-C, MEM31-C, MEM34-C"
+        type: findings
+        select: { kinds: [use-after-free, double-free, mismatched-dealloc, memory-leak, dangling-pointer] }
+      - id: cert.exp33
+        title: "EXP33/34-C: başlatılmamış değer ve NULL işaretçi kullanımı yok"
+        clause: "EXP33-C, EXP34-C"
+        type: findings
+        select: { kinds: [uninitialized, null-dereference] }
+      - id: cert.fio30
+        title: "FIO30-C: kullanıcı girdisi format dizgisi olarak kullanılmıyor"
+        clause: "FIO30-C"
+        type: findings
+        select: { kinds: [format-string] }
+      - id: cert.msc24
+        title: "MSC24-C / STR07-C: kullanımdan kaldırılmış/güvensiz fonksiyonlar kullanılmıyor"
+        clause: "MSC24-C, STR07-C"
+        type: findings
+        select: { kinds: [insecure-api] }
+      - id: cert.msc30
+        title: "MSC30/32-C: güvenlik amaçlı rand() kullanılmıyor"
+        clause: "MSC30-C, MSC32-C"
+        type: findings
+        select: { kinds: [weak-random] }
+      - id: cert.con
+        title: "CON32/CON43-C: paylaşılan veriye eşzamanlı erişim korunuyor"
+        clause: "CON32-C, CON43-C, SIG31-C"
+        type: findings
+        select: { kinds: [race-condition, missing-volatile] }
+      - id: cert.err33
+        title: "ERR33-C: standart/HAL fonksiyon dönüş değerleri kontrol ediliyor"
+        clause: "ERR33-C"
+        type: findings
+        select: { kinds: [unchecked-return] }
+        severity_on_fail: warning
+      - id: cert.review
+        title: Statik olarak denetlenemeyen kurallar için kod incelemesi (checklist) yapılmış
+        clause: "CERT C – recommendations / non-decidable rules"
+        type: manual
+
+  - id: CWE
+    name: Common Weakness Enumeration (CWE)
+    edition: "CWE 4.x – CWE Top 25 Most Dangerous Software Weaknesses (2024), CWE-658 (C view)"
+    domain: Yazılım zayıflık sınıflandırması
+    scope: >-
+      Yazılım ve donanım zayıflıklarının ortak sözlüğü. Bir uygunluk standardı değil, bulguların sınıflandırılması,
+      önceliklendirilmesi ve araçlar arası karşılaştırılması için referans taksonomidir.
+    applicability: >-
+      Tüm bulgular CWE kimliği ile etiketlenir; IEC 62443-4-1 SVV-3 ve risk analizi için ortak dil sağlar.
+      Gömülü sistemlerde özellikle bellek güvenliği (CWE-787/125/416/476), tamsayı (CWE-190) ve
+      gizli bilgi (CWE-798) sınıfları kritiktir.
+    automation: full
+    automation_note: CWE eşlemesi otomatiktir; Top 25 kapsamındaki aktif bulgu sayısı izlenir.
+    checks:
+      - id: cwe.top25-memory
+        title: "Top 25 bellek güvenliği zayıflıkları yok (CWE-787, 125, 416, 476, 119)"
+        clause: "CWE Top 25 2024"
+        type: findings
+        select: { cwe: [787, 125, 416, 476, 119, 120, 121, 122] }
+      - id: cwe.top25-int
+        title: "Tamsayı taşması yok (CWE-190)"
+        clause: "CWE Top 25 2024"
+        type: findings
+        select: { cwe: [190, 191] }
+      - id: cwe.top25-input
+        title: "Girdi doğrulama eksikliği yok (CWE-20, CWE-1284)"
+        clause: "CWE Top 25 2024"
+        type: findings
+        select: { cwe: [20, 1284, 129] }
+      - id: cwe.top25-cred
+        title: "Gömülü kimlik bilgisi / anahtar yok (CWE-798, CWE-321)"
+        clause: "CWE Top 25 2024"
+        type: findings
+        select: { cwe: [798, 321, 259] }
+      - id: cwe.top25-race
+        title: "Yarış durumu yok (CWE-362)"
+        clause: "CWE Top 25 2024"
+        type: findings
+        select: { cwe: [362, 366, 367] }
+      - id: cwe.critical
+        title: Kritik önemde CWE sınıflı açık bulgu yok
+        clause: "-"
+        type: findings
+        select: { categories: [security], min_severity: critical }
+
+  - id: ISO-IEC-12207
+    name: ISO/IEC/IEEE 12207 – Yazılım yaşam döngüsü süreçleri
+    edition: "ISO/IEC/IEEE 12207:2017"
+    domain: Yazılım yaşam döngüsü süreçleri
+    scope: >-
+      Yazılım sistemlerinin edinimi, geliştirilmesi, işletimi, bakımı ve kullanımdan kaldırılması için süreç
+      çerçevesi (anlaşma, organizasyonel, teknik yönetim ve teknik süreçler).
+    applicability: >-
+      Proje süreç tanımının referansıdır; AQAP-2210 ve EN 50716 süreç gereksinimleriyle eşlenir. Ürün kodunun
+      değil, sürecin özelliğidir; araç doğrulama (verification), konfigürasyon yönetimi ve ölçüm süreçlerine
+      kanıt üretir.
+    automation: evidence
+    automation_note: >-
+      Süreç uygunluğu otomatik doğrulanamaz. esqa; doğrulama (6.4.9), konfigürasyon yönetimi (6.3.5),
+      ölçüm (6.3.7) ve kalite güvence (6.3.8) süreçleri için izlenebilir kanıt (commit'e bağlı analiz
+      kayıtları, metrik trendleri, kalite kapısı sonuçları) üretir.
+    checks:
+      - id: 12207.verification
+        title: "6.4.9 Doğrulama: statik analiz her değişiklikte uygulanıyor"
+        clause: "6.4.9 Verification process"
+        type: analyzer
+        analyzers: [cppcheck, gcc, clang_tidy]
+      - id: 12207.cm
+        title: "6.3.5 Konfigürasyon yönetimi: analiz bir sürüm kontrol revizyonuna bağlı"
+        clause: "6.3.5 Configuration management process"
+        type: metric
+        metric: git.is_repo
+        op: "=="
+        value: true
+      - id: 12207.measurement
+        title: "6.3.7 Ölçüm: kalite metrikleri toplanıyor (karmaşıklık, tekrar, bellek)"
+        clause: "6.3.7 Measurement process"
+        type: analyzer
+        analyzers: [complexity, duplication]
+      - id: 12207.qa
+        title: "6.3.8 Kalite güvence: kalite kapısı tanımlı ve uygulanıyor"
+        clause: "6.3.8 Quality assurance process"
+        type: metric
+        metric: quality_gate.enabled
+        op: "=="
+        value: true
+      - id: 12207.architecture
+        title: "6.4.4 Mimari tanımı: döngüsel modül bağımlılığı yok"
+        clause: "6.4.4 Architecture definition process"
+        type: findings
+        select: { rules: ["esqa:arch.module-cycle", "esqa:arch.include-cycle"] }
+        severity_on_fail: warning
+      - id: 12207.plans
+        title: Süreç planları (SDP, doğrulama planı, CM planı) tanımlı ve uygulanıyor
+        clause: "6.3.1 Project planning process"
+        type: manual
+
+  - id: ISO-IEC-25010
+    name: ISO/IEC 25010 – Ürün kalite modeli
+    edition: "ISO/IEC 25010:2023 (SQuaRE)"
+    domain: Yazılım ürün kalitesi modeli
+    scope: >-
+      Ürün kalitesini 9 karakteristik ile tanımlar: işlevsel uygunluk, performans verimliliği, uyumluluk,
+      etkileşim yeteneği, güvenilirlik, güvenlik, bakım yapılabilirlik, esneklik ve emniyet (safety).
+    applicability: >-
+      Kalite hedeflerinin ve metriklerin sınıflandırılması için kullanılır. esqa skor bileşenleri bu modele
+      eşlenmiştir: bakım yapılabilirlik (modülerlik, analiz edilebilirlik, değiştirilebilirlik), performans
+      verimliliği (kaynak kullanımı), güvenlik (bütünlük, gizlilik) ve güvenilirlik (hatasızlık).
+    automation: partial
+    automation_note: >-
+      Bakım yapılabilirlik ve kaynak kullanımı ölçütleri statik olarak ölçülebilir. İşlevsel uygunluk,
+      etkileşim yeteneği ve uyumluluk test ve gereksinim analizi gerektirir.
+    checks:
+      - id: 25010.analysability
+        title: "Bakım yapılabilirlik / analiz edilebilirlik: en yüksek CCN eşiğin altında"
+        clause: "Maintainability – Analysability"
+        type: metric
+        metric: complexity.max_ccn
+        op: "<="
+        value: $thresholds.ccn_error
+      - id: 25010.modifiability
+        title: "Bakım yapılabilirlik / değiştirilebilirlik: kod tekrarı %5'in altında"
+        clause: "Maintainability – Modifiability"
+        type: metric
+        metric: duplication.duplication_pct
+        op: "<="
+        value: 5
+      - id: 25010.modularity
+        title: "Bakım yapılabilirlik / modülerlik: döngüsel bağımlılık yok"
+        clause: "Maintainability – Modularity"
+        type: findings
+        select: { kinds: [circular-dependency] }
+      - id: 25010.resource
+        title: "Performans verimliliği / kaynak kullanımı: RAM kullanımı eşik altında"
+        clause: "Performance efficiency – Resource utilization"
+        type: metric
+        metric: memory.ram.pct
+        op: "<="
+        value: $thresholds.ram_warning_pct
+      - id: 25010.resource-flash
+        title: "Performans verimliliği / kapasite: Flash kullanımı eşik altında"
+        clause: "Performance efficiency – Capacity"
+        type: metric
+        metric: memory.flash.pct
+        op: "<="
+        value: $thresholds.flash_warning_pct
+      - id: 25010.faultlessness
+        title: "Güvenilirlik / hatasızlık: yüksek önemde açık hata yok"
+        clause: "Reliability – Faultlessness"
+        type: findings
+        select: { categories: [quality, memory], min_severity: high }
+      - id: 25010.integrity
+        title: "Güvenlik / bütünlük ve gizlilik: yüksek önemde açık güvenlik bulgusu yok"
+        clause: "Security – Integrity, Confidentiality"
+        type: findings
+        select: { categories: [security], min_severity: high }
+      - id: 25010.functional
+        title: İşlevsel uygunluk, uyumluluk ve etkileşim yeteneği test ile doğrulanmış
+        clause: "Functional suitability, Compatibility, Interaction capability"
+        type: manual
+
+  - id: EN-50716
+    name: EN 50716 – Demiryolu uygulamaları, yazılım geliştirme gereksinimleri
+    edition: "EN 50716:2023 (EN 50128:2011 ve EN 50657:2017 yerine)"
+    domain: Demiryolu emniyet yazılımı
+    scope: >-
+      Demiryolu kontrol/koruma ve araç üstü yazılımları için yazılım emniyet bütünlük seviyesine (Basic
+      Integrity, SIL1-SIL4) göre süreç, teknik ve araç gereksinimleri. Ek A tabloları teknikleri seviye bazında
+      'M' (zorunlu), 'HR' (şiddetle önerilir), 'R' (önerilir) olarak belirler.
+    applicability: >-
+      Demiryolu projelerinde (ör. sinyalizasyon, araç üstü kontrol) doğrudan zorunludur. Kodlama standardı
+      (Tablo A.12), statik analiz (Tablo A.19), modüler yaklaşım ve tasarım/kodlama kuralları tekniklerini
+      kapsayan kanıtlar esqa tarafından üretilir.
+    automation: partial
+    automation_note: >-
+      Kodlama standardı uygulaması, statik analiz, karmaşıklık ve özyineleme/dinamik bellek kısıtları
+      otomatik kanıtlanabilir. Yazılım emniyet planı, bağımsız doğrulama rolleri, araç sınıflandırması (T1-T3)
+      ve gereksinim izlenebilirliği manuel/süreç kanıtı gerektirir. Tablo numaraları EN 50128:2011 Ek A yapısını
+      izler; kullandığınız EN 50716 baskısı ile doğrulayın.
+    checks:
+      - id: en50716.coding-standard
+        title: "Kodlama standardı (MISRA C) uygulanıyor, zorunlu kural ihlali yok"
+        clause: "Ek A – Tablo A.4 / A.12 (Coding standards)"
+        type: findings
+        select: { kinds: [misra], misra_categories: [Mandatory, Required] }
+      - id: en50716.static-analysis
+        title: Statik analiz (kontrol akışı / veri akışı) uygulanıyor
+        clause: "Ek A – Tablo A.5 / A.19 (Static analysis)"
+        type: analyzer
+        analyzers: [cppcheck, gcc, clang_tidy]
+      - id: en50716.no-dynamic
+        title: Dinamik bellek kullanımı yok / kontrollü
+        clause: "Ek A – Tablo A.12 (Coding standards: no dynamic objects)"
+        type: findings
+        select: { rules: ["misra-c2012-21.3", "esqa:mem.mismatched-dealloc"], kinds: [memory-leak, use-after-free, double-free] }
+      - id: en50716.no-recursion
+        title: Özyineleme kullanılmıyor
+        clause: "Ek A – Tablo A.12 (limited use of recursion)"
+        type: findings
+        select: { kinds: [recursion] }
+      - id: en50716.complexity
+        title: Modül karmaşıklığı ve boyutu sınırlı (modüler yaklaşım)
+        clause: "Ek A – Tablo A.20 / A.23 (Modular approach, component size)"
+        type: findings
+        select: { rules: ["esqa:complexity.ccn", "esqa:complexity.length", "esqa:complexity.params"], min_severity: high }
+        severity_on_fail: warning
+      - id: en50716.resources
+        title: Kaynak (bellek/stack) kullanımı analiz edilmiş ve sınırlar içinde
+        clause: "Ek A – Tablo A.18 (performance / resource analysis)"
+        type: findings
+        select: { kinds: [task-stack-overflow, excessive-stack, memory-budget], min_severity: high }
+      - id: en50716.tool-qualification
+        title: Kullanılan araçlar sınıflandırılmış (T1/T2/T3) ve gerekçelendirilmiş
+        clause: "§6.7 Support tools and languages"
+        type: manual
+      - id: en50716.verification-report
+        title: Yazılım doğrulama raporu bağımsız doğrulayıcı tarafından onaylanmış
+        clause: "§6.2 Software verification"
+        type: manual
+
+  - id: EN-50126
+    name: EN 50126 – Demiryolu RAMS
+    edition: "EN 50126-1:2017, EN 50126-2:2017"
+    domain: Güvenilirlik, Kullanılabilirlik, Bakım Yapılabilirlik ve Emniyet (RAMS)
+    scope: >-
+      Sistem yaşam döngüsü boyunca RAMS yönetimi: tehlike analizi, risk değerlendirmesi, emniyet gereksinimleri,
+      SIL tahsisi, emniyet kanıtı (safety case). Yazılım gereksinimleri EN 50716'ya devredilir.
+    applicability: >-
+      Sistem seviyesi standarttır; yazılım analizi RAMS kanıt dosyasına katkı sağlar (güvenilirliği etkileyen
+      hatalar, kaynak marjları, tehlikeli fonksiyonlarda hata kaydı).
+    automation: evidence
+    automation_note: >-
+      Tehlike kaydı (hazard log), risk analizi ve emniyet kanıtı manueldir. esqa; güvenilirliği etkileyen
+      yazılım hataları ve kaynak marjları için kanıt üretir.
+    checks:
+      - id: en50126.reliability
+        title: Güvenilirliği etkileyen kritik yazılım hatası yok (çökme, taşma, kilitlenme riski)
+        clause: "EN 50126-1 §7 (RAMS requirements) – yazılım katkısı"
+        type: findings
+        select: { kinds: [buffer-overflow, out-of-bounds, null-dereference, task-stack-overflow, race-condition, division-by-zero, use-after-free, double-free], min_severity: high }
+      - id: en50126.margins
+        title: Bellek ve stack marjları tanımlı sınırlar içinde
+        clause: "EN 50126-2 (safety margins)"
+        type: findings
+        select: { kinds: [task-stack-overflow, memory-budget, excessive-stack] }
+        severity_on_fail: warning
+      - id: en50126.hazard-log
+        title: Yazılım kaynaklı tehlikeler hazard log'a işlenmiş
+        clause: "EN 50126-1 §7.4 / §8 (hazard log)"
+        type: manual
+
+  - id: IEC-61508
+    name: IEC 61508-3 – Fonksiyonel emniyet, yazılım gereksinimleri
+    edition: "IEC 61508-3:2010"
+    domain: Elektrik/elektronik/programlanabilir emniyet sistemleri
+    scope: >-
+      Emniyetle ilgili yazılımın yaşam döngüsü, SIL'e bağlı teknik ve ölçüler (Ek A ve Ek B tabloları),
+      doğrulama ve fonksiyonel emniyet değerlendirmesi.
+    applicability: >-
+      Endüstriyel ve savunma emniyet fonksiyonları için temel standarttır (EN 50716, ISO 26262 türetilmiştir).
+      Tablo B.1 (tasarım ve kodlama standartları), B.8 (statik analiz) ve B.9 (modüler yaklaşım) teknikleri
+      doğrudan otomatik kanıt ile desteklenir.
+    automation: partial
+    automation_note: >-
+      Kodlama kısıtları (dinamik nesne yok, sınırlı işaretçi/özyineleme/kesme kullanımı), statik analiz ve
+      modül büyüklüğü sınırları otomatik denetlenir. Emniyet gereksinim spesifikasyonu, yazılım emniyet
+      doğrulama planı ve fonksiyonel emniyet değerlendirmesi manueldir.
+    checks:
+      - id: 61508.b1-coding-standard
+        title: "Kodlama standardı kullanımı (Tablo B.1-1)"
+        clause: "Tablo A.4 / B.1 madde 1"
+        type: findings
+        select: { kinds: [misra], misra_categories: [Mandatory] }
+      - id: 61508.b1-dynamic
+        title: "Dinamik nesne/değişken yok (Tablo B.1-2, B.1-3)"
+        clause: "Tablo B.1 madde 2, 3"
+        type: findings
+        select: { rules: ["misra-c2012-21.3", "esqa:mem.mismatched-dealloc", "esqa:stack.dynamic"], kinds: [vla] }
+      - id: 61508.b1-recursion
+        title: "Sınırlı özyineleme (Tablo B.1-6)"
+        clause: "Tablo B.1 madde 6"
+        type: findings
+        select: { kinds: [recursion] }
+      - id: 61508.b1-interrupts
+        title: "Kesme kullanımı sınırlı ve güvenli (Tablo B.1-4)"
+        clause: "Tablo B.1 madde 4"
+        type: findings
+        select: { rules: ["esqa:conc.*"] }
+      - id: 61508.b1-pointers
+        title: "Sınırlı işaretçi kullanımı ve işaretçi hataları yok (Tablo B.1-5)"
+        clause: "Tablo B.1 madde 5"
+        type: findings
+        select: { kinds: [null-dereference, use-after-free, dangling-pointer, double-free, mismatched-dealloc] }
+      - id: 61508.b1-conversion
+        title: "Otomatik tip dönüşümü yok (Tablo B.1-8)"
+        clause: "Tablo B.1 madde 8"
+        type: findings
+        select: { kinds: [integer-conversion, sign-compare] }
+        severity_on_fail: warning
+      - id: 61508.b8-static
+        title: "Statik analiz: kontrol akışı, veri akışı, çalışma zamanı hata davranışı (Tablo B.8)"
+        clause: "Tablo A.9 / B.8"
+        type: analyzer
+        analyzers: [gcc, clang_tidy, cppcheck]
+      - id: 61508.b9-modular
+        title: "Modüler yaklaşım: modül boyutu ve parametre sayısı sınırlı (Tablo B.9)"
+        clause: "Tablo B.9 madde 1, 3"
+        type: findings
+        select: { rules: ["esqa:complexity.length", "esqa:complexity.params", "esqa:complexity.ccn"], min_severity: high }
+        severity_on_fail: warning
+      - id: 61508.wcet
+        title: Çalışma süresi (WCET) ve kaynak analizi değerlendirilmiş
+        clause: "Tablo B.8 madde 'worst-case execution time analysis'"
+        type: manual
+      - id: 61508.fsa
+        title: Fonksiyonel emniyet değerlendirmesi ve doğrulama planı mevcut
+        clause: "IEC 61508-1 §8, IEC 61508-3 §7.9"
+        type: manual
+
+  - id: AQAP-2210
+    name: AQAP-2210 – NATO yazılım kalite güvence ek gereksinimleri
+    edition: "AQAP-2210 Ed. A (AQAP-2110 eki)"
+    domain: Savunma yazılım kalite güvencesi
+    scope: >-
+      AQAP-2110 kalite sistemine ek olarak yazılım için: yazılım geliştirme planı, yazılım kalite güvence planı,
+      konfigürasyon yönetimi, doğrulama/geçerleme, problem raporlama ve düzeltici faaliyet, metrikler, araçların
+      ve COTS/üçüncü taraf yazılımın kontrolü.
+    applicability: >-
+      Savunma sözleşmelerinde tedarikçi yazılım süreçlerine uygulanır. Araç çıktıları; doğrulama kayıtları,
+      metrikler, konfigürasyon kontrolü ve üçüncü taraf bileşen envanteri (SBOM) için kanıt olarak kullanılır.
+    automation: evidence
+    automation_note: >-
+      Planlar ve süreç uygulaması manueldir. esqa; commit'e bağlı izlenebilir analiz kayıtları, metrik trendleri,
+      problem (bulgu) takibi/triage ve üçüncü taraf bileşen envanteri üretir.
+    checks:
+      - id: aqap.verification-records
+        title: Doğrulama kayıtları izlenebilir (analiz bir revizyona bağlı)
+        clause: "Doğrulama ve geçerleme kayıtları"
+        type: metric
+        metric: git.is_repo
+        op: "=="
+        value: true
+      - id: aqap.metrics
+        title: Yazılım ürün metrikleri toplanıyor
+        clause: "Yazılım metrikleri"
+        type: analyzer
+        analyzers: [complexity, duplication, memory]
+      - id: aqap.cots
+        title: COTS / üçüncü taraf yazılım envanteri (SBOM) çıkarılmış
+        clause: "Üçüncü taraf / COTS yazılım kontrolü"
+        type: analyzer
+        analyzers: [sbom]
+      - id: aqap.problem-reporting
+        title: Kritik bulgular kapatılmış veya düzeltici faaliyete bağlanmış
+        clause: "Problem raporlama ve düzeltici faaliyet"
+        type: findings
+        select: { min_severity: critical }
+      - id: aqap.plans
+        title: SDP, SQAP ve SCMP mevcut ve onaylı
+        clause: "Yazılım geliştirme / kalite güvence / konfigürasyon yönetimi planları"
+        type: manual
+
+  - id: IEC-62443
+    name: IEC 62443-4-1 / 4-2 – Endüstriyel otomasyon siber güvenliği
+    edition: "IEC 62443-4-1:2018, IEC 62443-4-2:2019"
+    domain: Ürün geliştirme yaşam döngüsü güvenliği ve bileşen güvenlik gereksinimleri
+    scope: >-
+      4-1: güvenli ürün geliştirme süreci (SM, SR, SD, SI, SVV, DM, SUM, SG pratikleri). 4-2: gömülü cihaz dahil
+      bileşenlerin teknik güvenlik gereksinimleri (CR/EDR; kimlik doğrulama, bütünlük, girdi doğrulama,
+      kriptografi, kaynak yönetimi).
+    applicability: >-
+      Endüstriyel kontrol sistemlerine bağlanan gömülü cihazlar (PLC, RTU, sensör ağ geçitleri) için.
+      Güvenli kodlama (SI-2), güvenlik doğrulama testleri (SVV-1..3) ve üçüncü taraf bileşen yönetimi (SM-9)
+      kanıtları otomatik üretilebilir.
+    automation: partial
+    automation_note: >-
+      SI-1/SI-2 (güvenli uygulama incelemesi, güvenli kodlama standardı), SVV-3 (bilinen zafiyet taraması) ve
+      4-2 CR 1.5 / 3.5 / 4.3 gereksinimlerine ait kod seviyesindeki ihlaller otomatik tespit edilir. Tehdit
+      modelleme (SR-2), penetrasyon testi (SVV-4) ve güvenlik güncelleme süreci (SUM) manueldir.
+    checks:
+      - id: 62443.si2
+        title: "SI-2: güvenli kodlama standardı uygulanıyor (yüksek önemde güvenlik ihlali yok)"
+        clause: "4-1 SI-2 Secure coding standards"
+        type: findings
+        select: { categories: [security], min_severity: high, exclude_kinds: [vulnerable-dependency, secret, hardcoded-credential] }
+      - id: 62443.svv3
+        title: "SVV-3 / SM-9: üçüncü taraf bileşenlerde bilinen zafiyet yok"
+        clause: "4-1 SVV-3 Vulnerability testing, SM-9 Externally provided components"
+        type: findings
+        select: { kinds: [vulnerable-dependency], min_severity: medium }
+      - id: 62443.cr15
+        title: "CR 1.5: kod içinde sabit kimlik bilgisi / anahtar yok"
+        clause: "4-2 CR 1.5 Authenticator management"
+        type: findings
+        select: { kinds: [secret, hardcoded-credential] }
+      - id: 62443.cr35
+        title: "CR 3.5: dış girdiler (protokol çerçeveleri) doğrulanıyor"
+        clause: "4-2 CR 3.5 Input validation"
+        type: findings
+        select: { kinds: [tainted-data, unchecked-input], cwe: [20, 1284, 129] }
+      - id: 62443.cr43
+        title: "CR 4.3: güçlü kriptografi ve güvenli rastgele sayı kullanımı"
+        clause: "4-2 CR 4.3 Use of cryptography"
+        type: findings
+        select: { kinds: [weak-crypto, weak-random, timing-attack] }
+      - id: 62443.cr72
+        title: "CR 7.2: kaynak yönetimi (bellek/stack tükenmesine karşı koruma)"
+        clause: "4-2 CR 7.2 Resource management"
+        type: findings
+        select: { kinds: [task-stack-overflow, memory-budget], rules: ["esqa:rtos.cfg-*", "esqa:rtos.heap-budget"] }
+      - id: 62443.sbom
+        title: "SM-9: dış bileşen envanteri (SBOM) mevcut"
+        clause: "4-1 SM-9"
+        type: analyzer
+        analyzers: [sbom]
+      - id: 62443.secrets-scan
+        title: "SI-1: depo gizli bilgi taraması yapılıyor"
+        clause: "4-1 SI-1 Security implementation review"
+        type: analyzer
+        analyzers: [gitleaks]
+      - id: 62443.threat-model
+        title: "SR-2 / SVV-4: tehdit modeli ve penetrasyon testi yapılmış"
+        clause: "4-1 SR-2 Threat model, SVV-4 Penetration testing"
+        type: manual

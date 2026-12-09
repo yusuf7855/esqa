@@ -1,0 +1,525 @@
+"""Command line interface.
+
+Exit codes (stable, used by CI integrations):
+  0  analysis completed and quality gate passed (or gate not enforced)
+  1  quality gate failed
+  2  analysis failed / invalid usage
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import stat
+import sys
+import textwrap
+from pathlib import Path
+
+from . import __version__
+
+EXIT_OK, EXIT_GATE, EXIT_ERROR = 0, 1, 2
+FORMATS = ("json", "html", "pdf", "sarif", "gitlab", "junit", "cyclonedx", "csv", "md")
+_EXT = {"json": "esqa.json", "html": "html", "pdf": "pdf", "sarif": "sarif", "gitlab": "gl-code-quality.json",
+        "junit": "junit.xml", "cyclonedx": "cdx.json", "csv": "csv", "md": "md"}
+
+
+def _c(code: str, text: str) -> str:
+    if not sys.stdout.isatty() or os.environ.get("NO_COLOR"):
+        return text
+    return f"\033[{code}m{text}\033[0m"
+
+
+SEV_CODE = {"critical": "1;31", "high": "31", "medium": "33", "low": "34", "info": "90"}
+
+
+def _store(args):
+    if getattr(args, "no_store", False):
+        return None
+    from .storage.db import Store
+
+    return Store(args.db)
+
+
+# --------------------------------------------------------------------------- report writing
+def write_reports(run, gate, formats: list[str], out_dir: Path, basename: str | None = None) -> list[Path]:
+    from .reporting import exporters as ex
+    from .reporting.html import render_html, render_pdf
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    base = basename or f"esqa-{run.project_id}-{run.git.short_commit or run.run_id}"
+    written = []
+    for fmt in formats:
+        path = out_dir / f"{base}.{_EXT[fmt]}"
+        if fmt == "json":
+            path.write_text(ex.to_json(run), encoding="utf-8")
+        elif fmt == "html":
+            path.write_text(render_html(run, gate), encoding="utf-8")
+        elif fmt == "pdf":
+            path.write_bytes(render_pdf(run, gate))
+        elif fmt == "sarif":
+            path.write_text(ex.dumps(ex.to_sarif(run)), encoding="utf-8")
+        elif fmt == "gitlab":
+            path.write_text(ex.dumps(ex.to_gitlab_codequality(run)), encoding="utf-8")
+        elif fmt == "junit":
+            path.write_text(ex.to_junit(run, gate), encoding="utf-8")
+        elif fmt == "cyclonedx":
+            path.write_text(ex.dumps(ex.to_cyclonedx(run)), encoding="utf-8")
+        elif fmt == "csv":
+            path.write_text(ex.to_csv(run), encoding="utf-8")
+        elif fmt == "md":
+            path.write_text(ex.to_markdown(run, gate), encoding="utf-8")
+        written.append(path)
+    return written
+
+
+def _parse_formats(value: str | None) -> list[str]:
+    if not value:
+        return []
+    fmts = [f.strip().lower() for f in value.split(",") if f.strip()]
+    if "all" in fmts:
+        return list(FORMATS)
+    bad = [f for f in fmts if f not in FORMATS]
+    if bad:
+        raise SystemExit(f"bilinmeyen rapor biçimi: {', '.join(bad)} (geçerli: {', '.join(FORMATS)}, all)")
+    return fmts
+
+
+def print_summary(run, gate, top: int = 10) -> None:
+    s = run.summary
+    print()
+    print(_c("1", f"esqa {run.engine_version} · {run.project_name} · {run.run_id}"
+             + (f" · {run.git.branch}@{run.git.short_commit}" if run.git.short_commit else "")))
+    if run.status != "completed":
+        print(_c("1;31", f"Analiz durumu: {run.status} – {run.error or ''}"))
+        return
+    print(f"  Kalite skoru     : {_c('1', f'{s.score} ({s.grade})')}  "
+          f"[güvenlik {run.score.security}, kalite {run.score.quality}, bellek {run.score.memory}, "
+          f"mimari {run.score.architecture}, uyum {run.score.compliance}]")
+    sev = " ".join(_c(SEV_CODE[k], f"{k}={s.by_severity.get(k, 0)}") for k in ("critical", "high", "medium", "low", "info"))
+    print(f"  Açık bulgular    : {s.findings_total}  ({sev})")
+    print(f"  Güvenlik / MISRA : {s.security_vulnerabilities} güvenlik ({s.critical_security} kritik), "
+          f"{s.misra_violations} MISRA, {s.compiler_warnings} derleyici uyarısı")
+    print(f"  Kod              : {s.files} dosya, {s.loc} satır, {s.functions} fonksiyon, CCN ort {s.avg_complexity} "
+          f"maks {s.max_complexity}, tekrar %{s.duplication_pct}")
+    if s.ram_total:
+        print(f"  Bellek           : RAM {s.ram_used}/{s.ram_total} B (%{100 * s.ram_used / s.ram_total:.1f}), "
+              f"Flash {s.flash_used}/{s.flash_total} B (%{100 * (s.flash_used or 0) / (s.flash_total or 1):.1f})"
+              + (f", en kötü stack {s.max_stack_bytes} B" if s.max_stack_bytes else ""))
+    if s.compliance_pct is not None:
+        print(f"  Standart kontrol : %{s.compliance_pct} (manuel bekleyen {run.compliance.get('manual_pending', 0)})")
+    if s.new_findings is not None:
+        print(f"  Karşılaştırma    : {s.new_findings} yeni, {s.fixed_findings} düzeltilmiş (baz {run.baseline_run_id})")
+    failed_tools = [t for t in run.tools if t.enabled and (t.error or not t.available)]
+    for t in failed_tools:
+        print(_c("33", f"  ! {t.name}: {t.error or 'mevcut değil'}"))
+    act = sorted(run.active_findings(), key=lambda f: -f.severity.rank)
+    if top and act:
+        print()
+        for f in act[:top]:
+            print(f"  {_c(SEV_CODE[f.severity.value], f'{f.severity.value:8}')} {f.location.file}:{f.location.line}  {f.title}  [{f.tool}]")
+        if len(act) > top:
+            print(_c("90", f"  ... ve {len(act) - top} bulgu daha"))
+    if gate is not None:
+        print()
+        print(_c("1;32" if gate.passed else "1;31", gate.summary()))
+
+
+# --------------------------------------------------------------------------- commands
+def cmd_analyze(args) -> int:
+    from .service import AnalysisRequest, analyze
+
+    store = _store(args)
+    formats = _parse_formats(args.format)
+    last = {"stage": None}
+
+    def progress(stage: str, pct: float, msg: str) -> None:
+        if args.quiet:
+            return
+        if sys.stderr.isatty():
+            sys.stderr.write(f"\r\033[K[{pct * 100:5.1f}%] {msg[:110]}")
+            sys.stderr.flush()
+        elif stage != last["stage"] or "tamamlandı" in msg:
+            sys.stderr.write(f"[{pct * 100:5.1f}%] {msg}\n")
+        last["stage"] = stage
+
+    req = AnalysisRequest(
+        root=Path(args.path), config_path=Path(args.config) if args.config else None, project_id=args.project,
+        trigger=args.trigger, baseline=args.baseline, only=args.only.split(",") if args.only else None,
+        skip=args.skip.split(",") if args.skip else None, run_build=not args.no_build, jobs=args.jobs,
+    )
+    try:
+        run, gate = analyze(req, store=store, progress=progress)
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"hata: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    if not args.quiet and sys.stderr.isatty():
+        sys.stderr.write("\r\033[K")
+    if not args.quiet:
+        print_summary(run, gate, top=args.top)
+    out_dir = Path(args.out) if args.out else Path(args.path) / ".esqa" / "reports"
+    if formats:
+        for p in write_reports(run, gate, formats, out_dir, args.name):
+            print(f"  rapor: {p}")
+    if args.json_summary:
+        Path(args.json_summary).write_text(json.dumps({
+            "run_id": run.run_id, "status": run.status, "summary": run.summary.model_dump(mode="json"),
+            "gate": gate.model_dump(mode="json")}, indent=2, ensure_ascii=False), encoding="utf-8")
+    if args.upload:
+        rc = _upload(run, args.upload, args.token)
+        if rc:
+            return rc
+    if run.status != "completed":
+        return EXIT_ERROR
+    if args.no_fail:
+        return EXIT_OK
+    return EXIT_OK if gate.passed else EXIT_GATE
+
+
+def _upload(run, url: str, token: str | None) -> int:
+    import urllib.error
+    import urllib.request
+
+    req = urllib.request.Request(url.rstrip("/") + "/api/runs/import", data=run.model_dump_json().encode("utf-8"),
+                                 headers={"Content-Type": "application/json",
+                                          **({"Authorization": f"Bearer {token}"} if token else {})})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as resp:
+            print(f"  sunucuya yüklendi: {resp.status}")
+            return 0
+    except (urllib.error.URLError, OSError) as exc:
+        print(f"uyarı: sonuç sunucuya yüklenemedi: {exc}", file=sys.stderr)
+        return 0
+
+
+def _load_run(spec: str, db: str | None):
+    from .models import RunResult
+
+    p = Path(spec)
+    if p.is_file():
+        return RunResult.model_validate_json(p.read_text(encoding="utf-8")), None
+    from .service import refresh_run
+    from .storage.db import Store
+
+    store = Store(db)
+    run = store.get_run(spec)
+    if run is None:
+        raise SystemExit(f"çalıştırma bulunamadı: {spec}")
+    return refresh_run(run, store), store
+
+
+def cmd_report(args) -> int:
+    from .service import gate_for
+
+    run, _ = _load_run(args.run, args.db)
+    formats = _parse_formats(args.format or "html")
+    for p in write_reports(run, gate_for(run), formats, Path(args.out), args.name):
+        print(p)
+    return EXIT_OK
+
+
+def cmd_gate(args) -> int:
+    from .service import gate_for
+
+    run, _ = _load_run(args.run, args.db)
+    gate = gate_for(run)
+    print(gate.summary())
+    for c in gate.conditions:
+        print(f"  {'OK ' if c.passed else 'FAIL'} {c.message}")
+    return EXIT_OK if gate.passed else EXIT_GATE
+
+
+def cmd_serve(args) -> int:
+    import uvicorn
+
+    os.environ["ESQA_DB_URL"] = args.db or os.environ.get("ESQA_DB_URL", "")
+    if not os.environ["ESQA_DB_URL"]:
+        os.environ.pop("ESQA_DB_URL")
+    if args.workspace:
+        os.environ["ESQA_WORKSPACE"] = str(Path(args.workspace).resolve())
+    uvicorn.run("esqa.api.app:create_app", factory=True, host=args.host, port=args.port, log_level="info",
+                reload=args.reload)
+    return EXIT_OK
+
+
+def cmd_doctor(args) -> int:
+    from .analyzers.base import registry, tool_status_for
+    from .core.codemodel import clang_resource_include
+    from .core.utils import tool_version, which
+
+    ok = True
+    print(f"esqa {__version__}  (Python {sys.version.split()[0]})")
+    for name, cls in sorted(registry().items()):
+        st = tool_status_for(cls, True)
+        mark = "OK  " if st.available else "YOK "
+        ok = ok and st.available
+        print(f"  {mark} {name:17} {cls.executable or '(python)':18} {st.version or st.error or ''}")
+    for exe in ("arm-none-eabi-gcc", "gcc", "git"):
+        print(f"  {'OK  ' if which(exe) else 'YOK '} {exe:36} {tool_version(exe) if which(exe) else ''}")
+    try:
+        import clang.cindex  # noqa: F401
+
+        print(f"  OK   libclang (python)                    builtin headers: {clang_resource_include() or 'bulunamadı'}")
+    except ImportError:
+        ok = False
+        print("  YOK  libclang (python)  -> pip install libclang")
+    try:
+        import weasyprint  # noqa: F401
+
+        print("  OK   weasyprint (PDF)")
+    except ImportError:
+        print("  YOK  weasyprint (PDF raporu devre dışı)")
+    return EXIT_OK if ok else EXIT_ERROR
+
+
+def cmd_init(args) -> int:
+    from .initconfig import generate_config
+
+    root = Path(args.path).resolve()
+    target = root / "esqa.yml"
+    if target.exists() and not args.force:
+        print(f"{target} zaten var (üzerine yazmak için --force)", file=sys.stderr)
+        return EXIT_ERROR
+    target.write_text(generate_config(root), encoding="utf-8")
+    print(f"oluşturuldu: {target}")
+    return EXIT_OK
+
+
+HOOK_TEMPLATE = """#!/bin/sh
+# esqa {kind} hook – installed by 'esqa install-hook'
+# Analyses every commit and stores the result (baseline = previous run of the branch).
+{guard}
+ESQA_BIN="${{ESQA_BIN:-esqa}}"
+command -v "$ESQA_BIN" >/dev/null 2>&1 || {{ echo "esqa bulunamadı, analiz atlandı" >&2; exit 0; }}
+{runner}
+"""
+
+
+def cmd_install_hook(args) -> int:
+    root = Path(args.path).resolve()
+    git_dir = root / ".git"
+    if not git_dir.is_dir():
+        print(f"{root} bir git deposu değil", file=sys.stderr)
+        return EXIT_ERROR
+    hooks = git_dir / "hooks"
+    hooks.mkdir(exist_ok=True)
+    kind = args.type
+    db = f' --db "{args.db}"' if args.db else ""
+    analyze = f'"$ESQA_BIN" analyze "{root}" --trigger hook --no-build --quiet --top 0{db}'
+    if kind == "post-commit":
+        # asynchronous: never slow down the developer's commit
+        runner = f'( {analyze} --no-fail > "{root}/.esqa/last-hook.log" 2>&1 & )'
+        guard = f'mkdir -p "{root}/.esqa"'
+    else:  # pre-push: blocking gate on new critical/high findings
+        runner = f'{analyze} || {{ echo "esqa kalite kapısı başarısız – push engellendi (atlamak için --no-verify)" >&2; exit 1; }}'
+        guard = ""
+    path = hooks / kind
+    if path.exists() and not args.force:
+        print(f"{path} zaten var (--force ile üzerine yazın)", file=sys.stderr)
+        return EXIT_ERROR
+    path.write_text(HOOK_TEMPLATE.format(kind=kind, runner=runner, guard=guard), encoding="utf-8")
+    path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    print(f"kuruldu: {path}")
+    return EXIT_OK
+
+
+def cmd_evaluate(args) -> int:
+    from .evaluation import evaluate_accuracy, render_accuracy_markdown
+    from .models import RunResult
+
+    root = Path(args.path).resolve()
+    expected = Path(args.expected) if args.expected else root / "expected_findings.yaml"
+    if args.run:
+        run = RunResult.model_validate_json(Path(args.run).read_text(encoding="utf-8"))
+    else:
+        from .service import AnalysisRequest, analyze
+
+        run, _ = analyze(AnalysisRequest(root=root, baseline="none", run_build=not args.no_build, trigger="evaluate"),
+                         store=None)
+    result = evaluate_accuracy(run, expected, root)
+    md = render_accuracy_markdown(result, run)
+    if args.out:
+        Path(args.out).write_text(md, encoding="utf-8")
+        print(f"yazıldı: {args.out}")
+    if args.json:
+        Path(args.json).write_text(json.dumps(result, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
+    m = result["metrics"]
+    print(f"Tespit: {m['detected']}/{m['expected']} (%{m['recall_pct']}) · temiz dosyalarda yanlış pozitif: "
+          f"{m['clean_file_false_positives']} · tespit edilemeyen: {', '.join(result['missed_ids']) or '-'}")
+    return EXIT_OK if m["recall_pct"] >= args.min_recall else EXIT_GATE
+
+
+def cmd_projects(args) -> int:
+    store = _store(args)
+    if args.action == "list":
+        for p in store.list_projects():
+            print(f"{p.id:30} {p.name:30} {p.root_path}  ({store.count_runs(p.id)} analiz)")
+    elif args.action == "add":
+        from .service import load_project, project_id_for
+
+        proj = load_project(Path(args.target))
+        pid = project_id_for(None, proj, args.project)
+        store.upsert_project(pid, proj.config.name or proj.root.name, str(proj.root),
+                             repo_url=args.repo, default_branch=args.branch)
+        print(f"eklendi: {pid}")
+    elif args.action == "remove":
+        print("silindi" if store.delete_project(args.target) else "bulunamadı")
+    return EXIT_OK
+
+
+def cmd_runs(args) -> int:
+    store = _store(args)
+    for r in store.list_runs(args.project, limit=args.limit):
+        gate = "" if not r.gate else ("gate:OK " if r.gate.get("passed") else "gate:FAIL")
+        print(f"{r.id}  {r.status:9} {r.started_at:%Y-%m-%d %H:%M}  {r.git_branch or '-':15} {(r.git_commit or '')[:8]:8} "
+              f"skor {r.score if r.score is not None else '-':>5} {r.grade or '':2} {gate} "
+              f"bulgu {(r.summary or {}).get('findings_total', '-')}")
+    return EXIT_OK
+
+
+def cmd_triage(args) -> int:
+    store = _store(args)
+    res = store.set_triage(args.project, args.fingerprint, args.state, args.comment, args.author or os.environ.get("USER"))
+    print(json.dumps(res, ensure_ascii=False))
+    return EXIT_OK
+
+
+def cmd_compare(args) -> int:
+    from .core.postprocess import diff_baseline
+
+    a, _ = _load_run(args.base, args.db)
+    b, _ = _load_run(args.head, args.db)
+    fixed = diff_baseline(b.findings, a.findings)
+    new = [f for f in b.active_findings() if f.baseline_state == "new"]
+    print(f"skor: {a.score.overall} -> {b.score.overall}   açık bulgu: {a.summary.findings_total} -> {b.summary.findings_total}")
+    print(f"yeni: {len(new)}  düzeltilmiş: {len(fixed)}")
+    for f in sorted(new, key=lambda f: -f.severity.rank)[: args.top]:
+        print(f"  + {f.severity.value:8} {f.location.file}:{f.location.line} {f.title}")
+    for f in sorted(fixed, key=lambda f: -f.severity.rank)[: args.top]:
+        print(f"  - {f.severity.value:8} {f.location.file}:{f.location.line} {f.title}")
+    return EXIT_OK
+
+
+# --------------------------------------------------------------------------- parser
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="esqa", formatter_class=argparse.RawDescriptionHelpFormatter,
+        description="Embedded Software Quality & Security Analyzer",
+        epilog=textwrap.dedent("""\
+            örnekler:
+              esqa init ./firmware
+              esqa analyze ./firmware --format html,pdf,sarif --out reports/
+              esqa analyze . --baseline branch:main --format gitlab,junit,md   # CI merge request
+              esqa serve --port 8000
+            çıkış kodları: 0 = geçti, 1 = kalite kapısı başarısız, 2 = analiz hatası"""))
+    p.add_argument("--version", action="version", version=f"esqa {__version__}")
+    p.add_argument("--db", help="veritabanı URL'i (varsayılan: $ESQA_DB_URL veya ~/.local/share/esqa/esqa.db)")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    a = sub.add_parser("analyze", help="projeyi analiz et")
+    a.add_argument("path", nargs="?", default=".")
+    a.add_argument("-c", "--config", help="esqa.yml yolu (varsayılan: proje kökü)")
+    a.add_argument("-f", "--format", help=f"rapor biçimleri, virgülle: {','.join(FORMATS)},all")
+    a.add_argument("-o", "--out", help="rapor dizini (varsayılan: <proje>/.esqa/reports)")
+    a.add_argument("--name", help="rapor dosya adı tabanı")
+    a.add_argument("--baseline", default="auto", help="auto | none | <run-id> | <run.json> | branch:<dal>")
+    a.add_argument("--project", help="proje kimliği (varsayılan: yapılandırmadaki ad)")
+    a.add_argument("--only", help="yalnızca bu analizörler (virgülle)")
+    a.add_argument("--skip", help="bu analizörleri atla (virgülle)")
+    a.add_argument("--no-build", action="store_true", help="build.command çalıştırma")
+    a.add_argument("-j", "--jobs", type=int)
+    a.add_argument("--trigger", default="cli", help=argparse.SUPPRESS)
+    a.add_argument("--no-store", action="store_true", help="sonucu veritabanına kaydetme")
+    a.add_argument("--no-fail", action="store_true", help="kalite kapısı başarısız olsa da 0 ile çık")
+    a.add_argument("--json-summary", help="özet + kapı sonucunu bu dosyaya yaz")
+    a.add_argument("--upload", help="sonucu esqa sunucusuna gönder (http://host:port)")
+    a.add_argument("--token", default=os.environ.get("ESQA_TOKEN"), help="sunucu API anahtarı")
+    a.add_argument("--top", type=int, default=10, help="konsolda gösterilecek bulgu sayısı")
+    a.add_argument("-q", "--quiet", action="store_true")
+    a.set_defaults(func=cmd_analyze)
+
+    r = sub.add_parser("report", help="kayıtlı bir analizden rapor üret")
+    r.add_argument("run", help="run kimliği veya run JSON dosyası")
+    r.add_argument("-f", "--format")
+    r.add_argument("-o", "--out", default=".")
+    r.add_argument("--name")
+    r.set_defaults(func=cmd_report)
+
+    g = sub.add_parser("gate", help="kalite kapısını değerlendir (çıkış kodu ile)")
+    g.add_argument("run", help="run kimliği veya run JSON dosyası")
+    g.set_defaults(func=cmd_gate)
+
+    c = sub.add_parser("compare", help="iki analizi karşılaştır")
+    c.add_argument("base")
+    c.add_argument("head")
+    c.add_argument("--top", type=int, default=30)
+    c.set_defaults(func=cmd_compare)
+
+    s = sub.add_parser("serve", help="web arayüzü ve REST API")
+    s.add_argument("--host", default="127.0.0.1")
+    s.add_argument("--port", type=int, default=8000)
+    s.add_argument("--workspace", help="git depolarının klonlanacağı dizin")
+    s.add_argument("--reload", action="store_true")
+    s.set_defaults(func=cmd_serve)
+
+    d = sub.add_parser("doctor", help="kurulu araçları kontrol et")
+    d.set_defaults(func=cmd_doctor)
+
+    i = sub.add_parser("init", help="esqa.yml oluştur (otomatik algılama)")
+    i.add_argument("path", nargs="?", default=".")
+    i.add_argument("--force", action="store_true")
+    i.set_defaults(func=cmd_init)
+
+    h = sub.add_parser("install-hook", help="git hook kur (her commit'te analiz)")
+    h.add_argument("path", nargs="?", default=".")
+    h.add_argument("--type", choices=("post-commit", "pre-push"), default="post-commit")
+    h.add_argument("--force", action="store_true")
+    h.set_defaults(func=cmd_install_hook)
+
+    e = sub.add_parser("evaluate", help="beklenen bulgu listesine göre doğruluk ölçümü")
+    e.add_argument("path", nargs="?", default=".")
+    e.add_argument("--expected", help="expected_findings.yaml (varsayılan: <path>/expected_findings.yaml)")
+    e.add_argument("--run", help="hazır run JSON dosyası (yoksa analiz çalıştırılır)")
+    e.add_argument("--out", help="Markdown rapor yolu")
+    e.add_argument("--json", help="JSON sonuç yolu")
+    e.add_argument("--no-build", action="store_true")
+    e.add_argument("--min-recall", type=float, default=0.0)
+    e.set_defaults(func=cmd_evaluate)
+
+    pr = sub.add_parser("projects", help="kayıtlı projeler")
+    pr.add_argument("action", choices=("list", "add", "remove"))
+    pr.add_argument("target", nargs="?")
+    pr.add_argument("--project")
+    pr.add_argument("--repo")
+    pr.add_argument("--branch")
+    pr.set_defaults(func=cmd_projects)
+
+    rn = sub.add_parser("runs", help="bir projenin analiz geçmişi")
+    rn.add_argument("project")
+    rn.add_argument("--limit", type=int, default=20)
+    rn.set_defaults(func=cmd_runs)
+
+    t = sub.add_parser("triage", help="bulgu durumunu ayarla (yanlış pozitif, kabul edilen risk ...)")
+    t.add_argument("project")
+    t.add_argument("fingerprint")
+    t.add_argument("state", choices=("open", "confirmed", "false_positive", "accepted_risk", "wont_fix", "fixed"))
+    t.add_argument("--comment")
+    t.add_argument("--author")
+    t.set_defaults(func=cmd_triage)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        return int(args.func(args) or 0)
+    except KeyboardInterrupt:
+        return EXIT_ERROR
+    except BrokenPipeError:
+        return EXIT_OK
+
+
+if __name__ == "__main__":  # pragma: no cover
+    sys.exit(main())
+
