@@ -1,0 +1,237 @@
+"""REST API: projects, analysis jobs, findings, triage, source viewer, reports, compare, auth and webhooks."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from esqa.api.app import create_app
+
+from conftest import FAST_ANALYZERS
+
+
+def _wait(client: TestClient, run_id: str, timeout: float = 60.0) -> dict:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        r = client.get(f"/api/runs/{run_id}")
+        assert r.status_code == 200, r.text
+        body = r.json()
+        if body["row"]["status"] not in ("queued", "running"):
+            return body
+        time.sleep(0.1)
+    raise AssertionError(f"run {run_id} did not finish in {timeout}s")
+
+
+@pytest.fixture
+def client(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    monkeypatch.setenv("ESQA_DB_URL", f"sqlite:///{tmp_path / 'esqa.db'}")
+    with TestClient(create_app()) as c:
+        yield c
+
+
+@pytest.fixture
+def project(client: TestClient, tiny_project: Path) -> dict:
+    r = client.post("/api/projects", json={"path": str(tiny_project), "name": "Tiny FW"})
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def _analyse(client: TestClient, pid: str, **body) -> dict:
+    payload = {"baseline": "auto", "only": FAST_ANALYZERS, "build": False, **body}
+    r = client.post(f"/api/projects/{pid}/runs", json=payload)
+    assert r.status_code == 202, r.text
+    done = _wait(client, r.json()["run_id"])
+    assert done["row"]["status"] == "completed", done["row"]["error"]
+    return done
+
+
+def test_health_and_meta(client: TestClient) -> None:
+    h = client.get("/api/health").json()
+    assert h["status"] == "ok" and h["auth"] is False
+    tools = client.get("/api/tools").json()
+    assert {"cppcheck", "insecure_api", "sbom"} <= {t["name"] for t in tools}
+    std = client.get("/api/standards").json()
+    assert "MISRA-C:2012" in json.dumps(std)
+
+
+def test_project_crud_and_validation(client: TestClient, project: dict, tmp_path: Path) -> None:
+    pid = project["id"]
+    assert pid == "tiny-fw"
+    assert client.get(f"/api/projects/{pid}").json()["name"] == "Tiny FW"
+    assert client.patch(f"/api/projects/{pid}", json={"description": "d"}).json()["description"] == "d"
+    assert client.post("/api/projects", json={}).status_code == 422
+    assert client.post("/api/projects", json={"path": str(tmp_path / "missing")}).status_code == 422
+    assert client.post("/api/projects", json={"repo_url": "ftp://x/y.git"}).status_code == 422
+    other = tmp_path / "other"
+    other.mkdir()
+    assert client.post("/api/projects", json={"path": str(other), "id": pid}).status_code == 409
+    assert client.get("/api/projects/nope").status_code == 404
+    assert client.delete(f"/api/projects/{pid}").status_code == 204
+    assert client.get(f"/api/projects/{pid}").status_code == 404
+
+
+def test_allowed_roots(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tiny_project: Path) -> None:
+    monkeypatch.setenv("ESQA_DB_URL", f"sqlite:///{tmp_path / 'r.db'}")
+    monkeypatch.setenv("ESQA_ALLOWED_ROOTS", str(tmp_path / "allowed"))
+    with TestClient(create_app()) as c:
+        assert c.post("/api/projects", json={"path": str(tiny_project)}).status_code == 403
+
+
+def test_config_roundtrip(client: TestClient, project: dict, tiny_project: Path) -> None:
+    pid = project["id"]
+    cfg = client.get(f"/api/projects/{pid}/config").json()
+    assert cfg["path"].endswith("esqa.yml") and cfg["effective"]["analyzers"]["cppcheck"]["enabled"] is False
+    assert client.put(f"/api/projects/{pid}/config", json={"content": "- not a mapping"}).status_code == 422
+    assert client.put(f"/api/projects/{pid}/config", json={"content": "thresholds: {ccn_error: 'x'}"}).status_code == 422
+    new = cfg["content"] + "thresholds:\n  ccn_error: 15\n"
+    assert client.put(f"/api/projects/{pid}/config", json={"content": new}).json()["saved"]
+    assert "ccn_error: 15" in (tiny_project / "esqa.yml").read_text()
+
+
+def test_analysis_findings_triage_and_baseline(client: TestClient, project: dict) -> None:
+    pid = project["id"]
+    first = _analyse(client, pid)
+    rid = first["row"]["id"]
+    res = first["result"]
+    assert res["findings_count"] >= 2 and "findings" not in res
+    assert res["gate"]["passed"] is False and res["gate"]["mode"] == "total"
+    assert client.get(f"/api/projects/{pid}/runs").json()["total"] == 1
+    assert len(client.get(f"/api/projects/{pid}/trend").json()) == 1
+
+    page = client.get(f"/api/runs/{rid}/findings", params={"severity": "critical,high"}).json()
+    rules = sorted(i["rule_id"] for i in page["items"])
+    assert rules == ["esqa:api.gets", "esqa:api.strcpy"] and page["facets"]
+    gets = next(i for i in page["items"] if i["rule_id"] == "esqa:api.gets")
+    detail = client.get(f"/api/findings/{gets['id']}").json()
+    assert detail["fingerprint"] == gets["fingerprint"]
+    one = client.get(f"/api/runs/{rid}/findings", params={"fp": gets["fingerprint"]}).json()
+    assert one["total"] == 1
+    assert client.get(f"/api/runs/{rid}/findings", params={"q": "gets"}).json()["total"] >= 1
+
+    # triage: dismissing a finding removes it from the active list and from the gate
+    t = client.post(f"/api/projects/{pid}/triage", json={"fingerprint": gets["fingerprint"],
+                                                         "state": "accepted_risk", "comment": "bootloader only"})
+    assert t.status_code == 200
+    active = client.get(f"/api/runs/{rid}/findings", params={"severity": "critical"}).json()
+    assert active["total"] == 0
+    hist = client.get(f"/api/projects/{pid}/triage", params={"fingerprint": gets["fingerprint"]}).json()
+    assert hist["current"][gets["fingerprint"]]["state"] == "accepted_risk" and hist["history"]
+    assert client.post(f"/api/projects/{pid}/triage", json={"fingerprint": "x", "state": "bogus"}).status_code == 422
+
+    # second run: compared with the first one, nothing new
+    second = _analyse(client, pid)
+    assert second["row"]["baseline_run_id"] == rid
+    assert second["result"]["summary"]["new_findings"] == 0
+    assert second["result"]["gate"]["mode"] == "new" and second["result"]["gate"]["passed"]
+    cmp = client.get("/api/compare", params={"base": rid, "head": second["row"]["id"]}).json()
+    assert cmp["new_count"] == 0 and cmp["fixed_count"] == 0
+
+
+def test_source_viewer_is_confined_to_project(client: TestClient, project: dict) -> None:
+    rid = _analyse(client, project["id"], baseline="none")["row"]["id"]
+    files = client.get(f"/api/runs/{rid}/files").json()
+    assert any(f["file"] == "src/main.c" and f["findings"] for f in files)
+    src = client.get(f"/api/runs/{rid}/source", params={"path": "src/main.c"}).json()
+    assert "gets(line);" in src["content"] and {f["rule_id"] for f in src["findings"]} >= {"esqa:api.gets"}
+    for bad in ("../../../etc/passwd", "/etc/passwd", "src/../../x.c", "missing.c"):
+        assert client.get(f"/api/runs/{rid}/source", params={"path": bad}).status_code == 404, bad
+    (Path(project["root_path"]) / "secret.key").write_text("k")
+    assert client.get(f"/api/runs/{rid}/source", params={"path": "secret.key"}).status_code == 403
+
+
+def test_reports(client: TestClient, project: dict) -> None:
+    rid = _analyse(client, project["id"], baseline="none")["row"]["id"]
+    for fmt in ("json", "sarif", "gitlab", "cyclonedx"):
+        r = client.get(f"/api/runs/{rid}/report.{fmt}")
+        assert r.status_code == 200, fmt
+        json.loads(r.text)
+        assert "attachment" in r.headers["content-disposition"]
+    ET.fromstring(client.get(f"/api/runs/{rid}/report.junit").text)
+    assert client.get(f"/api/runs/{rid}/report.csv").text.lstrip("﻿").startswith("fingerprint,")
+    assert "Kalite kapısı" in client.get(f"/api/runs/{rid}/report.md").text
+    assert "<html" in client.get(f"/api/runs/{rid}/report.html").text.lower()
+    assert client.get(f"/api/runs/{rid}/report.exe").status_code == 404
+    assert client.get("/api/runs/nope/report.json").status_code == 404
+
+
+def test_import_ci_result(client: TestClient, project: dict) -> None:
+    rid = _analyse(client, project["id"], baseline="none")["row"]["id"]
+    data = client.get(f"/api/runs/{rid}/report.json").json()
+    data["run_id"] = "imported-1"
+    data["project_id"] = "from-ci"
+    r = client.post("/api/runs/import", content=json.dumps(data))
+    assert r.status_code == 201 and r.json()["gate"]["passed"] is False
+    assert client.get("/api/projects/from-ci").status_code == 200
+    assert client.get("/api/runs/imported-1").json()["row"]["status"] == "completed"
+    assert client.post("/api/runs/import", content=b"{not json").status_code == 422
+
+
+def test_delete_run(client: TestClient, project: dict) -> None:
+    rid = _analyse(client, project["id"], baseline="none")["row"]["id"]
+    assert client.delete(f"/api/runs/{rid}").status_code == 204
+    assert client.get(f"/api/runs/{rid}").status_code == 404
+
+
+def test_manual_reviews(client: TestClient, project: dict) -> None:
+    pid = project["id"]
+    body = {"standard_id": "MISRA-C:2012", "check_id": "misra.gep", "status": "pass", "reviewer": "QA",
+            "comment": "GEP approved"}
+    assert client.post(f"/api/projects/{pid}/reviews", json=body).status_code == 200
+    assert client.post(f"/api/projects/{pid}/reviews", json={**body, "status": "maybe"}).status_code == 422
+    rid = _analyse(client, pid, baseline="none")["row"]["id"]
+    comp = client.get(f"/api/runs/{rid}/compliance").json()
+    misra = next(s for s in comp["standards"] if s["id"] == "MISRA-C:2012")
+    assert next(c for c in misra["checks"] if c["id"] == "misra.gep")["status"] == "pass"
+    assert client.delete(f"/api/projects/{pid}/reviews/MISRA-C:2012/misra.gep").json()["deleted"]
+
+
+# --------------------------------------------------------------------------- authentication
+def test_token_required_when_configured(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("ESQA_DB_URL", f"sqlite:///{tmp_path / 'a.db'}")
+    monkeypatch.setenv("ESQA_API_TOKEN", "s3cret")
+    with TestClient(create_app()) as c:
+        assert c.get("/api/health").status_code == 200
+        assert c.get("/api/projects").status_code == 401
+        assert c.get("/api/projects", headers={"Authorization": "Bearer wrong"}).status_code == 401
+        assert c.get("/api/projects", headers={"Authorization": "Bearer s3cret"}).status_code == 200
+        assert c.get("/api/projects", params={"token": "s3cret"}).status_code == 200
+        r = c.get("/api/health")
+        assert r.headers["x-content-type-options"] == "nosniff"
+
+
+# --------------------------------------------------------------------------- webhooks
+def test_webhooks(client: TestClient, project: dict) -> None:
+    pid = project["id"]
+    url = client.get(f"/api/projects/{pid}").json()["webhook_path"]
+    token = url.rsplit("/", 1)[1]
+    assert client.post(f"/api/webhooks/{pid}/wrong", json={}).status_code == 403
+
+    ping = json.dumps({"zen": "hi"}).encode()
+    sig = "sha256=" + hmac.new(token.encode(), ping, hashlib.sha256).hexdigest()
+    r = client.post(url, content=ping, headers={"X-GitHub-Event": "ping", "X-Hub-Signature-256": sig})
+    assert r.status_code == 200 and r.json()["ignored"]
+    r = client.post(url, content=ping, headers={"X-GitHub-Event": "ping", "X-Hub-Signature-256": "sha256=00"})
+    assert r.status_code == 403
+
+    r = client.post(url, json={"object_kind": "push"}, headers={"X-Gitlab-Event": "Push Hook", "X-Gitlab-Token": "x"})
+    assert r.status_code == 403
+
+    push = json.dumps({"ref": "refs/heads/main", "after": "a" * 40}).encode()
+    sig = "sha256=" + hmac.new(token.encode(), push, hashlib.sha256).hexdigest()
+    r = client.post(url, content=push, headers={"X-GitHub-Event": "push", "X-Hub-Signature-256": sig})
+    assert r.status_code == 202, r.text
+    assert r.json()["event"] == {"kind": "push", "branch": "main", "commit": "a" * 40, "deleted": False}
+    done = _wait(client, r.json()["run_id"])
+    assert done["row"]["status"] == "completed" and done["row"]["trigger"] == "webhook"
+
+    mr = {"object_kind": "merge_request", "object_attributes": {
+        "action": "close", "source_branch": "f", "target_branch": "main", "iid": 3}}
+    r = client.post(url, json=mr, headers={"X-Gitlab-Event": "Merge Request Hook", "X-Gitlab-Token": token})
+    assert r.status_code == 200 and r.json()["ignored"]

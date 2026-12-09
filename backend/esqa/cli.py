@@ -102,10 +102,12 @@ def print_summary(run, gate, top: int = 10) -> None:
           f"{s.misra_violations} MISRA, {s.compiler_warnings} derleyici uyarısı")
     print(f"  Kod              : {s.files} dosya, {s.loc} satır, {s.functions} fonksiyon, CCN ort {s.avg_complexity} "
           f"maks {s.max_complexity}, tekrar %{s.duplication_pct}")
-    if s.ram_total:
-        print(f"  Bellek           : RAM {s.ram_used}/{s.ram_total} B (%{100 * s.ram_used / s.ram_total:.1f}), "
-              f"Flash {s.flash_used}/{s.flash_total} B (%{100 * (s.flash_used or 0) / (s.flash_total or 1):.1f})"
-              + (f", en kötü stack {s.max_stack_bytes} B" if s.max_stack_bytes else ""))
+    mem = [f"{label} {used or 0}/{total} B (%{100 * (used or 0) / total:.1f})"
+           for label, used, total in (("RAM", s.ram_used, s.ram_total), ("Flash", s.flash_used, s.flash_total)) if total]
+    if s.max_stack_bytes:
+        mem.append(f"en kötü stack {s.max_stack_bytes} B")
+    if mem:
+        print(f"  Bellek           : {', '.join(mem)}")
     if s.compliance_pct is not None:
         print(f"  Standart kontrol : %{s.compliance_pct} (manuel bekleyen {run.compliance.get('manual_pending', 0)})")
     if s.new_findings is not None:

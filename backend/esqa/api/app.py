@@ -17,6 +17,7 @@ import os
 import queue
 import threading
 from collections import OrderedDict
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -132,8 +133,14 @@ class State:
 
 def create_app() -> FastAPI:
     st = State()
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        yield
+        st.jobs.shutdown()
+
     app = FastAPI(title="esqa – Embedded Software Quality & Security Analyzer", version=__version__,
-                  docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None)
+                  docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None, lifespan=lifespan)
     app.add_middleware(GZipMiddleware, minimum_size=2048)
     app.state.esqa = st
 
@@ -158,10 +165,6 @@ def create_app() -> FastAPI:
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "no-referrer")
         return response
-
-    @app.on_event("shutdown")
-    def _shutdown() -> None:  # pragma: no cover
-        st.jobs.shutdown()
 
     # ------------------------------------------------------------------ meta
     @app.get("/api/health")

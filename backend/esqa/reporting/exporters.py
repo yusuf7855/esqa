@@ -229,11 +229,15 @@ def to_markdown(run: RunResult, gate: GateResult | None = None, link: str | None
     if s.new_findings is not None:
         lines.append("")
         lines.append(f"Önceki analize göre: **{s.new_findings} yeni**, **{s.fixed_findings} düzeltilmiş** bulgu.")
-    if s.ram_total:
+    mem_parts = []
+    for label, used, total in (("RAM", s.ram_used, s.ram_total), ("Flash", s.flash_used, s.flash_total)):
+        if total:
+            mem_parts.append(f"{label}: {used or 0:,} / {total:,} B (%{100 * (used or 0) / total:.1f})")
+    if s.max_stack_bytes:
+        mem_parts.append(f"En kötü stack: {s.max_stack_bytes} B")
+    if mem_parts:
         lines.append("")
-        lines.append(f"RAM: {s.ram_used:,} / {s.ram_total:,} B (%{100 * s.ram_used / s.ram_total:.1f}) · "
-                     f"Flash: {s.flash_used:,} / {s.flash_total:,} B (%{100 * (s.flash_used or 0) / (s.flash_total or 1):.1f})"
-                     + (f" · En kötü stack: {s.max_stack_bytes} B" if s.max_stack_bytes else ""))
+        lines.append(" · ".join(mem_parts))
     if gate:
         lines.append("")
         lines.append(f"**{gate.summary()}**")

@@ -113,8 +113,8 @@
   <div class="kpi"><div class="v">{{ '%.1f'|format(s.avg_complexity) }} / {{ s.max_complexity }}</div><div class="l">Ort. / maks. karmaşıklık</div></div>
   <div class="kpi"><div class="v">%{{ '%.1f'|format(s.duplication_pct) }}</div><div class="l">Kod tekrarı</div></div>
   <div class="kpi"><div class="v">{{ s.dead_code }}</div><div class="l">Ölü / kullanılmayan kod</div></div>
-  <div class="kpi"><div class="v">{% if s.ram_total %}%{{ '%.1f'|format(100 * s.ram_used / s.ram_total) }}{% else %}-{% endif %}</div><div class="l">RAM kullanımı</div></div>
-  <div class="kpi"><div class="v">{% if s.flash_total %}%{{ '%.1f'|format(100 * s.flash_used / s.flash_total) }}{% else %}-{% endif %}</div><div class="l">Flash kullanımı</div></div>
+  <div class="kpi"><div class="v">{% if s.ram_total %}%{{ '%.1f'|format(100 * (s.ram_used or 0) / s.ram_total) }}{% else %}-{% endif %}</div><div class="l">RAM kullanımı</div></div>
+  <div class="kpi"><div class="v">{% if s.flash_total %}%{{ '%.1f'|format(100 * (s.flash_used or 0) / s.flash_total) }}{% else %}-{% endif %}</div><div class="l">Flash kullanımı</div></div>
   <div class="kpi"><div class="v">{% if s.compliance_pct is not none %}%{{ s.compliance_pct }}{% else %}-{% endif %}</div><div class="l">Standart kontrolleri</div></div>
 </div>
 {% if s.new_findings is not none %}
