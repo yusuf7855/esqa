@@ -91,3 +91,110 @@ def eval_int(expr: str, macros: dict[str, str] | None = None, depth: int = 0) ->
         return int(_eval_node(ast.parse(e, mode="eval")))
     except (ValueError, SyntaxError, ZeroDivisionError, TypeError, RecursionError):
         return None
+
+
+# --------------------------------------------------------------------------- function-like macros
+_FDEFINE_RE = re.compile(r"^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)\(([^)]*)\)[ \t]*(.*?)$", re.M)
+
+
+def collect_function_macros(files: list[Path]) -> dict[str, tuple[list[str], str]]:
+    """name -> (parameters, body) of function-like macros (line continuations joined, first definition wins)."""
+    out: dict[str, tuple[list[str], str]] = {}
+    for f in files:
+        try:
+            text = strip_comments(f.read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            continue
+        if "#" not in text:
+            continue
+        text = re.sub(r"\\\r?\n", " ", text)
+        for m in _FDEFINE_RE.finditer(text):
+            name = m.group(1)
+            if name not in out:
+                params = [p.strip() for p in m.group(2).split(",") if p.strip()]
+                out[name] = (params, m.group(3).strip())
+    return out
+
+
+def split_args(text: str) -> list[str]:
+    """Split a macro / call argument list at top-level commas."""
+    args, depth, cur, quote = [], 0, [], ""
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            cur.append(ch)
+            if ch == "\\" and i + 1 < len(text):
+                cur.append(text[i + 1])
+                i += 1
+            elif ch == quote:
+                quote = ""
+        elif ch in "\"'":
+            quote = ch
+            cur.append(ch)
+        elif ch in "([{":
+            depth += 1
+            cur.append(ch)
+        elif ch in ")]}":
+            depth -= 1
+            cur.append(ch)
+        elif ch == "," and depth == 0:
+            args.append("".join(cur).strip())
+            cur = []
+        else:
+            cur.append(ch)
+        i += 1
+    if cur or args:
+        args.append("".join(cur).strip())
+    return args
+
+
+def find_calls(text: str, name: str) -> list[tuple[int, int, list[str]]]:
+    """(start, end, args) of every ``name(...)`` in text, with balanced parentheses."""
+    out = []
+    for m in re.finditer(rf"\b{re.escape(name)}\s*\(", text):
+        depth, j = 1, m.end()
+        while j < len(text) and depth:
+            if text[j] == "(":
+                depth += 1
+            elif text[j] == ")":
+                depth -= 1
+            j += 1
+        if depth == 0:
+            out.append((m.start(), j, split_args(text[m.end():j - 1])))
+    return out
+
+
+def _substitute(params: list[str], body: str, args: list[str]) -> str:
+    if params and params[-1] == "...":
+        fixed = params[:-1]
+        mapping = dict(zip(fixed, args))
+        mapping["__VA_ARGS__"] = ", ".join(args[len(fixed):])
+    else:
+        mapping = dict(zip(params, args))
+    if not mapping:
+        return body
+    names = "|".join(re.escape(p) for p in sorted(mapping, key=len, reverse=True))
+    body = re.sub(rf"(?<!#)#\s*({names})\b", lambda m: '"' + mapping[m.group(1)].replace('"', '\\"') + '"', body)
+    body = re.sub(rf"\b({names})\b", lambda m: mapping[m.group(1)], body)
+    return re.sub(r"\s*##\s*", "", body)
+
+
+def expand_function_macros(text: str, fmacros: dict[str, tuple[list[str], str]], depth: int = 3) -> str:
+    """Expand invocations of the given function-like macros (a few levels, no recursion into itself).
+
+    Each expansion keeps the number of newlines of the invocation so that line numbers stay valid.
+    """
+    for _ in range(depth):
+        present = [n for n in fmacros if re.search(rf"\b{re.escape(n)}\s*\(", text)]
+        if not present:
+            break
+        for name in present:
+            params, body = fmacros[name]
+            calls = find_calls(text, name)
+            for start, end, args in reversed(calls):
+                if text[max(0, start - 1)] in ".>" or re.match(r"\s*#\s*define", text[text.rfind("\n", 0, start) + 1:start]):
+                    continue
+                repl = _substitute(params, body, args) + "\n" * text.count("\n", start, end)
+                text = text[:start] + repl + text[end:]
+    return text

@@ -57,6 +57,8 @@ class ConcurrencyAnalyzer(Analyzer):
                 prev = edge_site.get((a, b))
                 if prev is None or (getattr(prev, "indirect", False) and not site.indirect):
                     edge_site[(a, b)] = site   # prefer a direct call site as evidence
+        for k in adj:
+            adj[k] = sorted(set(adj[k]))  # deterministic call chains across runs (TU parse order varies)
         tasks, timers = discover_tasks(p, model, p.config.memory.stack_type_size)
         self.ctx.put("rtos_tasks", tasks)
         extra_isr = list(self.options.get("isr_patterns", []))

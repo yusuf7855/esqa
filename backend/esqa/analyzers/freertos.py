@@ -16,6 +16,8 @@ from ..models import Category, Confidence
 from .base import Analyzer, AnalyzerOutput, register
 
 TCB_BYTES = 100  # approx. sizeof(TCB_t) on Cortex-M incl. heap_4 block header
+# APIs whose stack and TCB are supplied by the application: they never draw from configTOTAL_HEAP_SIZE
+STATIC_TASK_APIS = {"xTaskCreateStatic", "xTaskCreateRestrictedStatic"}
 
 
 def parse_runtime_stats(text: str) -> dict[str, dict]:
@@ -87,6 +89,7 @@ class FreeRTOSAnalyzer(Analyzer):
             "run_time_stats": cv("configGENERATE_RUN_TIME_STATS"), "trace_facility": cv("configUSE_TRACE_FACILITY"),
             "max_syscall_prio": cv("configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY"),
             "heap_scheme": next((Path(f.rel).stem for f in p.files if re.search(r"heap_[1-5]\.c$", f.rel)), None),
+            "static_allocation": cv("configSUPPORT_STATIC_ALLOCATION") == 1,
             "version": None,
         }
         for f in p.files:
@@ -109,6 +112,7 @@ class FreeRTOSAnalyzer(Analyzer):
         margin = p.config.thresholds.task_stack_margin_pct / 100.0
         task_rows = []
         heap_demand = 0
+        heap_tasks = 0
         for t in tasks:
             sr = stack_results.get(t.entry)
             worst = sr["worst_case"] if sr else None
@@ -137,10 +141,12 @@ class FreeRTOSAnalyzer(Analyzer):
                 "path": sr["path"] if sr else [], "priority": t.priority, "measured_used": used_meas,
                 "measured_hwm_words": meas.get("hwm_words"), "cpu_pct": meas.get("cpu_pct"),
                 "unknown_callees": sr["unknown_callees"] if sr else [], "estimated_callees": sr["estimated_callees"] if sr else [],
+                "allocation": "static" if t.api in STATIC_TASK_APIS else "dynamic", "notes": list(t.notes),
             }
             task_rows.append(row)
-            if alloc:
+            if alloc and row["allocation"] == "dynamic":
                 heap_demand += alloc + TCB_BYTES
+                heap_tasks += 1
             std = {"IEC 61508-3": ["Table A.2 (static resource allocation)"], "MISRA C:2012": ["Dir 4.1"]}
             if status == "overflow":
                 out.findings.append(self.finding(
@@ -172,17 +178,24 @@ class FreeRTOSAnalyzer(Analyzer):
                     file=t.file, line=t.line, severity="high", kind="task-stack-overflow", category=Category.MEMORY,
                     cwe=[770], recommendation=advice_for("task-stack-overflow"), confidence=Confidence.HIGH,
                 ))
-        # kernel tasks
-        if kernel["minimal_stack_words"]:
-            heap_demand += kernel["minimal_stack_words"] * word + TCB_BYTES
-        if kernel["timer_stack_words"]:
-            heap_demand += kernel["timer_stack_words"] * word + TCB_BYTES
+        # kernel tasks: with configSUPPORT_STATIC_ALLOCATION the idle and timer tasks use the memory the
+        # application returns from vApplicationGetIdleTaskMemory / vApplicationGetTimerTaskMemory
+        if not kernel["static_allocation"]:
+            if kernel["minimal_stack_words"]:
+                heap_demand += kernel["minimal_stack_words"] * word + TCB_BYTES
+                heap_tasks += 1
+            if kernel["timer_stack_words"]:
+                heap_demand += kernel["timer_stack_words"] * word + TCB_BYTES
+                heap_tasks += 1
         kernel["estimated_heap_demand"] = heap_demand
+        kernel["heap_tasks"] = heap_tasks
         cfg_file = kernel["config_file"] or (tasks[0].file if tasks else "")
         if kernel["total_heap"] and heap_demand > kernel["total_heap"]:
             out.findings.append(self.finding(
                 rule_id="esqa:rtos.heap-budget", title="FreeRTOS heap'i görevler için yetersiz",
-                message=f"Görev stack'leri + TCB tahmini {heap_demand} bayt, configTOTAL_HEAP_SIZE {kernel['total_heap']} bayt.",
+                message=f"Heap'ten oluşturulan {heap_tasks} görevin stack + TCB tahmini {heap_demand} bayt, "
+                        f"configTOTAL_HEAP_SIZE {kernel['total_heap']} bayt (xTaskCreateStatic görevleri dahil değil; "
+                        "kuyruk, semafor ve pvPortMalloc kullanımları da bu bütçeden düşer).",
                 file=cfg_file, line=1, severity="high", kind="memory-budget", category=Category.MEMORY, cwe=[770],
                 recommendation="configTOTAL_HEAP_SIZE değerini artırın veya statik görev oluşturma (xTaskCreateStatic) kullanın.",
                 confidence=Confidence.MEDIUM,

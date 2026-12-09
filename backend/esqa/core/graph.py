@@ -72,7 +72,7 @@ def find_cycle_path(comp: list[Hashable], edges: dict[Hashable, Iterable[Hashabl
     queue = [start]
     while queue:
         n = queue.pop(0)
-        for m in edges.get(n, ()):
+        for m in sorted(edges.get(n, ()), key=str):  # sorted: the reported cycle must not depend on set order
             if m == start:
                 path = [n]
                 while prev[path[-1]] is not None:

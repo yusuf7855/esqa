@@ -97,9 +97,12 @@ ESQA_UID=$(id -u) ESQA_GID=$(id -g) docker compose up -d
 ### 2.3 Komut satırı / CI olarak çalıştırma
 
 ```bash
-docker run --rm -v "$PWD:/src" -w /src esqa:1.0.0 analyze . --format html,sarif,json
-docker run --rm -v "$PWD:/src" -w /src -e GITHUB_TOKEN esqa:1.0.0 ci .
+docker run --rm -v "$PWD:/src" -w /src --user "$(id -u):$(id -g)" -e HOME=/tmp esqa:1.0.0 analyze . --format html,sarif,json
+docker run --rm -v "$PWD:/src" -w /src --user "$(id -u):$(id -g)" -e HOME=/tmp -e GITHUB_TOKEN esqa:1.0.0 ci .
 ```
+
+`--user` ile konteyner sizin kullanıcı kimliğinizle çalışır; böylece projeye yazılan `.esqa/` raporları ve derleme
+çıktıları size ait olur. `HOME=/tmp`, semgrep gibi araçların ayar dizinini yazılabilir bir yere taşır.
 
 CI şablonları için bkz. [CI/CD entegrasyonu](05-ci-cd-entegrasyonu.md).
 

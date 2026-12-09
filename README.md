@@ -1,0 +1,134 @@
+# esqa – Embedded Software Quality & Security Analyzer
+
+C/C++ gömülü yazılım projeleri (STM32 / Cortex-M, FreeRTOS, çıplak donanım) için **kod kalitesi, yazılım mimarisi,
+bellek/performans ve siber güvenlik** analizlerini tek bir platformda birleştiren, sonuçları standartlara
+(MISRA C:2012, SEI CERT C, CWE, ISO/IEC 12207, ISO/IEC 25010, EN 50716, EN 50126, IEC 61508, AQAP-2210, IEC 62443)
+eşleyen ve Git/CI süreçlerine kalite kapısı olarak bağlanan analiz uygulaması.
+
+> **Önemli:** esqa'nın ürettiği sonuçlar, skorlar ve standart eşlemeleri *değerlendirme kanıtıdır*; bir yazılımın
+> herhangi bir standarda veya güvenlik gereksinimine uygun olduğunu **tek başına kanıtlamaz**. Uygunluk beyanı;
+> gereksinim izlenebilirliği, test, kod incelemesi, bağımsız değerlendirme ve ilgili standardın istediği diğer
+> faaliyetlerle birlikte verilir.
+
+## Neler yapar?
+
+| Alan | esqa'nın yaptığı |
+|---|---|
+| **Kod kalitesi** | cppcheck (+ MISRA C:2012 eklentisi), clang-tidy / Clang Static Analyzer, GCC uyarıları ve `-fanalyzer`, döngüsel karmaşıklık ve fonksiyon metrikleri (lizard), kod tekrarı (tanımlayıcı normalizasyonlu klon tespiti), ölü kod |
+| **Mimari** | Modül/katman bağımlılık grafiği, döngüsel bağımlılıklar (include ve çağrı düzeyinde), fan-in/fan-out, katman ihlalleri, global değişken erişimi, kullanılmayan fonksiyonlar |
+| **Bellek ve performans** | ELF/map ile RAM/Flash bölge kullanımı, en büyük semboller, fonksiyon bazında stack (`-fstack-usage` + çağrı grafiği), **FreeRTOS görev stack'i** yeterlilik analizi (en kötü yol, marj), kesme stack'i, heap kullanımı |
+| **Güvenlik** | Buffer/integer overflow, güvensiz API'ler, format string, protokol verisi doğrulama (taint), sabit kodlu kimlik bilgileri ve sırlar (semgrep + gitleaks), zayıf kripto, görev/ISR veri yarışları ve ISR'de bloklayan çağrılar, **SBOM (CycloneDX 1.5)** ve gömülü bileşen zafiyet eşleme (CVE) |
+| **Standart uyumluluğu** | 10 standart için kontrol listesi (otomatik + manuel), MISRA C:2012 kural matrisi, MISRA Compliance:2020 sapma kayıtları ve **kural yeniden kategorilendirme planı (GRP)** |
+| **Bulgu yönetimi** | Araçlar arası birleştirme, kararlı parmak izi, satır içi bastırma/sapma, süreli bastırma, triage (denetim izli), yanlış pozitif kalıpları |
+| **Git ve CI/CD** | Commit/dal bazlı analiz, baseline karşılaştırma (yalnızca yeni bulgular), kalite kapısı ile merge engelleme, GitHub/GitLab/Jenkins/Azure/Bitbucket için `esqa ci`, PR/MR yorumları, SARIF, GitLab Code Quality, JUnit |
+| **Arayüz ve raporlar** | Tek arayüz: Genel Bakış, Kod Kalitesi, Mimari, Bellek, Güvenlik, Standartlar, Geçmiş ve Raporlar; PDF / HTML / JSON / SARIF / CycloneDX / CSV / Markdown raporları |
+
+## Hızlı başlangıç
+
+### Docker (önerilen)
+
+```bash
+docker build -t esqa:1.0.0 .
+```
+
+Bir firmware dizinini komut satırından analiz etmek (raporlar `./.esqa/reports` altına yazılır):
+
+```bash
+docker run --rm -v "$PWD:/src" -w /src --user "$(id -u):$(id -g)" -e HOME=/tmp esqa:1.0.0 analyze . --format html,pdf,sarif
+```
+
+Web arayüzü ve API ile sunucu olarak çalıştırmak:
+
+```bash
+export ESQA_API_TOKEN=$(openssl rand -hex 24)
+```
+
+```bash
+docker compose up -d --build
+```
+
+Ardından `http://localhost:8000` adresini açın. Ayrıntılar: [Kurulum Kılavuzu](docs/02-kurulum.md).
+
+### Python paketi
+
+```bash
+pip install "./backend[pdf]"
+```
+
+```bash
+esqa doctor
+```
+
+```bash
+esqa analyze samples/demo-firmware
+```
+
+`esqa doctor` hangi harici aracın (cppcheck, clang-tidy, arm-none-eabi-gcc, semgrep, gitleaks …) kurulu olduğunu
+gösterir; eksik araçların analizleri atlanır ve raporda nedeni belirtilir.
+
+### CI'da kalite kapısı
+
+```bash
+esqa ci .
+```
+
+`esqa ci` CI sağlayıcısını otomatik tanır, hedef dalın merge-base'ini baseline olarak analiz eder, yalnızca **yeni**
+bulguları kalite kapısına sokar, PR/MR'a özet yorum yazar ve kapı başarısızsa 1 ile çıkar (merge engellenir).
+Hazır şablonlar: [`ci/`](ci/) · Rehber: [CI/CD Entegrasyonu](docs/05-ci-cd-entegrasyonu.md).
+
+## Doğruluk
+
+Analiz doğruluğu, bilerek hatalı yazılmış bir STM32F767 / FreeRTOS projesi ([`samples/demo-firmware`](samples/demo-firmware))
+üzerinde ölçülür. 46 kasıtlı hatanın her biri kaynakta işaretlidir ve beklenen hata sınıfıyla eşleşen bir bulgu
+olmadan tespit sayılmaz:
+
+| Ölçüt | Sonuç |
+|---|---|
+| Kasıtlı hata (şartnamedeki 8 örnek sınıfın tamamı + güvenlik/protokol/kodlama standardı) | 46 / 46 tespit |
+| Temiz referans modüllerde yanlış pozitif | 3 (gerekçesiyle sınıflandırılmış, MISRA eklentisi kaynaklı) |
+| Statik analizin kapsamı dışındaki hatalar (mantık/birim, kilit sırası, zamanlama, sıra numarası taşması) | 4 / 4 **tespit edilemedi** – nedenleri ve doğru doğrulama yöntemi raporda |
+
+Tam rapor (dosya, satır, açıklama, önem, önerilen çözüm, yanlış pozitif değerlendirmesi):
+[docs/accuracy-report.md](docs/accuracy-report.md). Ölçüm `pytest --run-slow` ile regresyon testi olarak da çalışır.
+
+## Belgeler
+
+| Belge | İçerik |
+|---|---|
+| [01 – Standartlar araştırması](docs/01-standartlar-arastirmasi.md) | 10 standardın kapsamı, gömülü yazılıma etkisi, otomatik doğrulanabilen ve doğrulanamayan maddeler |
+| [02 – Kurulum](docs/02-kurulum.md) | Docker, Linux, Windows, sunucu yapılandırması, internetsiz ortam, sorun giderme |
+| [03 – Kullanım kılavuzu](docs/03-kullanim-kilavuzu.md) | `esqa.yml`, analizörler, CLI, arayüz, bulgu yönetimi, skor, kalite kapısı, raporlar |
+| [04 – Teknik mimari](docs/04-teknik-mimari.md) | Bileşenler, analiz hattı, veri modeli, skor modeli, güvenlik/tehdit modeli, test stratejisi |
+| [05 – CI/CD entegrasyonu](docs/05-ci-cd-entegrasyonu.md) | GitHub Actions, GitLab CI, Jenkins, Azure, Bitbucket; merge engelleme ve karşılaştırma |
+| [Doğruluk raporu](docs/accuracy-report.md) | Örnek projede tespit edilen / edilemeyen hatalar ve nedenleri |
+
+## Depo yapısı
+
+```
+backend/            Python paketi: analiz motoru, CLI, REST API, raporlama, testler
+  esqa/analyzers/   araç sarmalayıcıları ve yerleşik analizörler
+  esqa/standards/   standart kataloğu, MISRA/CERT bilgi tabanı, uyumluluk değerlendirmesi
+  esqa/rules/       semgrep kural paketi, bilinen yanlış pozitif kalıpları
+  esqa/web/         derlenmiş web arayüzü (frontend/ çıktısı)
+  tests/            birim, entegrasyon, biçim ve doğruluk testleri
+frontend/           React + TypeScript web arayüzü
+samples/            bilinçli hatalı örnek firmware ve referans bulgu listesi
+ci/                 GitHub Actions, GitLab CI ve Jenkins şablonları
+docs/               Türkçe kurulum, kullanım, mimari ve CI/CD belgeleri
+Dockerfile, docker-compose.yml
+```
+
+## Sınırlamalar
+
+* Statik analiz tüm hataları bulamaz; "bulgu yok" hata olmadığını göstermez. Gereksinim/mantık hataları, görevler
+  arası kilit sırası, zamanlama bütçesi ve protokol semantiği gibi sınıflar test, ölçüm ve inceleme gerektirir.
+* Derlenmeyen veya include/define bilgisi eksik projelerde araçların kapsamı daralır; `compile_commands.json`
+  sağlanması önerilir. ELF/map olmadan RAM/Flash ve görev stack analizleri yapılamaz.
+* Zafiyet eşleme esqa ile gelen seçilmiş bir veri setine dayanır; güncel tarama için çevrimiçi kaynak
+  etkinleştirilmelidir (bkz. kullanım kılavuzu).
+
+## Lisans
+
+`backend/pyproject.toml` ve Docker imaj etiketindeki MIT lisans bilgisi yer tutucudur; dağıtımdan önce kurumun
+lisans kararına göre güncellenmelidir. Analiz araçlarının (cppcheck, clang, GCC, semgrep, gitleaks …) kendi
+lisansları geçerlidir.

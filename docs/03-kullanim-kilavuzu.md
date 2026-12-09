@@ -206,6 +206,20 @@ kullanımı + bağlam saklama payı (`context_overhead`, FPU'lu çekirdekte 200 
 *yeterli*, *düşük marj* (marj < `task_stack_margin_pct`), *taşma*, *bilinmiyor* (dolaylı çağrı / eksik veri),
 *sınırsız* (özyineleme).
 
+Görev oluşturma çağrısını saran proje makroları (ör. `STATIC_MEM_TASK_CREATE(NAME, FN, ...)`; stack derinliğini
+`osSys_ ## NAME ## StackDepth` gibi `##` ile üretilmiş bir değişkende tutar) genişletilerek çözümlenir; bu görevler
+tabloda "makro genişletilerek çözümlendi" notuyla gösterilir. Görev adı bir makroysa (`#define X_TASK_NAME "X"`)
+dizgi değeri kullanılır. Derleme modelinde bulunmayan (ayrıştırılamayan) dosyalardaki görevler metinsel olarak
+eklenir; bu metinsel keşif `#ifdef` koşullarını değerlendirmez.
+
+**FreeRTOS heap bütçesi** (`esqa:rtos.heap-budget`): yalnız heap'ten oluşturulan görevlerin (`xTaskCreate`,
+CMSIS `osThreadNew`/`osThreadDef`) stack + TCB toplamı `configTOTAL_HEAP_SIZE` ile karşılaştırılır.
+`xTaskCreateStatic` görevleri ("statik") heap kullanmaz. `configSUPPORT_STATIC_ALLOCATION == 1` iken boşta (idle) ve
+zamanlayıcı görevleri de `vApplicationGet…TaskMemory` belleğini kullandığı için toplama katılmaz. Kuyruk, semafor ve
+`pvPortMalloc` kullanımları da aynı bütçeden düştüğü için tahmin bir alt sınırdır; koşullu oluşturulan görevler
+(ör. takılı olmayan bir kartın sürücüsü) dahil edildiği için ise üst sınır olabilir. Kesin değer için hedefte
+`xPortGetMinimumEverFreeHeapSize()` ölçün.
+
 **CPU zamanlama değerlendirmesi:** Statik analiz WCET hesaplamaz. esqa; karmaşıklık, en kötü çağrı derinliği,
 görev öncelikleri ve (sağlanmışsa) hedeften alınan `vTaskGetRunTimeStats` çıktısıyla görev başına CPU yükünü gösterir
 ve `cpu_load_warning_pct` aşılırsa uyarır. Kesin zamanlama garantisi için ölçüm veya WCET aracı gerekir.

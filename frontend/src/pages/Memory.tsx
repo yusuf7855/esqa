@@ -11,7 +11,7 @@ interface Region { name: string; origin: string; length: number; used: number; f
 interface Section { name: string; addr: string; lma: string; size: number; region: string; load_region: string | null; type: string }
 interface Sym { name: string; size: number; type: string; section: string; addr: string; region: string; kind: string }
 interface StackFn { name: string; file: string | null; line: number | null; frame: number; qualifier: string; third_party: boolean; worst_case: number; path: string[]; unbounded: boolean; recursive: boolean; indirect: boolean; unknown_callees: string[]; estimated_callees: string[] }
-interface Task { name: string; entry: string; file: string; line: number; stack_expr: string; allocated: number | null; worst_case: number | null; overhead: number; required: number | null; status: string; unbounded: boolean; usage_pct: number | null; path: string[]; priority: number | null; measured_used: number | null; measured_hwm_words: number | null; cpu_pct: number | null; estimated_callees: string[] }
+interface Task { name: string; entry: string; file: string; line: number; stack_expr: string; allocated: number | null; worst_case: number | null; overhead: number; required: number | null; status: string; unbounded: boolean; usage_pct: number | null; path: string[]; priority: number | null; measured_used: number | null; measured_hwm_words: number | null; cpu_pct: number | null; estimated_callees: string[]; allocation?: "static" | "dynamic"; notes?: string[] }
 
 const TASK_STATUS: Record<string, [string, string]> = {
   ok: ["pass", "Yeterli"], "low-margin": ["warning", "Marj düşük"], overflow: ["fail", "Taşma riski"], unknown: ["not_evaluated", "Belirlenemedi"],
@@ -50,7 +50,7 @@ export default function Memory() {
         <Kpi label="Flash" value={mem.flash ? pct(mem.flash.pct) : "–"} sub={mem.flash ? `${bytes(mem.flash.used)} / ${bytes(mem.flash.total)}` : ""} />
         <Kpi label="En kötü fonksiyon yığını" value={bytes(st.max_worst_case)} sub={`maks. çerçeve ${bytes(st.max_frame)}`} />
         <Kpi label="ISR yığın üst sınırı" value={bytes(st.isr?.nested_upper_bound)} sub={`tek ISR maks. ${bytes(st.isr?.max_single)} · MSP ${bytes(mem.heap?.main_stack_reserved)}`} />
-        <Kpi label="FreeRTOS heap" value={bytes(kernel.total_heap)} sub={kernel.estimated_heap_demand ? `tahmini ihtiyaç ${bytes(kernel.estimated_heap_demand)} · ${kernel.heap_scheme ?? ""}` : kernel.heap_scheme} />
+        <Kpi label="FreeRTOS heap" value={bytes(kernel.total_heap)} sub={kernel.estimated_heap_demand ? `tahmini görev ihtiyacı ${bytes(kernel.estimated_heap_demand)}${kernel.heap_tasks !== undefined ? ` (${kernel.heap_tasks} görev)` : ""} · ${kernel.heap_scheme ?? ""}` : kernel.heap_scheme} />
         <Kpi label="Görev yığın durumu" value={<span className={tasks.some((t) => t.status === "overflow") ? "text-bad" : ""}>{num(tasks.filter((t) => t.status === "overflow").length)} / {num(tasks.length)}</span>} sub="taşma riski olan görev" />
       </div>
 
@@ -116,9 +116,11 @@ export default function Memory() {
                           <tr key={t.name + t.entry}>
                             <td className="text-ink">{t.name}</td>
                             <td><button className="mono text-[12px] text-accent hover:underline" onClick={() => src(t.file, t.line)}>{t.entry}</button>
-                              <div className="mono text-[11px] text-muted">{t.stack_expr}</div></td>
+                              <div className="mono text-[11px] text-muted">{t.stack_expr || "?"}</div>
+                              {(t.notes ?? []).map((n) => <div key={n} className="text-[11px] text-muted">{n}</div>)}</td>
                             <td className="text-right">{t.priority ?? "–"}</td>
-                            <td className="text-right">{bytes(t.allocated)}</td>
+                            <td className="text-right">{bytes(t.allocated)}
+                              {t.allocation && <div className="text-[11px] text-muted" title={t.allocation === "static" ? "xTaskCreateStatic: stack ve TCB uygulama belleğinden; FreeRTOS heap'ini kullanmaz" : "Stack ve TCB configTOTAL_HEAP_SIZE bütçesinden ayrılır"}>{t.allocation === "static" ? "statik" : "heap"}</div>}</td>
                             <td className="text-right">{bytes(t.required)}<div className="text-[11px] text-muted">yığın {bytes(t.worst_case)} + bağlam {bytes(t.overhead)}</div></td>
                             <td>
                               <Meter value={Math.min(100, t.usage_pct ?? 0)} color={usageColor(t.usage_pct, 100 - (th.task_stack_margin_pct ?? 20), 100)} />

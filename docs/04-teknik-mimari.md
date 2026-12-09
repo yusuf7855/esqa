@@ -88,8 +88,8 @@ backend/esqa/
 │   ├── codemodel.py    libclang tabanlı anlamsal kod modeli (çağrı grafiği, globaller, include'lar)
 │   ├── postprocess.py  tekilleştirme, birleştirme, parmak izi, bastırma, triage, baseline farkı
 │   ├── mapfile.py      GNU ld map / ELF ayrıştırma
-│   ├── rtos.py         FreeRTOS/CMSIS-RTOS görev keşfi
-│   ├── cmacro.py       basit C makro değerlendirici (configTOTAL_HEAP_SIZE vb.)
+│   ├── rtos.py         FreeRTOS/CMSIS-RTOS görev keşfi (kod modeli + sarmalayıcı makro genişletme)
+│   ├── cmacro.py       C makro değerlendirici (sabit ifadeler) ve fonksiyon benzeri makro genişletici (#, ##)
 │   ├── argpolicy.py    esqa.yml'den gelen araç argümanları için izin listeleri
 │   └── git.py, graph.py, utils.py
 ├── standards/          catalog.yaml (10 standart), compliance.py, misra.py (MISRA/CERT katalogları)
