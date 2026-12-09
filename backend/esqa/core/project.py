@@ -387,13 +387,30 @@ def _system_includes(cc: str) -> list[str]:
     return out
 
 
+# Flags that change how the code is parsed or laid out (target, ABI, char signedness, enum size, half floats).
+# They must reach every tool, or sizes, types and stack frames differ from the real build.
+TARGET_FLAG_PREFIXES = ("-mcpu", "-mthumb", "-mfpu", "-mfloat-abi", "-march", "-mabi", "-mtune", "-mlittle-endian",
+                        "-mbig-endian", "-mfp16-format", "-funsigned-char", "-fsigned-char", "-fshort-enums",
+                        "-fno-short-enums", "-fshort-wchar", "-fno-short-wchar", "-ffreestanding", "-fno-builtin",
+                        "-fms-extensions", "-fno-common", "-fcommon", "-fpack-struct", "-fno-strict-aliasing")
+_GCC_ONLY_FLAGS = ("-mfp16-format", "-mtune")   # clang rejects these (and supports __fp16 natively on ARM)
+
+
+def target_flags(flags: list[str], *, for_clang: bool = False) -> list[str]:
+    """The target / semantics subset of a compiler command line, for a gcc or a clang-based tool."""
+    out = [a for a in flags if a.startswith(TARGET_FLAG_PREFIXES)]
+    if for_clang:
+        out = [a for a in out if not a.startswith(_GCC_ONLY_FLAGS)]
+    return out
+
+
 def _cpu_flags(project: Project) -> list[str]:
     for e in project.compile_db.values():
-        flags = [a for a in e.other_flags if a.startswith(("-mcpu", "-mthumb", "-mfpu", "-mfloat-abi", "-march"))]
-        if flags:
+        flags = target_flags(e.other_flags)
+        if any(a.startswith("-mcpu") or a.startswith("-march") for a in flags):
             return flags
     cpu = project.config.target.cpu
-    flags = [a for a in project.config.build.cflags if a.startswith(("-mcpu", "-mthumb", "-mfpu", "-mfloat-abi"))]
+    flags = target_flags(project.config.build.cflags)
     if flags:
         return flags
     if cpu:

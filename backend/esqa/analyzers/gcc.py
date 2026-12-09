@@ -15,6 +15,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 
 from ..core.argpolicy import gcc_warning_args, rejected_note
+from ..core.project import target_flags
 from ..core.utils import run_cmd, tool_version, which
 from ..knowledge import GCC_STRICT_WARNINGS, SECURITY_KINDS, advice_for, gcc_rule, gcc_warning_level
 from ..models import Category, Confidence, Location
@@ -27,8 +28,8 @@ def _flags_for(project, rel: str) -> list[str]:
     std = [a for a in e.other_flags if a.startswith("-std=")]
     flags += std[-1:] if std else ["-std=gnu11" if not rel.endswith((".cpp", ".cc", ".cxx")) else "-std=gnu++17"]
     if project.is_embedded_target():
-        tf = [a for a in e.other_flags if a.startswith(("-mcpu", "-mthumb", "-mfpu", "-mfloat-abi", "-march", "-mabi"))]
-        flags += tf or project.toolchain.target_flags
+        tf = target_flags(e.other_flags)
+        flags += tf if any(a.startswith(("-mcpu", "-march")) for a in tf) else project.toolchain.target_flags + tf
     for d in e.include_dirs:
         flags.append(f"-I{d}")
     for d in e.defines:

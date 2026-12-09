@@ -6,6 +6,7 @@ import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 
+from ..core.project import target_flags
 from ..core.utils import run_cmd
 from ..knowledge import SECURITY_KINDS, advice_for, cert_from_check, clang_tidy_rule
 from ..models import Category, Confidence, Location
@@ -51,8 +52,8 @@ class ClangTidyAnalyzer(Analyzer):
         flags += std[-1:] or ["-std=gnu11"]
         if p.is_embedded_target():
             flags.append(f"--target={p.toolchain.clang_target}")
-            tf = [a for a in e.other_flags if a.startswith(("-mcpu", "-mthumb", "-mfloat-abi", "-mfpu"))]
-            flags += tf or p.toolchain.target_flags
+            tf = target_flags(e.other_flags, for_clang=True)
+            flags += tf if any(a.startswith(("-mcpu", "-march")) for a in tf) else target_flags(p.toolchain.target_flags, for_clang=True) + tf
             for inc in p.toolchain.system_includes:
                 if "/lib/gcc/" in inc.replace("\\", "/"):
                     continue  # use clang's own builtin headers

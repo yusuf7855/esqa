@@ -108,3 +108,26 @@ def test_generated_headers_never_follow_a_planted_symlink(tmp_path: Path) -> Non
     project = Project(root, cfg)
     assert project.generated_include_dir is None
     assert (outside / "keep.txt").read_text() == "precious" and not (outside / "autoconf.h").exists()
+
+
+def test_semantic_target_flags_reach_gcc_and_clang_tools() -> None:
+    from esqa.core.project import target_flags
+
+    cflags = ["-mcpu=cortex-m4", "-mthumb", "-mfp16-format=ieee", "-funsigned-char", "-fshort-enums", "-O2", "-g3",
+              "-Wall", "-DX=1"]
+    assert target_flags(cflags) == ["-mcpu=cortex-m4", "-mthumb", "-mfp16-format=ieee", "-funsigned-char", "-fshort-enums"]
+    # clang has __fp16 natively on ARM and rejects -mfp16-format
+    assert target_flags(cflags, for_clang=True) == ["-mcpu=cortex-m4", "-mthumb", "-funsigned-char", "-fshort-enums"]
+
+
+def test_gcc_flags_keep_char_signedness_and_enum_size(tmp_path: Path) -> None:
+    from esqa.analyzers.gcc import _flags_for
+    from esqa.config import BuildConfig, TargetConfig
+
+    cfg = ProjectConfig(name="t", target=TargetConfig(toolchain="arm-none-eabi"),
+                        build=BuildConfig(cflags=["-mcpu=cortex-m4", "-mthumb", "-funsigned-char", "-fshort-enums"]))
+    project = make_project(tmp_path / "fw", {"src/main.c": "int main(void) { return 0; }\n"}, cfg)
+    if not project.is_embedded_target():
+        pytest.skip("arm-none-eabi toolchain not installed")
+    flags = _flags_for(project, "src/main.c")
+    assert "-funsigned-char" in flags and "-fshort-enums" in flags and "-mcpu=cortex-m4" in flags

@@ -16,7 +16,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
-from .project import Project
+from .project import Project, target_flags
 from .utils import log, run_cmd, which
 
 try:  # pragma: no cover - import guard
@@ -192,8 +192,8 @@ def clang_args(project: Project, rel: str) -> list[str]:
     tc = project.toolchain
     if project.is_embedded_target():
         args.append(f"--target={tc.clang_target}")
-        tf = [a for a in e.other_flags if a.startswith(("-mcpu", "-mthumb", "-mfloat-abi", "-mfpu"))]
-        args += tf or tc.target_flags
+        tf = target_flags(e.other_flags, for_clang=True)
+        args += tf if any(a.startswith(("-mcpu", "-march")) for a in tf) else target_flags(tc.target_flags, for_clang=True) + tf
     if res:
         args += ["-isystem", res]
     for inc in tc.system_includes:
