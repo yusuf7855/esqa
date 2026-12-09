@@ -93,6 +93,15 @@ def test_merge_cross_tool_same_defect() -> None:
     assert primary.confidence == Confidence.HIGH  # independent confirmation
 
 
+def test_merge_tag_does_not_repeat_the_tool_namespace() -> None:
+    a = mk("gcc:-Wanalyzer-null-dereference", tool="gcc-analyzer", line=7, kind="null-dereference", cwe=[476],
+           severity=Severity.HIGH)
+    b = mk("gcc:-Wnull-dereference", tool="gcc", line=7, kind="null-dereference", cwe=[476], severity=Severity.MEDIUM)
+    out = merge_cross_tool([a, b])
+    assert len(out) == 1
+    assert out[0].also_reported_by == ["gcc:-Wnull-dereference"]
+
+
 def test_merge_keeps_different_misra_rules_apart() -> None:
     a = mk("misra-c2012-10.4", tool="cppcheck-misra", line=5, kind="misra", standards={"MISRA C:2012": ["Rule 10.4"]})
     b = mk("misra-c2012-14.4", tool="cppcheck-misra", line=5, kind="misra", standards={"MISRA C:2012": ["Rule 14.4"]})

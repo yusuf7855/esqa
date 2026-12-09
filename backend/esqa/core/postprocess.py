@@ -202,7 +202,8 @@ def merge_cross_tool(findings: list[Finding]) -> list[Finding]:
         for cl in clusters:
             primary = cl[0]
             for other in cl[1:]:
-                tag = f"{other.tool}:{other.rule_id}"
+                # rule ids of most tools are already namespaced ("gcc:-Wnull-dereference"); cppcheck's are not
+                tag = other.rule_id if ":" in other.rule_id else f"{other.tool}:{other.rule_id}"
                 if tag not in primary.also_reported_by:
                     primary.also_reported_by.append(tag)
                 primary.cwe = sorted(set(primary.cwe) | set(other.cwe))
