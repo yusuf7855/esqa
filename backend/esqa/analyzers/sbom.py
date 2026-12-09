@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .. import __version__
+from ..config import DEFAULT_EXCLUDES, DEFAULT_THIRD_PARTY
 from ..core.utils import run_cmd
 from ..models import Category, Confidence
 from .base import Analyzer, AnalyzerOutput, register
@@ -66,6 +67,7 @@ def _int_define(text: str, name: str) -> int | None:
 
 
 _LICENSE_PATTERNS = [
+    ("BSD-3-Clause OR LicenseRef-ST-Proprietary", r"dual licensed.{0,200}Proprietary.{0,200}BSD 3-clause"),
     ("Apache-2.0", r"Apache License,?\s+Version 2\.0|SPDX-License-Identifier:\s*Apache-2\.0"),
     ("MIT", r"Permission is hereby granted, free of charge|SPDX-License-Identifier:\s*MIT\b"),
     ("BSD-3-Clause", r"SPDX-License-Identifier:\s*BSD-3-Clause|Neither the name of .{0,80} nor the names of its"),
@@ -74,6 +76,7 @@ _LICENSE_PATTERNS = [
     ("GPL-3.0-or-later", r"GNU General Public License.{0,200}version 3"),
     ("LicenseRef-ST-SLA0044", r"SLA0044|www\.st\.com/SLA0044"),
     ("LicenseRef-ST-SLA0048", r"SLA0048"),
+    ("LicenseRef-ST-MCD-ST-Liberty-SW-2", r"MCD-ST Liberty SW License Agreement"),
 ]
 
 
@@ -88,18 +91,29 @@ def _detect_license(*texts: str) -> str | None:
 
 
 def _license_near(path: Path, root: Path) -> str | None:
-    cur = path if path.is_dir() else path.parent
-    for _ in range(4):
-        for name in ("LICENSE", "LICENSE.md", "LICENSE.txt", "License.txt", "COPYING", "LICENCE"):
+    """License of a vendored component: a license file in its directory (or up to two parents, never the
+    analysed project's own root, whose license is not the component's), else the license text in its sources."""
+    start = path if path.is_dir() else path.parent
+    cur = start
+    for _ in range(3):
+        if cur == root or root not in cur.parents:
+            break
+        for name in ("LICENSE", "LICENSE.md", "LICENSE.txt", "License.txt", "COPYING", "LICENCE", "LICENSE.rst"):
             f = cur / name
             if f.is_file():
                 lic = _detect_license(_read(f, 20_000))
                 if lic:
                     return lic
-        if cur == root or cur.parent == cur:
-            break
         cur = cur.parent
-    return _detect_license(_read(path, 8_000)) if path.is_file() else None
+    if path.is_file():
+        return _detect_license(_read(path, 8_000))
+    for i, src in enumerate(sorted(x for x in start.rglob("*") if x.suffix in (".c", ".h"))):
+        if i >= 8:
+            break
+        lic = _detect_license(_read(src, 8_000))
+        if lic:
+            return lic
+    return None
 
 
 class _Detector:
@@ -203,9 +217,10 @@ def _mbedtls(p: Path, text: str, root: Path) -> Component | None:
     )
 
 
+# FF_DEFINED / _FATFS revision IDs as published in ChaN's ff.h (fallback when the banner line is missing)
 _FATFS_REVISIONS = {
-    80286: "R0.12c", 68300: "R0.12c", 87030: "R0.13", 89352: "R0.13a", 63463: "R0.13b", 86604: "R0.13c",
-    86606: "R0.14", 82786: "R0.14a", 86631: "R0.14b", 80196: "R0.15",
+    88100: "R0.12", 80186: "R0.12a", 68020: "R0.12b", 68300: "R0.12c", 87030: "R0.13", 89352: "R0.13a",
+    63463: "R0.13b", 86604: "R0.13c", 86606: "R0.14", 80196: "R0.14a", 86631: "R0.14b", 80286: "R0.15",
 }
 
 
@@ -213,11 +228,97 @@ def _fatfs(p: Path, text: str, root: Path) -> Component | None:
     rid = _int_define(text, "FF_DEFINED") or _int_define(text, "_FATFS")
     if rid is None:
         return None
-    ver = _FATFS_REVISIONS.get(rid, f"revision-{rid}")
+    banner = re.search(r"FatFs\b[^\n]{0,80}?\b(R0\.\d+[a-z]?)\b", text[:3000])
+    ver = banner.group(1) if banner else _FATFS_REVISIONS.get(rid, f"revision-{rid}")
     return Component(
         key="fatfs", name="FatFs", version=ver, supplier="ChaN", path=str(p.parent.relative_to(root)),
         evidence=str(p.relative_to(root)), purl=f"pkg:generic/fatfs@{ver}", license="LicenseRef-FatFs",
-        description="Generic FAT file system module",
+        description="Generic FAT file system module", properties={"fatfs:revision_id": str(rid)},
+    )
+
+
+def _stm32_spl(p: Path, text: str, root: Path) -> Component | None:
+    """Legacy STM32 Standard Peripheral Library (version in the CMSIS device header, e.g. stm32f4xx.h)."""
+    m = re.search(r"#define\s+__(STM32\w+?)_STDPERIPH_VERSION_MAIN\s+\((0x[0-9A-Fa-f]+)U?\)", text)
+    if not m:
+        return None
+    fam = m.group(1)
+    parts = [_int_define(text, f"__{fam}_STDPERIPH_VERSION_{x}") or 0 for x in ("MAIN", "SUB1", "SUB2", "RC")]
+    ver = f"{parts[0]}.{parts[1]}.{parts[2]}" + (f"-rc{parts[3]}" if parts[3] else "")
+    drv = next((d for d in sorted(root.rglob(f"{fam[:7]}*StdPeriph_Driver")) if d.is_dir()), None)
+    path = drv if drv is not None else p.parent
+    return Component(
+        key=f"{fam.lower()}-stdperiph", name=f"{fam} Standard Peripheral Library", version=ver,
+        supplier="STMicroelectronics", path=str(path.relative_to(root)), evidence=str(p.relative_to(root)),
+        purl=f"pkg:generic/stmicroelectronics/{fam.lower()}-stdperiph@{ver}",
+        license=_license_near(path, root), description="Legacy vendor peripheral library",
+    )
+
+
+def _doc_version(text: str) -> str | None:
+    m = re.search(r"@version\s+V?(\d+\.\d+(?:\.\d+)?)", text[:4000])
+    return m.group(1) if m else None
+
+
+def _st_usb_device(p: Path, text: str, root: Path) -> Component | None:
+    ver = _doc_version(text)
+    if ver is None or "STMicroelectronics" not in text[:4000]:
+        return None
+    lib = p.parent.parent.parent if p.parent.name == "src" else p.parent
+    return Component(
+        key="st-usb-device-library", name="STM32 USB Device Library", version=ver, supplier="STMicroelectronics",
+        path=str(lib.relative_to(root)), evidence=str(p.relative_to(root)),
+        purl=f"pkg:generic/stmicroelectronics/stm32-usb-device-library@{ver}",
+        license=_license_near(lib, root), description="USB device stack",
+    )
+
+
+def _st_usb_otg(p: Path, text: str, root: Path) -> Component | None:
+    ver = _doc_version(text)
+    if ver is None or "STMicroelectronics" not in text[:4000] or "otg" not in str(p).lower():
+        return None
+    lib = p.parent.parent if p.parent.name == "src" else p.parent
+    return Component(
+        key="st-usb-otg-driver", name="STM32 USB OTG Driver", version=ver, supplier="STMicroelectronics",
+        path=str(lib.relative_to(root)), evidence=str(p.relative_to(root)),
+        purl=f"pkg:generic/stmicroelectronics/stm32-usb-otg-driver@{ver}",
+        license=_license_near(lib, root), description="USB OTG low-level driver",
+    )
+
+
+def _vl53l1(p: Path, text: str, root: Path) -> Component | None:
+    maj = _int_define(text, "VL53L1_IMPLEMENTATION_VER_MAJOR")
+    if maj is None:
+        return None
+    ver = f"{maj}.{_int_define(text, 'VL53L1_IMPLEMENTATION_VER_MINOR') or 0}.{_int_define(text, 'VL53L1_IMPLEMENTATION_VER_SUB') or 0}"
+    rev = _int_define(text, "VL53L1_IMPLEMENTATION_VER_REVISION")
+    lib = p.parent.parent.parent if p.parent.name == "inc" and p.parent.parent.name == "core" else p.parent
+    return Component(
+        key="st-vl53l1-api", name="ST VL53L1 Time-of-Flight API", version=ver, supplier="STMicroelectronics",
+        path=str(lib.relative_to(root)), evidence=str(p.relative_to(root)),
+        purl=f"pkg:generic/stmicroelectronics/vl53l1-api@{ver}", license=_license_near(lib, root),
+        description="Sensor driver API", properties={"vl53l1:revision": str(rev)} if rev is not None else {},
+    )
+
+
+def _module_json(p: Path, text: str, root: Path) -> Component | None:
+    """Vendored library with a module.json / library.json manifest (yotta, PlatformIO) giving name/version."""
+    try:
+        meta = json.loads(text)
+    except ValueError:
+        return None
+    if not isinstance(meta, dict) or not meta.get("version"):
+        return None
+    lib = p.parent
+    if lib == root:
+        return None  # the analysed project's own manifest, not a dependency
+    name = str(meta.get("name") or lib.name)
+    return Component(
+        key=re.sub(r"[^a-z0-9.+-]+", "-", name.lower()), name=name, version=str(meta["version"]),
+        supplier=str((meta.get("author") or {}).get("name") if isinstance(meta.get("author"), dict) else meta.get("author") or "unknown"),
+        path=str(lib.relative_to(root)), evidence=str(p.relative_to(root)), purl=f"pkg:generic/{name.lower()}@{meta['version']}",
+        license=meta.get("license") if isinstance(meta.get("license"), str) else _license_near(lib, root),
+        description=str(meta.get("description", ""))[:200],
     )
 
 
@@ -257,10 +358,19 @@ DETECTORS = [
     _Detector("ff.h", _fatfs),
     _Detector("cJSON.h", _cjson),
     _Detector("tusb_option.h", _tinyusb),
+    _Detector("stm32*.h", _stm32_spl),
+    _Detector("usbd_core.c", _st_usb_device),
+    _Detector("usb_core.c", _st_usb_otg),
+    _Detector("vl53l1_def.h", _vl53l1),
+    _Detector("module.json", _module_json),
+    _Detector("library.json", _module_json),
 ]
 
 
-def detect_components(root: Path, excludes: list[str] | None = None, max_files: int = 200_000) -> list[Component]:
+def detect_components(root: Path, excludes: list[str] | None = None, max_files: int = 200_000,
+                      shipped: list[str] | None = None) -> list[Component]:
+    """Vendored components under ``root``. A path matching ``excludes`` is skipped unless it also matches
+    ``shipped`` (third-party patterns): vendor code left out of the analysis is still part of the firmware."""
     from ..core.utils import glob_any
 
     found: dict[tuple[str, str], Component] = {}
@@ -271,7 +381,7 @@ def detect_components(root: Path, excludes: list[str] | None = None, max_files: 
             if seen > max_files:
                 break
             rel = str(p.relative_to(root))
-            if excludes and glob_any(rel, excludes):
+            if excludes and glob_any(rel, excludes) and not (shipped and glob_any(rel, shipped)):
                 continue
             if det.path_hint and det.path_hint not in rel.lower():
                 continue
@@ -355,14 +465,15 @@ def to_cyclonedx(project_name: str, comps: list[Component], project_version: str
 class SbomAnalyzer(Analyzer):
     name = "sbom"
     title = "SBOM (CycloneDX)"
-    description = "Identifies vendored third-party components (FreeRTOS, CMSIS, HAL, lwIP, mbedTLS, FatFs, cJSON, TinyUSB) and emits a CycloneDX 1.5 SBOM."
+    description = "Identifies vendored third-party components (FreeRTOS, CMSIS, STM32 HAL/SPL/USB, lwIP, mbedTLS, FatFs, cJSON, TinyUSB, VL53L1, module.json/library.json manifests) and emits a CycloneDX 1.5 SBOM."
     category = Category.SECURITY
     metrics_key = "sbom"
 
     def run(self) -> AnalyzerOutput:
         out = AnalyzerOutput()
         root = self.project.root
-        comps = detect_components(root, self.project.config.sources.exclude)
+        cfg = self.project.config.sources
+        comps = detect_components(root, DEFAULT_EXCLUDES + cfg.exclude, shipped=DEFAULT_THIRD_PARTY + cfg.third_party)
         for extra in self.project.config.components:
             try:
                 comps.append(Component(

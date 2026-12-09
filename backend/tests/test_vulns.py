@@ -92,3 +92,33 @@ def test_fixed_freertos_version_has_no_vulnerabilities(tmp_path: Path) -> None:
     run, _ = analyze(AnalysisRequest(root=root, baseline="none", only=["dependency_vulns"], run_build=False))
     assert not [f for f in run.findings if f.kind == "vulnerable-dependency"]
     assert run.metrics["dependency_vulns"]["components_checked"] >= 1
+
+
+def test_sbom_vendored_libraries_versions_and_licenses(tmp_path: Path) -> None:
+    """Versions come from the components' own headers; the host project's license is never attributed to them."""
+    from esqa.analyzers.sbom import detect_components
+
+    root = write_tree(tmp_path / "fw", {
+        "LICENSE": "GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007\n... GNU General Public License ... version 3 ...\n",
+        "module.json": '{"name": "fw", "version": "2.0"}\n',                       # the product itself
+        "src/lib/FatFS/ff.h": "/ FatFs - Generic FAT Filesystem module  R0.14a  /\n#define FF_DEFINED\t80196\t/* Revision ID */\n",
+        "src/lib/CMSIS/Include/stm32f4xx.h": "#define __STM32F4XX_STDPERIPH_VERSION_MAIN   (0x01)\n"
+                                             "#define __STM32F4XX_STDPERIPH_VERSION_SUB1   (0x08)\n"
+                                             "#define __STM32F4XX_STDPERIPH_VERSION_SUB2   (0x00)\n",
+        "src/lib/STM32F4xx_StdPeriph_Driver/src/stm32f4xx_gpio.c":
+            "/* COPYRIGHT 2016 STMicroelectronics\n * Licensed under MCD-ST Liberty SW License Agreement V2 */\n",
+        "src/lib/STM32_USB_Device_Library/Core/src/usbd_core.c":
+            "/**\n  * @version V1.2.1\n  * (c) STMicroelectronics\n  * licensed by ST under Ultimate Liberty license SLA0044\n  */\n",
+        "vendor/libdw1000/module.json": '{"name": "libdw1000", "version": "1.0"}\n',
+        "vendor/libdw1000/LICENSE.md": "Apache License, Version 2.0\n",
+    })
+    comps = {c.key: c for c in detect_components(root, ["vendor/**"], shipped=["vendor/**", "src/lib/**"])}
+    assert "fw" not in comps                                   # own manifest is not a dependency
+    assert comps["fatfs"].version == "R0.14a"                  # banner wins; 80196 is R0.14a, not R0.15
+    spl = comps["stm32f4xx-stdperiph"]
+    assert (spl.version, spl.path) == ("1.8.0", "src/lib/STM32F4xx_StdPeriph_Driver")
+    assert spl.license == "LicenseRef-ST-MCD-ST-Liberty-SW-2"
+    usb = comps["st-usb-device-library"]
+    assert (usb.version, usb.license) == ("1.2.1", "LicenseRef-ST-SLA0044")
+    assert comps["libdw1000"].version == "1.0" and comps["libdw1000"].license == "Apache-2.0"  # excluded but shipped
+    assert all(c.license != "GPL-3.0-or-later" for c in comps.values())
