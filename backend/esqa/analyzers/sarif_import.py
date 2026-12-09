@@ -39,7 +39,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
-from ..knowledge import ARCH_KINDS, MEMORY_KINDS, SECURITY_KINDS, advice_for
+from ..knowledge import ARCH_KINDS, MEMORY_KINDS, SECURITY_KINDS, RuleInfo, advice_for, cppcheck_rule, gcc_rule
 from ..models import Category, Confidence, Location, Severity
 from ..core.utils import clip_text, glob_match, safe_relpath
 from .base import Analyzer, AnalyzerOutput, register
@@ -122,6 +122,35 @@ def _recommendation(help_text: str) -> str:
     else:
         para = next((x for x in re.split(r"\n\s*\n", help_text) if x.strip() and not x.lstrip().startswith("#")), "")
     return clip_text(" ".join(para.split()), 400)
+
+
+_GCC_DRIVER = re.compile(r"^GNU (?:C|C\+\+|Objective-C)", re.I)
+
+
+def _known_tool(r: "_Run", rid: str) -> tuple[str, str, RuleInfo | None]:
+    """(tool, rule id, ESQA rule knowledge) for a result.
+
+    SARIF from tools ESQA also runs natively (GCC 13+ ``-fdiagnostics-format=sarif-file``,
+    cppcheck ``--output-format=sarif``) gets the native tool name, rule id and rule
+    knowledge, so both sources merge and the CWE/severity mapping is the same."""
+    if _GCC_DRIVER.match(r.name):
+        tool = "gcc-analyzer" if rid.startswith("-Wanalyzer") else "gcc"
+        return tool, f"gcc:{rid or 'warning'}", gcc_rule(rid or None)
+    if r.name.lower() == "cppcheck":
+        if rid.startswith("misra"):
+            return "cppcheck-misra", rid, None
+        return "cppcheck", f"cppcheck:{rid}", cppcheck_rule(rid)
+    return r.key, f"{r.key}:{rid or 'result'}", None
+
+
+def _function(location: dict) -> str | None:
+    """Enclosing function from ``logicalLocations`` (GCC and most compilers give it)."""
+    for logical in location.get("logicalLocations") or []:
+        if logical.get("kind", "function") in ("function", "member", "method"):
+            name = logical.get("fullyQualifiedName") or logical.get("name")
+            if name:
+                return str(name)
+    return None
 
 
 def _within(root: Path, path: Path) -> bool:
@@ -380,12 +409,15 @@ class SarifImportAnalyzer(Analyzer):
             stats["absent"] += 1
             return None
         rid, rule = r.rule(result)
-        rule_id = f"{r.key}:{rid or 'result'}"
+        tool, rule_id, info = _known_tool(r, rid)
         if any(glob_match(rid, pat) or glob_match(rule_id, pat) for pat in exclude_rules):
             stats["excluded_rule"] += 1
             return None
         props = {**(rule.get("properties") or {}), **(result.get("properties") or {})}
-        severity = self._severity(result, rule, props)
+        # ESQA's own rule knowledge for tools it also runs natively (GCC prints "warning" for
+        # every diagnostic, cppcheck SARIF carries no CWE for most checks)
+        severity = info.severity if info and info.severity and not props.get("security-severity") \
+            else self._severity(result, rule, props)
         if Severity.parse(severity).rank < min_level:
             stats["below_min_severity"] += 1
             return None
@@ -399,18 +431,25 @@ class SarifImportAnalyzer(Analyzer):
         region = phys.get("region") or {}
         tags = [str(t) for t in props.get("tags") or []]
         cwe = sorted({int(m.group(1)) for t in tags if (m := _TAG_CWE.search(t))}
-                     | {int(m.group(1)) for t in self._taxa_ids(result, rule, r) if (m := re.search(r"(\d+)$", t))})
-        standards: dict[str, list[str]] = {}
-        cert = sorted({f"{m.group(1).upper()}-{m.group(2).upper()}" for t in tags if (m := _TAG_CERT.search(t))})
+                     | {int(m.group(1)) for t in self._taxa_ids(result, rule, r) if (m := re.search(r"(\d+)$", t))}
+                     | set(info.cwe if info else ()))
+        cert = sorted({f"{m.group(1).upper()}-{m.group(2).upper()}" for t in tags if (m := _TAG_CERT.search(t))}
+                      | set(info.cert if info else ()))
         misra = sorted({f"{'Rule' if m.group(1).lower() == 'rule' else 'Dir'} {m.group(2)}.{m.group(3)}"
-                        for t in tags if (m := _TAG_MISRA.search(t))})
+                        for t in tags if (m := _TAG_MISRA.search(t))}
+                       | {x if x.startswith("Dir") else f"Rule {x}" for x in (info.misra if info else ())})
+        standards: dict[str, list[str]] = {}
         if cert:
             standards["CERT C"] = cert
         if misra:
             standards["MISRA C:2012"] = misra
         if cwe:
             standards["CWE"] = [f"CWE-{c}" for c in cwe]
-        kind = next((_CWE_KIND[c] for c in cwe if c in _CWE_KIND), "misra" if misra else "general")
+        cwe_kind = next((_CWE_KIND[c] for c in cwe if c in _CWE_KIND), None)
+        if info and info.kind not in ("general", "compiler-warning"):
+            kind = info.kind
+        else:
+            kind = cwe_kind or ("misra" if misra else info.kind if info else "general")
         is_security = kind in SECURITY_KINDS or "security" in (t.lower() for t in tags) or bool(props.get("security-severity"))
         if kind in MEMORY_KINDS:
             category = Category.MEMORY
@@ -420,6 +459,9 @@ class SarifImportAnalyzer(Analyzer):
             category = Category.SECURITY if is_security else Category.QUALITY
         message = _message(result, rule)
         title = _text(rule.get("shortDescription")) or rule.get("name") or message.split(". ")[0] or rid
+        if tool in ("gcc", "gcc-analyzer"):
+            # the native gcc analyzer's wording, so the same diagnostic from both is one finding
+            title, message = message, f"{message} [{rid}]" if rid else message
         recommendation = _recommendation(_text(rule.get("help")) or _text(rule.get("fullDescription"))) \
             or advice_for(kind)
         confidence = _PRECISION.get(str(props.get("precision", "")).lower(), Confidence.MEDIUM)
@@ -430,8 +472,9 @@ class SarifImportAnalyzer(Analyzer):
             line=line, column=int(region.get("startColumn") or 0),
             end_line=region.get("endLine"), severity=severity, kind=kind, category=category, cwe=cwe,
             standards=standards, recommendation=recommendation, confidence=confidence, related=related,
-            tool=r.key, extra={"sarif_tool": r.name, **({"security_severity": props["security-severity"]}
-                                                       if props.get("security-severity") else {})},
+            function=_function(locs[0]) if locs else None,
+            tool=tool, extra={"sarif_tool": r.name, **({"security_severity": props["security-severity"]}
+                                                      if props.get("security-severity") else {})},
         )
 
     @staticmethod

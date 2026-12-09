@@ -197,7 +197,7 @@ flowchart LR
 | `freertos` | `FreeRTOSConfig.h`, görev oluşturma çağrıları, stack sonuçları, isteğe bağlı çalışma zamanı dökümü | görev stack ihtiyacı (+bağlam yükü) ↔ ayrılan; yapılandırma denetimi; heap bütçesi; ölçülen CPU yükü ve high-water mark | görev tablosu, CPU yükü |
 | `sbom` | sürüm başlıkları | FreeRTOS, CMSIS, HAL, lwIP, mbedTLS, FatFs, cJSON, TinyUSB + araç zinciri → CycloneDX 1.5 | bileşen listesi |
 | `dependency_vulns` | SBOM | çevrimdışı veritabanı (+`extra_db`, +OSV.dev); sürüm aralığı ve **port/yapılandırma koşulu** (örn. FreeRTOS MPU portları) | eşleşen CVE'ler |
-| `sarif_import` | dış araçların SARIF 2.1.0 dosyaları (`options.files`, `--sarif`) | CodeQL kural meta verisi sürücü ve `tool.extensions` içinden; önem `security-severity` → `level` → `problem.severity`; CWE/CERT/MISRA etiketlerden; CWE → bulgu türü (araçlar arası birleştirme için); yollar `uriBaseId` zinciri ve en uzun son ek eşlemesiyle; araç içi bastırmalar alınmaz. Dosya verilmezse planlamada atlanır (`Analyzer.not_applicable`) | dosya/araç başına alınan, bastırılmış, proje dışı sonuç sayısı |
+| `sarif_import` | dış araçların SARIF 2.1.0 dosyaları (`options.files`, `--sarif`) | CodeQL kural meta verisi sürücü ve `tool.extensions` içinden; önem `security-severity` → `level` → `problem.severity`; CWE/CERT/MISRA etiketlerden; CWE → bulgu türü (araçlar arası birleştirme için); yollar `uriBaseId` zinciri ve en uzun son ek eşlemesiyle; araç içi bastırmalar alınmaz. GCC (`GNU C…` sürücüsü) ve cppcheck SARIF'i yerel araç adı, kural kimliği ve bilgi tabanıyla eşlenir. Dosya verilmezse planlamada atlanır (`Analyzer.not_applicable`) | dosya/araç başına alınan, bastırılmış, proje dışı sonuç sayısı |
 
 **Include erişilebilirliği ve bellek (`core/includes.py`).** cppcheck'in önişlemcisi (simplecpp), `-D` ile tek bir
 yapılandırmayı denetlese de her `#if` dalında adı geçen başlığı yükler. Çok hedefli projelerde bir dağıtıcı başlık
@@ -241,7 +241,9 @@ Sıra önemlidir; her adım bir sonrakinin girdisini kararlı hale getirir:
    bastır veya önemi düşür (örn. CMSIS `__IO` makroları, HAL `UNUSED()`).
 5. **Araçlar arası birleştirme** – aynı dosya:satırdaki, *uyumlu türde* bulgular (örn. cppcheck `arrayIndexOutOfBounds`
    + clang-tidy + gcc `-Warray-bounds`) tek bulguda toplanır; en yüksek öncelikli kaynak birincil olur, diğerleri
-   `also_reported_by` listesine girer, güven derecesi yükselir.
+   `also_reported_by` listesine girer, güven derecesi yükselir. Her kaynaktan (araç + analizör) en çok bir bulgu
+   katılır. Bu yüzden bir aracın aynı satırdaki iki ayrı tanılaması ayrı kalır, ama aynı aracın aynı kuralı başka
+   bir analizörden (yerel `gcc` ile içe aktarılan GCC SARIF'i) gelirse tek bulgu olur.
 6. **Parmak izi** (§5.3).
 6a. **MISRA GRP** – `misra.recategorization`: Disapplied kuralların MISRA bulguları gerekçesiyle bastırılır,
    yeniden kategorilenenler yeni kategorinin önemini alır (MISRA Compliance:2020 §5).

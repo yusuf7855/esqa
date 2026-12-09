@@ -251,7 +251,20 @@ Komut satırında verilen dosya ise her yerde olabilir.
 
 Araç adı bulgunun aracı olur (`codeql`, `pc-lint-plus`), kural kimliği `codeql:cpp/unbounded-write` biçimindedir.
 Bulgu türü CWE'den belirlendiği için CodeQL'in bir taşma uyarısı, aynı satırdaki cppcheck veya GCC bulgusuyla tek
-bulguda birleşir ("ayrıca raporlayan" listesi).
+bulguda birleşir ("ayrıca raporlayan" listesi). `logicalLocations` varsa fonksiyon adı oradan alınır.
+
+**GCC ve cppcheck SARIF'i.** esqa'nın kendi de çalıştırdığı iki aracın SARIF çıktısı, yerel analizörle aynı şekilde
+yorumlanır. Böylece gerçek çapraz derlemenin uyarıları kendi bayraklarıyla içe aktarılabilir:
+
+* GCC 13+ `-fdiagnostics-format=sarif-file` (sürücü adı `GNU C11`, `GNU C++17` …) → araç `gcc` / `gcc-analyzer`,
+  kural `gcc:-Wuse-after-free`. Önem, tür ve CWE esqa'nın GCC bilgi tabanından gelir; GCC her tanılamaya `warning`
+  dediği için SARIF düzeyi kullanılmaz.
+* cppcheck `--output-format=sarif` → araç `cppcheck` (MISRA kuralları `cppcheck-misra`) ve cppcheck bilgi tabanı.
+
+Aynı tanılama hem yerel `gcc` analizöründen hem SARIF'ten gelirse tek bulgu olur. "Ayrıca raporlayan" listesinde
+kaynak ayrıca gösterilir, örneğin `gcc:-Wuse-after-free (sarif_import)`. Örnek firmware'in `arm-none-eabi-gcc 13.2
+-fanalyzer` SARIF'i ile doğrulandı: 18 sonuç 16 bulguya eşlendi (iki çift kendi içinde birleşti). Yerel gcc
+analiziyle birlikte çalıştırıldığında toplam 38 bulgu, yani yerel sonuçla aynı sayı; yinelenen bulgu yok.
 
 **Yollar.** `uriBaseId` zinciri `originalUriBaseIds` üzerinden çözülür. CI çalıştırıcısında (`/home/runner/work/…`)
 ya da Windows makinesinde (`C:\…`) üretilmiş mutlak yollar, proje içinde var olan en uzun son ekle eşleştirilir.

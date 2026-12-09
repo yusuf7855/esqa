@@ -181,6 +181,10 @@ def _priority(f: Finding) -> tuple:
     return (f.severity.rank, _TOOL_PRIORITY.get(f.tool, 10), len(f.cwe), len(f.recommendation))
 
 
+def _source(f: Finding) -> tuple[str, str | None]:
+    return f.tool, f.extra.get("analyzer")
+
+
 def merge_cross_tool(findings: list[Finding]) -> list[Finding]:
     """Merge findings of different tools on the same location describing the same defect."""
     by_loc: dict[tuple[str, int], list[Finding]] = {}
@@ -194,7 +198,10 @@ def merge_cross_tool(findings: list[Finding]) -> list[Finding]:
         clusters: list[list[Finding]] = []
         for f in sorted(group, key=_priority, reverse=True):
             for cl in clusters:
-                if all(_merge_key_compatible(f, g) for g in cl) and f.tool not in {g.tool for g in cl}:
+                # one finding per source: two diagnostics of one tool on a line stay apart, but the
+                # same rule of the same tool from another analyzer (GCC SARIF next to the native
+                # gcc run) is the same defect
+                if all(_merge_key_compatible(f, g) for g in cl) and _source(f) not in {_source(g) for g in cl}:
                     cl.append(f)
                     break
             else:
@@ -204,6 +211,8 @@ def merge_cross_tool(findings: list[Finding]) -> list[Finding]:
             for other in cl[1:]:
                 # rule ids of most tools are already namespaced ("gcc:-Wnull-dereference"); cppcheck's are not
                 tag = other.rule_id if ":" in other.rule_id else f"{other.tool}:{other.rule_id}"
+                if other.tool == primary.tool:
+                    tag += f" ({other.extra.get('analyzer') or 'ikinci kaynak'})"
                 if tag not in primary.also_reported_by:
                     primary.also_reported_by.append(tag)
                 primary.cwe = sorted(set(primary.cwe) | set(other.cwe))

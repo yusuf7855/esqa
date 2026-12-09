@@ -272,3 +272,62 @@ def test_system_headers_and_excluded_files_are_not_mapped(tmp_path: Path) -> Non
     run, _ = _run(root)
     assert [(f.location.file, f.location.line) for f in run.findings] == [("src/main.c", 5)]
     assert run.metrics["sarif_import"]["outside_project"] == 2
+
+
+def gcc_sarif(build_dir: Path) -> dict:
+    """Shape of GCC 13 `-fdiagnostics-format=sarif-file` (taken from a real arm-none-eabi-gcc run):
+    paths relative to the compiler's working directory through the PWD base id."""
+    loc = {"artifactLocation": {"uri": "../src/main.c", "uriBaseId": "PWD"},
+           "region": {"startLine": 5, "startColumn": 5, "endColumn": 20}}
+    return {
+        "version": "2.1.0",
+        "runs": [{
+            "tool": {"driver": {"name": "GNU C11", "fullName": "GNU C11 version 13.2.1 (arm-none-eabi)", "rules": [
+                {"id": "-Wanalyzer-double-free", "helpUri": "https://gcc.gnu.org/onlinedocs/gcc/Static-Analyzer-Options.html"},
+                {"id": "-Wunused-variable"}]}},
+            "taxonomies": [{"name": "CWE", "version": "4.7"}],
+            "invocations": [{"executionSuccessful": True, "toolExecutionNotifications": []}],
+            "originalUriBaseIds": {"PWD": {"uri": build_dir.as_uri() + "/"}},
+            "results": [
+                {"ruleId": "-Wanalyzer-double-free", "taxa": [{"id": "415", "toolComponent": {"name": "cwe"}}],
+                 "level": "warning", "message": {"text": "double-'free' of 'tmp'"},
+                 "locations": [{"physicalLocation": loc, "logicalLocations": [
+                     {"name": "copy", "fullyQualifiedName": "copy", "kind": "function"}]}]},
+                {"ruleId": "-Wunused-variable", "level": "warning", "message": {"text": "unused variable 'unused'"},
+                 "locations": [{"physicalLocation": {**loc, "region": {"startLine": 6, "startColumn": 9}},
+                                "logicalLocations": [{"name": "copy", "kind": "function"}]}]},
+            ],
+        }],
+    }
+
+
+def test_gcc_sarif_gets_the_native_rule_knowledge(tmp_path: Path) -> None:
+    root = _project(tmp_path, {})
+    (root / "build").mkdir()
+    (root / "build" / "main.c.sarif").write_text(json.dumps(gcc_sarif(root / "build")), encoding="utf-8")
+    run, _ = _run(root, sarif_files=[root / "build" / "main.c.sarif"])
+    by_rule = {f.rule_id: f for f in run.findings}
+    df = by_rule["gcc:-Wanalyzer-double-free"]
+    assert (df.tool, df.kind, df.category) == ("gcc-analyzer", "double-free", Category.SECURITY)
+    assert df.severity == Severity.CRITICAL  # every GCC diagnostic says "warning"; ESQA's knowledge decides
+    assert 415 in df.cwe and df.function == "copy" and df.location.file == "src/main.c"
+    assert df.message == "double-'free' of 'tmp' [-Wanalyzer-double-free]"  # the native gcc analyzer's wording
+    uv = by_rule["gcc:-Wunused-variable"]
+    assert (uv.tool, uv.kind, uv.severity) == ("gcc", "unused-variable", Severity.LOW)
+
+
+def test_cppcheck_sarif_gets_the_native_rule_knowledge(tmp_path: Path) -> None:
+    doc = {"version": "2.1.0", "runs": [{
+        "tool": {"driver": {"name": "Cppcheck", "rules": [{"id": "nullPointer"}, {"id": "misra-c2012-17.7"}]}},
+        "results": [
+            {"ruleId": "nullPointer", "level": "error", "message": {"text": "Null pointer dereference: p"},
+             "locations": [{"physicalLocation": {"artifactLocation": {"uri": "src/main.c"}, "region": {"startLine": 5}}}]},
+            {"ruleId": "misra-c2012-17.7", "level": "note", "message": {"text": "misra violation"},
+             "locations": [{"physicalLocation": {"artifactLocation": {"uri": "src/main.c"}, "region": {"startLine": 5}}}]},
+        ]}]}
+    root = _project(tmp_path, {"cppcheck.sarif": doc}, files=["cppcheck.sarif"])
+    run, _ = _run(root)
+    by_rule = {f.rule_id: f for f in run.findings}
+    npd = by_rule["cppcheck:nullPointer"]
+    assert (npd.tool, npd.kind) == ("cppcheck", "null-dereference") and 476 in npd.cwe
+    assert by_rule["misra-c2012-17.7"].tool == "cppcheck-misra"

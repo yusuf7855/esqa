@@ -280,3 +280,19 @@ def test_config_accepts_yaml_scalars(tmp_path) -> None:
     cfg = load_config(tmp_path)
     assert cfg.name == "2024" and cfg.version == "1.0"
     assert cfg.suppressions[0].expires == "2027-06-30"
+
+
+def test_same_rule_of_one_tool_from_two_analyzers_is_one_finding() -> None:
+    """GCC SARIF imported next to the native gcc run: one defect, reported once."""
+    def gcc(column: int, analyzer: str):
+        f = mk("gcc:-Wuse-after-free", tool="gcc", line=4)
+        f.location.column = column
+        f.extra["analyzer"] = analyzer
+        return f
+
+    native, imported = gcc(16, "gcc"), gcc(9, "sarif_import")
+    other_var = gcc(30, "gcc")  # same analyzer: a second diagnostic on the line, kept apart
+    out = merge_cross_tool([native, imported, other_var])
+    assert len(out) == 2
+    assert out[0] is native and native.also_reported_by == ["gcc:-Wuse-after-free (sarif_import)"]
+    assert not other_var.also_reported_by
