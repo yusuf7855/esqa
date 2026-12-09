@@ -95,6 +95,8 @@ def _git(root: Path, *args: str, timeout: int = 300) -> subprocess.CompletedProc
 def resolve_git_ref(root: Path, ref: str) -> str:
     """Commit to compare against for ``git:<ref>``: the merge base of HEAD and *ref*
     (so that only changes introduced on the current branch count as new)."""
+    if not ref or ref.startswith("-"):
+        raise ValueError(f"geçersiz git referansı: {ref!r}")
     if _git(root, "rev-parse", "--is-inside-work-tree").returncode != 0:
         raise ValueError(f"git baseline istendi ancak {root} bir git deposu değil")
     candidates = [ref] if ref.startswith(("origin/", "refs/")) or "~" in ref or "^" in ref else [ref, f"origin/{ref}"]

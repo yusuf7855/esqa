@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import queue
+import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -163,8 +164,18 @@ class JobManager:
 
 
 # --------------------------------------------------------------------------- git workspace
+_REF_RE = re.compile(r"^(?!-)(?!.*\.\.)[A-Za-z0-9._/@+~^-]{1,250}$")
+
+
+def valid_ref(ref: str) -> bool:
+    """A branch, tag or commit name that cannot be mistaken for a git option."""
+    return bool(_REF_RE.match(ref)) and not ref.endswith((".lock", "/", "."))
+
+
 def checkout_revision(repo_dir: Path, repo_url: str | None, ref: str | None, job: Job | None = None) -> dict:
     """Clone (first time) or fetch the repository and check out ``ref`` (commit or branch)."""
+    if ref is not None and not valid_ref(ref):
+        raise RuntimeError(f"geçersiz git referansı: {ref!r}")
     def step(msg: str) -> None:
         if job is not None:
             job.message = msg
@@ -174,7 +185,7 @@ def checkout_revision(repo_dir: Path, repo_url: str | None, ref: str | None, job
         if not repo_url:
             raise RuntimeError("proje bir git deposu değil ve repo_url tanımlı değil")
         step(f"klonlanıyor: {repo_url}")
-        r = run_cmd(["git", "clone", "--no-tags", repo_url, str(repo_dir)], timeout=1800)
+        r = run_cmd(["git", "clone", "--no-tags", "--", repo_url, str(repo_dir)], timeout=1800)
         if r.returncode != 0:
             raise RuntimeError(f"git clone başarısız: {r.stderr.strip()[-500:]}")
     if repo_url:
@@ -187,7 +198,7 @@ def checkout_revision(repo_dir: Path, repo_url: str | None, ref: str | None, job
         if run_cmd(["git", "-C", str(repo_dir), "rev-parse", "--verify", "--quiet", f"origin/{ref}"]).returncode == 0:
             target = f"origin/{ref}"
         step(f"checkout {ref}")
-        r = run_cmd(["git", "-C", str(repo_dir), "checkout", "--force", "--detach", target], timeout=300)
+        r = run_cmd(["git", "-C", str(repo_dir), "checkout", "--force", "--detach", target, "--"], timeout=300)
         if r.returncode != 0:
             raise RuntimeError(f"git checkout {ref} başarısız: {r.stderr.strip()[-500:]}")
         run_cmd(["git", "-C", str(repo_dir), "submodule", "update", "--init", "--recursive"], timeout=900)

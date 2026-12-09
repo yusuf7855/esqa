@@ -311,3 +311,22 @@ def test_build_policy_invalid_value(monkeypatch: pytest.MonkeyPatch) -> None:
         build_policy()
     monkeypatch.setenv("ESQA_BUILD_POLICY", "Always")
     assert build_policy() == "always"
+
+
+def test_git_inputs_are_validated(monkeypatch: pytest.MonkeyPatch, client: TestClient, project: dict,
+                                  tmp_path: Path) -> None:
+    from esqa.api.jobs import valid_ref
+
+    assert valid_ref("main") and valid_ref("feature/x-1") and valid_ref("v1.2.3") and valid_ref("a" * 40)
+    assert valid_ref("HEAD~1") and valid_ref("origin/release@2")
+    for bad in ("--upload-pack=touch x", "-b", "a..b", "x.lock", "a b", "x;id", "", "a/"):
+        assert not valid_ref(bad), bad
+    r = client.post(f"/api/projects/{project['id']}/runs", json={"ref": "--orphan=x", "build": False})
+    assert r.status_code == 422
+
+    # local repository URLs must respect ESQA_ALLOWED_ROOTS like local paths do
+    client.app.state.esqa.allowed_roots = [(tmp_path / "allowed").resolve()]
+    r = client.post("/api/projects", json={"repo_url": f"file://{tmp_path / 'elsewhere'}", "name": "x"})
+    assert r.status_code == 403
+    r = client.post("/api/projects", json={"repo_url": "/etc", "name": "y"})
+    assert r.status_code == 403

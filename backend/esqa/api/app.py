@@ -44,7 +44,7 @@ from ..pipeline import slugify
 from ..service import AnalysisRequest, load_project, refresh_run
 from ..standards.compliance import load_catalog
 from ..storage.db import Store, default_data_dir
-from .jobs import JobManager, checkout_revision
+from .jobs import JobManager, checkout_revision, valid_ref
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 SOURCE_EXTS = {".c", ".h", ".cpp", ".hpp", ".cc", ".hh", ".cxx", ".hxx", ".s", ".S", ".ld", ".mk", ".txt", ".yml",
@@ -234,6 +234,12 @@ def create_app() -> FastAPI:
         if body.repo_url and not body.path:
             if not body.repo_url.startswith(("https://", "ssh://", "git@", "file://", "/")):
                 raise HTTPException(422, "unsupported repository URL")
+            if body.repo_url.startswith(("file://", "/")):
+                local = Path(body.repo_url.removeprefix("file://")).expanduser().resolve()
+                if st.allowed_roots is not None and not any(local.is_relative_to(a) for a in st.allowed_roots):
+                    raise HTTPException(403, "local repository is outside ESQA_ALLOWED_ROOTS")
+            if body.default_branch and not valid_ref(body.default_branch):
+                raise HTTPException(422, "invalid branch name")
             pid = slugify(body.id or body.name or Path(body.repo_url.rstrip("/")).stem)
             root = st.workspace / pid
             try:
@@ -325,6 +331,8 @@ def create_app() -> FastAPI:
     @app.post("/api/projects/{pid}/runs", dependencies=auth, status_code=202)
     def start_run(pid: str, body: RunIn) -> dict:
         p = _get_project(pid)
+        if body.ref is not None and not valid_ref(body.ref):
+            raise HTTPException(422, "invalid git ref")
         root = Path(p.root_path)
         managed = root.is_relative_to(st.workspace)
         allowed = st.build_policy != "never"
@@ -611,6 +619,8 @@ def create_app() -> FastAPI:
             return JSONResponse({"ignored": True, "reason": "event not relevant"}, status_code=200)
         if info.get("deleted"):
             return JSONResponse({"ignored": True, "reason": "branch deleted"}, status_code=200)
+        if any(info.get(k) and not valid_ref(str(info[k])) for k in ("branch", "commit", "target")):
+            raise HTTPException(422, "invalid branch or commit name in webhook payload")
         root = Path(p.root_path)
         managed = root.is_relative_to(st.workspace)
         if info.get("target"):
