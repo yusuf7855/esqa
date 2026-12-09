@@ -101,3 +101,38 @@ def test_init_only_writes_are_not_task_races_but_runtime_updates_are(tmp_path: P
     races = {f.extra["variable"] for f in run.findings if f.rule_id == "esqa:conc.task-task-race"}
     assert races == {"s_packets"}
     assert {"s_queue", "s_isInit"} <= set(run.metrics["concurrency"]["init_only_shared"])
+
+
+_LATE_INIT = {
+    "Inc/rtos.h": _TASKS["Inc/rtos.h"],
+    "Src/app.c": """
+#include "../Inc/rtos.h"
+static int s_limit;            /* set by limit_init() */
+static int s_mode;             /* set by mode_init() */
+void limit_init(void) { s_limit = 100; }
+void mode_init(void) { s_mode = 1; }
+static void readerTask(void *arg) { volatile int x; (void)arg; for (;;) { x = s_limit + s_mode; } }
+static void ownerTask(void *arg) { volatile int y; (void)arg; limit_init(); for (;;) { y = s_mode; } }   /* init inside a running task */
+int main(void)
+{
+    mode_init();                                                              /* before the scheduler: ordered */
+    (void)xTaskCreate(readerTask, "RD", 256U, 0, 2U, 0);
+    (void)xTaskCreate(ownerTask, "OWN", 256U, 0, 1U, 0);
+    return 0;
+}
+""",
+}
+
+
+def test_init_write_inside_a_running_task_races_with_tasks_it_did_not_create(tmp_path: Path) -> None:
+    root = write_tree(tmp_path / "fw", _LATE_INIT)
+    (root / "esqa.yml").write_text("sources:\n  include_dirs: [Inc]\n", encoding="utf-8")
+    run, _ = analyze(AnalysisRequest(root=root, baseline="none", run_build=False,
+                                     only=["architecture", "concurrency"]), store=None)
+    races = {f.extra["variable"]: f for f in run.findings if f.rule_id == "esqa:conc.task-task-race"}
+    # readerTask was created in main and may run before ownerTask calls limit_init()
+    assert set(races) == {"s_limit"}
+    assert races["s_limit"].location.line == 5
+    assert "limit_init" in races["s_limit"].message and "ownerTask" in races["s_limit"].message
+    assert "s_limit" not in run.metrics["concurrency"]["init_only_shared"]
+    # s_mode is read by both tasks but written only in main() before the scheduler starts: no race

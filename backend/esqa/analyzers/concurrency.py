@@ -160,6 +160,27 @@ class ConcurrencyAnalyzer(Analyzer):
                     init_funcs.add(k)
                     changed = True
         init_only_shared: list[str] = []
+        created_by, boot_tasks = _creation_tree(tasks, roots, model, ctx_of, adj)
+        # tasks whose creation chain is fully known: it starts at a task created in main() before the scheduler
+        unknown_tasks = {c for c in roots if c.startswith("task:")} - boot_tasks - set(created_by)
+        known_creation = boot_tasks | {c for c, anc in created_by.items() if not anc & unknown_tasks}
+
+        def init_ordered(a, cs: set[str], task_ctx: set[str]) -> bool:
+            """An init-code write is ordered before every other task that touches the variable.
+
+            True when the write runs before the scheduler starts (no task reaches it), or when every task context
+            that reaches it created - directly or through tasks it created - the other task contexts accessing the
+            variable. An init function called from a task while tasks created elsewhere already run (logger_init()
+            from the logger task while producer tasks created in main() write the log) is a run-time write. A task
+            whose creation chain is not fully known (created behind an unresolved function pointer, by such a task,
+            or the timer daemon) is assumed to be created by the init code, so it never turns an init write into a
+            race on its own.
+            """
+            if a.function not in init_funcs:
+                return False
+            writers = {c for c in cs if c.startswith("task:")}
+            return all(other == w or w in created_by.get(other, ()) or other not in known_creation
+                       for w in writers for other in task_ctx)
 
         # ------------------------------------------------------ shared data
         by_var: dict[str, list] = defaultdict(list)
@@ -247,7 +268,8 @@ class ConcurrencyAnalyzer(Analyzer):
                         ))
                         entry["issues"].append("torn-read")
             # task <-> task races (writes made only during initialisation are ordered by task creation)
-            runtime_side = [(a, k, cs) for a, k, cs in task_side if not (k in ("write", "rmw") and a.function in init_funcs)]
+            runtime_side = [(a, k, cs) for a, k, cs in task_side
+                            if not (k in ("write", "rmw") and init_ordered(a, cs, task_ctx))]
             if len(task_ctx) >= 2 and any(k in ("write", "rmw") for _, k, _ in task_side) \
                     and not any(k in ("write", "rmw") for _, k, _ in runtime_side):
                 init_only_shared.append(g.name)
@@ -260,10 +282,17 @@ class ConcurrencyAnalyzer(Analyzer):
                 multi = [(a, k, cs) for a, k, cs in unprot if len({c for c in cs if c.startswith("task:")}) >= 2 or len(task_ctx) >= 2]
                 if multi:
                     a, k, cs = sorted(multi, key=lambda x: (x[1] != "rmw", x[0].line))[0]
+                    late = ""
+                    if a.function in init_funcs:
+                        w_ctx = sorted(c[5:] for c in cs if c.startswith("task:"))
+                        late = (f" '{funcs[a.function].name}' bir başlatma fonksiyonu, ancak çalışan bir görevden "
+                                f"({', '.join(w_ctx[:6])}) çağrılıyor ve değişkene erişen diğer görevleri bu görev "
+                                "oluşturmadı; yazma görev oluşturma ile sıralı değil (çalışma zamanında yeniden ya da geç "
+                                "başlatma).")
                     out.findings.append(self.finding(
                         rule_id="esqa:conc.task-task-race", title=f"Veri yarışı (görev ↔ görev): {g.name}",
                         message=f"'{g.name}' birden fazla görev tarafından ({', '.join(sorted(c[5:] for c in task_ctx))}) mutex/kritik "
-                                f"bölge olmadan {'oku-değiştir-yaz' if k == 'rmw' else 'yazma'} ile erişiliyor.",
+                                f"bölge olmadan {'oku-değiştir-yaz' if k == 'rmw' else 'yazma'} ile erişiliyor.{late}",
                         file=a.file, line=a.line, severity="high" if k == "rmw" else "medium", kind="race-condition",
                         cwe=[362, 820], standards={"CERT C": ["CON43-C"]}, recommendation=advice_for("race-condition"),
                         confidence=Confidence.MEDIUM, function=funcs[a.function].name,
@@ -279,6 +308,8 @@ class ConcurrencyAnalyzer(Analyzer):
             "timer_callbacks": timers,
             "init_functions": len(init_funcs),
             "init_only_shared": sorted(set(init_only_shared)),
+            "task_created_by": {c[5:]: sorted(x[5:] for x in v) for c, v in sorted(created_by.items())},
+            "boot_tasks": sorted(c[5:] for c in boot_tasks),
         }
         return out
 
@@ -301,6 +332,47 @@ def _chain(parent: dict[str, str | None], node: str) -> list[str]:
     while parent[out[-1]] is not None:
         out.append(parent[out[-1]])
     return out[::-1]
+
+
+def _creation_tree(tasks, roots: dict[str, str], model, ctx_of: dict[str, set[str]],
+                   adj: dict[str, list[str]]) -> tuple[dict[str, set[str]], set[str]]:
+    """Who created each task: (task context -> task contexts that created it, directly or transitively; boot tasks).
+
+    A task's creator is the function holding its xTaskCreate call; the task contexts that reach that function
+    created it. A creation site reached only from main() runs before the scheduler starts (a *boot* task). When
+    the site is reached from neither - typically init code called through a driver table or another unresolved
+    function pointer - the creator is unknown and the task appears in neither result.
+    """
+    main_key = model.resolve("", "main")
+    from_main = reachable(main_key, adj) if main_key else set()
+    by_file: dict[str, list] = defaultdict(list)
+    for f in model.functions.values():
+        by_file[f.file].append(f)
+    direct: dict[str, set[str]] = {}
+    boot: set[str] = set()
+    for t in tasks:
+        ctx = f"task:{t.entry}"
+        if ctx not in roots:
+            continue
+        holder = next((f for f in by_file.get(t.file, []) if f.line <= t.line <= f.end_line), None)
+        if holder is None:
+            continue
+        creators = {c for c in ctx_of.get(holder.key, set()) if c.startswith("task:")} - {ctx}
+        if creators:
+            direct.setdefault(ctx, set()).update(creators)
+        elif holder.key in from_main:
+            boot.add(ctx)
+    created_by: dict[str, set[str]] = {}
+    for ctx in direct:
+        seen: set[str] = set()
+        todo = deque(direct[ctx])
+        while todo:
+            c = todo.popleft()
+            if c not in seen:
+                seen.add(c)
+                todo.extend(direct.get(c, set()))
+        created_by[ctx] = seen
+    return created_by, boot - set(direct)
 
 
 _INIT_TOKENS = {"init", "initialize", "initialise", "setup"}
