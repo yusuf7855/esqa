@@ -23,6 +23,16 @@ eşleyen ve Git/CI süreçlerine kalite kapısı olarak bağlanan analiz uygulam
 | **Git ve CI/CD** | Commit/dal bazlı analiz, baseline karşılaştırma (yalnızca yeni bulgular), kalite kapısı ile merge engelleme, GitHub/GitLab/Jenkins/Azure/Bitbucket için `esqa ci`, PR/MR yorumları, SARIF, GitLab Code Quality, JUnit |
 | **Arayüz ve raporlar** | Tek arayüz: Genel Bakış, Kod Kalitesi, Mimari, Bellek, Güvenlik, Standartlar, Geçmiş ve Raporlar; PDF / HTML / JSON / SARIF / CycloneDX / CSV / Markdown raporları |
 
+![Genel Bakış: Crazyflie analizi](docs/img/overview.png)
+
+*Genel Bakış, Crazyflie (`2231bbf`) analizi. Proje derlenmeden analiz edildiği için RAM/Flash boştur;
+bellek sayfası ve diğer ekranlar için [kullanım kılavuzu, bölüm 7](docs/03-kullanim-kilavuzu.md#ekran-görüntüleri).*
+
+![Bellek Analizi: örnek proje](docs/img/memory.png)
+
+*Bellek Analizi, derlenen örnek proje (`samples/demo-firmware`): bölge doluluğu, modül bazında RAM/Flash,
+FreeRTOS görevlerinin gerekli stack'i (en derin çağrı zinciri + bağlam kaydı) ve `logger` görevindeki taşma riski.*
+
 ## Hızlı başlangıç
 
 ### Docker (önerilen)
@@ -126,6 +136,7 @@ samples/            bilinçli hatalı örnek firmware ve referans bulgu listesi
 examples/           gerçek proje (Crazyflie) için örnek yapılandırma ve sonuçlar
 ci/                 GitHub Actions, GitLab CI ve Jenkins şablonları
 docs/               Türkçe kurulum, kullanım, mimari ve CI/CD belgeleri
+  docs/img/         arayüz ekran görüntüleri
 Dockerfile, docker-compose.yml
 ```
 

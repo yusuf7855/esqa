@@ -312,9 +312,9 @@ Sol menüdeki sayfalar ve içerikleri:
 | Sayfa | İçerik |
 |---|---|
 | **Genel Bakış** | Kalite skoru ve harf notu, önceki analize göre değişim (KPI kartları: açık bulgu, kritik güvenlik, MISRA, derleyici uyarısı, ölü kod, tekrar, karmaşıklık), skor eğilimi, önem dağılımı, kategori dağılımı, RAM/Flash kullanım göstergeleri, standart durum listesi, en önemli bulgular, kalite kapısı kartı |
-| **Kod Kalitesi** | MISRA/CERT, derleyici uyarıları, ölü kod, işaretçi/bellek hataları, tekrar blokları, karmaşıklık tablosu (en karmaşık fonksiyonlar) |
+| **Kod Kalitesi** | MISRA C:2012 ihlalleri (kural bazında), derleyici uyarıları (GCC seçeneği bazında), clang-tidy denetimleri; sekmeler: karmaşıklık (CCN dağılımı, en karmaşık fonksiyonlar), kod tekrarı (tüm blok sayısı; en büyük 500 blok listelenir, önce kod klonları), ölü kod (türe göre aktif bulgular, hiç çağrılmayan fonksiyonlar; kullanılmayan `#include` bilgi amaçlıdır, sayıma ve skora girmez), kalite bulguları |
 | **Mimari** | Modül bağımlılık grafiği (döngüler vurgulu), çağrı grafiği (fonksiyon odaklı, derinlik seçimli), global değişkenler ve erişen fonksiyonlar, mimari bulgular |
-| **Bellek Analizi** | Bellek bölgeleri (RAM/Flash/CCM/DTCM ...), modül bazında RAM/Flash, FreeRTOS görevleri (stack, marj, öncelik, durum), fonksiyon stack kullanımı ve en kötü yol, en büyük semboller, bölümler |
+| **Bellek Analizi** | Bellek bölgeleri (RAM/Flash/CCM/DTCM ...), modül bazında RAM/Flash, FreeRTOS görevleri (ayrılan/gerekli stack, kullanım, durum, en derin çağrı zinciri; gerekçeli bastırılmış ya da triage ile kapatılmış taşmalar *kapatıldı* olarak ayrı sayılır), kesme (ISR) stack üst sınırı, `FreeRTOSConfig.h` özeti (sürüm, kullanılan port ve heap şeması ile kaynağı), fonksiyon stack kullanımı ve en kötü yol, en büyük semboller, bölümler |
 | **Güvenlik** | CWE dağılımı, bulgu türleri, güvensiz API kullanımı, protokol doğrulama, eşzamanlılık, bağımlılık zafiyetleri, SBOM, gizli bilgiler, IEC 62443 kontrolleri |
 | **Standartlar** | Her standardın durumu (*uyumlu / kısmi / uyumsuz / değerlendirilmedi*), kontrol listesi (geçti / başarısız / uyarı / manuel / değerlendirilmedi / uygulanamaz), kanıt metni, ilgili bulgular, manuel inceleme formu, MISRA uyum matrisi |
 | **Bulgular** | Tüm bulgular: önem, kategori, araç, tür, dosya, CWE, standart, baseline durumu, triage durumuna göre filtre ve arama; filtreler URL'de saklanır (paylaşılabilir bağlantı). Satıra tıklayınca ayrıntı paneli: kod parçası, öneri, ilişkili konumlar, ayrıca raporlayan araçlar, triage formu ve geçmişi |
@@ -324,7 +324,45 @@ Sol menüdeki sayfalar ve içerikleri:
 | **Ayarlar** | Proje bilgileri, webhook URL'si, API anahtarı, `esqa.yml` düzenleyici, kurulu araçlar ve sürümleri |
 
 Önem dereceleri her yerde renk **ve** metinle gösterilir (renk körlüğü erişilebilirliği): Kritik, Yüksek, Orta,
-Düşük, Bilgi.
+Düşük, Bilgi. KPI kartlarında sığmayan alt satırların tamamı fare üzerine gelince görünür.
+
+### Ekran görüntüleri
+
+Görüntülerin çoğu Crazyflie (`bitcraze/crazyflie-firmware`, commit `2231bbf`) analizinden alınmıştır; proje
+derlenmeden (`--no-build`) analiz edildiği için RAM/Flash göstergeleri boştur (ayrıntı: [06](06-gercek-proje-degerlendirmesi.md)).
+Bellek ve kaynak kod görüntüleri, derlenen örnek projeden (`samples/demo-firmware`) alınmıştır.
+
+**Genel Bakış**: skor ve alt skorlar, eğilim, önem dağılımı, standart durumu.
+
+![Genel Bakış](img/overview.png)
+
+**Kod Kalitesi**: MISRA kuralları, derleyici uyarıları, clang-tidy; karmaşıklık / tekrar / ölü kod sekmeleri.
+
+![Kod Kalitesi](img/quality.png)
+
+**Mimari**: modül bağımlılık grafiği, döngüsel bağımlılıklar, kararlılık (Ca/Ce/I) tablosu.
+
+![Mimari](img/architecture.png)
+
+**Bellek Analizi** (örnek proje): bölge doluluğu, modül bazında RAM/Flash, FreeRTOS görev stack'leri ve yapılandırması.
+
+![Bellek Analizi](img/memory.png)
+
+**Güvenlik**: CWE dağılımı, zafiyet türleri, güvensiz fonksiyonlar, protokol girdi doğrulama.
+
+![Güvenlik](img/security.png)
+
+**Standartlar**: standart bazında durum, kontrol listesi, MISRA kural matrisi ve uygunluk uyarısı.
+
+![Standartlar](img/standards.png)
+
+**Bulgular**: birleştirilmiş bulgu listesi, filtreler ve araç bazında sayılar.
+
+![Bulgular](img/findings.png)
+
+**Kaynak Kod** (örnek proje): bulgular ilgili satırın altında, araç ve kural kimliğiyle.
+
+![Kaynak Kod](img/source.png)
 
 ---
 
