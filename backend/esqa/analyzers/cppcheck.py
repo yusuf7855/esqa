@@ -10,6 +10,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from ..core.argpolicy import cppcheck_args, rejected_note
+from ..core.includes import active_include_dirs, available_memory_bytes, human_bytes
 from ..core.utils import run_cmd, which
 from ..knowledge import advice_for, cppcheck_rule
 from ..models import Category, Confidence, Location
@@ -23,6 +24,11 @@ _IGNORED_IDS = {
     "unknownMacro", "funcArgNamesDifferent", "syntaxError", "cppcheckError", "internalError", "ctuOneDefinitionRuleViolation",
 }
 _MISRA_RE = re.compile(r"misra-c2012-(\d+\.\d+|dir-\d+\.\d+)")
+# peak memory of one cppcheck worker per byte of header/source text it loads (simplecpp reads every #if branch),
+# measured on cppcheck 2.13: ~15x for the checker, the MISRA add-on reading the dump adds ~10x
+_MEM_PER_LOADED_BYTE = {False: 16, True: 26}
+_MEM_WORKER_BASE = 96 * 1024 * 1024
+_MEM_SHARE = 0.6            # other analysers run next to cppcheck
 
 
 def _std_flag(project) -> str:
@@ -114,10 +120,29 @@ class CppcheckAnalyzer(Analyzer):
         ]
         if self.options.get("exhaustive", False):
             cmd.append("--check-level=exhaustive")
-        for d in p.all_include_dirs:
+        defines = p.all_defines
+        include_dirs = p.all_include_dirs
+        sources = [p.root / f for f in files]
+        reach = active_include_dirs(sources, include_dirs, defines)
+        if reach.exact and len(reach.used_dirs) < len(include_dirs):
+            # headers only behind inactive #if branches are never part of the analysed configuration, but cppcheck
+            # would still load and tokenise them (in multi-target code: every device family's register headers)
+            unused = len(include_dirs) - len(reach.used_dirs)
+            include_dirs = [d for d in include_dirs if d in reach.used_dirs]
+            out.notes.append(
+                f"cppcheck: {unused} başlık dizini include yoluna eklenmedi; analiz edilen yapılandırmada etkin "
+                "hiçbir #include bu dizinlere çözümlenmiyor (yalnızca seçilmeyen #if dallarında geçiyorlar)."
+            )
+        elif not reach.exact:
+            out.notes.append(f"cppcheck: include yolu daraltılmadı (hesaplanan #include çözülemedi: {reach.reason}).")
+        for d in include_dirs:
             cmd.append(f"-I{d}")
-        for d in p.all_defines:
+        for d in defines:
             cmd.append(f"-D{d}")
+        if not defines:
+            # without -D cppcheck checks up to 12 #ifdef combinations per file; analyse the configuration a build
+            # without extra defines compiles, as with -D (the include pruning above assumes exactly this)
+            cmd.append(f"--max-configs={int(self.options.get('max_configs', 1))}")
         extra, rejected = cppcheck_args(self.options.get("extra_args", []))
         cmd += extra
         if rejected:
@@ -133,7 +158,19 @@ class CppcheckAnalyzer(Analyzer):
             addon_json = work / "misra.json"
             addon_json.write_text(json.dumps(addon))
             cmd.append(f"--addon={addon_json}")
-        cmd += [f"-j{max(1, self.ctx.jobs)}", f"--cppcheck-build-dir={self._build_dir(cmd, work)}"]
+        jobs = max(1, self.ctx.jobs)
+        worker = _MEM_WORKER_BASE + _MEM_PER_LOADED_BYTE[misra] * reach.max_load_bytes
+        avail = available_memory_bytes()
+        if avail:
+            fit = max(1, int(avail * _MEM_SHARE // worker))
+            if fit < jobs:
+                jobs = fit
+                out.notes.append(
+                    f"cppcheck: paralel iş sayısı {self.ctx.jobs} yerine {jobs}; en büyük çeviri birimi "
+                    f"({p.rel(reach.heavy_unit or '')}) {human_bytes(reach.max_load_bytes)} kaynak yüklüyor, "
+                    f"iş başına tahmini bellek {human_bytes(worker)}, kullanılabilir bellek {human_bytes(avail)}."
+                )
+        cmd += [f"-j{jobs}", f"--cppcheck-build-dir={self._build_dir(cmd, work)}"]
         # file list via a list file (avoids command line length limits)
         lst = work / "files.txt"
         lst.write_text("\n".join(str(p.root / f) for f in files))
@@ -217,5 +254,9 @@ class CppcheckAnalyzer(Analyzer):
                     extra={"cppcheck_id": cid, "cppcheck_severity": err.get("severity")},
                 )
             )
-        out.metrics = {"misra_by_rule": misra_by_rule, "files_analyzed": len(files), "misra_enabled": misra}
+        out.metrics = {
+            "misra_by_rule": misra_by_rule, "files_analyzed": len(files), "misra_enabled": misra,
+            "include_dirs": len(include_dirs), "include_dirs_configured": len(p.all_include_dirs), "jobs": jobs,
+            "max_unit_load_bytes": reach.max_load_bytes,
+        }
         return out
