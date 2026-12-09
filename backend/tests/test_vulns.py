@@ -122,3 +122,24 @@ def test_sbom_vendored_libraries_versions_and_licenses(tmp_path: Path) -> None:
     assert (usb.version, usb.license) == ("1.2.1", "LicenseRef-ST-SLA0044")
     assert comps["libdw1000"].version == "1.0" and comps["libdw1000"].license == "Apache-2.0"  # excluded but shipped
     assert all(c.license != "GPL-3.0-or-later" for c in comps.values())
+
+
+def test_port_specific_advisories_follow_the_port_that_is_built(tmp_path: Path) -> None:
+    """A vendored kernel carries every port; MPU-only CVEs do not apply when the include path selects ARM_CM4F."""
+    base = "vendor/FreeRTOS"
+    root = write_tree(tmp_path / "fw", {
+        "esqa.yml": FAST_CONFIG.rstrip("\n") + f"\nsources:\n  include_dirs: [{base}/include, {base}/portable/GCC/ARM_CM4F]\n",
+        "src/main.c": "int main(void) { return 0; }\n",
+        f"{base}/include/task.h": TASK_H.format(v="V10.4.1"),
+        f"{base}/portable/GCC/ARM_CM4F/port.c": "int port;\n",
+        f"{base}/portable/GCC/ARM_CM4F/portmacro.h": "#define portX 1\n",
+        f"{base}/portable/GCC/ARM_CM4_MPU/port.c": "int port;\n",
+        f"{base}/portable/GCC/ARM_CM4_MPU/portmacro.h": "#define portX 1\n",
+    })
+    run, _ = analyze(AnalysisRequest(root=root, baseline="none", only=["dependency_vulns"], run_build=False))
+    assert run.status == "completed", run.error
+    vulns = {f.extra["vuln_id"]: f for f in run.findings if f.kind == "vulnerable-dependency"}
+    for cve in ("CVE-2021-43997", "CVE-2024-28115"):
+        assert vulns[cve].extra["applicable"] is False and vulns[cve].severity.value == "info", cve
+        assert "GCC/ARM_CM4F" in vulns[cve].message and "derlemede kullanılan port" in vulns[cve].message
+    assert vulns["CVE-2021-31571"].extra["applicable"] is True          # generic kernel bug still applies

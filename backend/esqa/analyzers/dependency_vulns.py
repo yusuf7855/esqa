@@ -121,9 +121,11 @@ class DependencyVulnAnalyzer(Analyzer):
                 applicable = True
                 why = ""
                 if "port_regex" in cond:
-                    port = c.properties.get("freertos:port", "")
+                    used = self._used_ports(c)
+                    port = used or c.properties.get("freertos:port", "")
                     applicable = bool(port) and re.search(cond["port_regex"], port) is not None
-                    why = f" Koşul: {cond.get('description', cond['port_regex'])}; kullanılan port: {port or 'bilinmiyor'}."
+                    basis = "derlemede kullanılan port" if used else "kaynak ağacındaki portlar (kullanılan port belirlenemedi)"
+                    why = f" Koşul: {cond.get('description', cond['port_regex'])}; {basis}: {port or 'bilinmiyor'}."
                 sev = _severity_from_cvss(v.get("cvss"))
                 if not applicable:
                     # version is affected but the vulnerable code path is not compiled in
@@ -155,6 +157,24 @@ class DependencyVulnAnalyzer(Analyzer):
             "applicable": sum(1 for m in matches if m["applicable"]),
         }
         return out
+
+    def _used_ports(self, comp) -> str:
+        """FreeRTOS ports the build compiles: ``portable/<compiler>/<port>`` on the include path, else
+        a port.c among the analysed sources. A vendored kernel tree usually carries every port, MPU ones
+        included; the advisories that only affect some ports must be judged on the port actually built."""
+        if comp.key != "freertos-kernel":
+            return ""
+        ports: set[str] = set()
+        for d in self.project.all_include_dirs:
+            m = re.search(r"[/\\]portable[/\\](.+)$", d.replace("\\", "/"))
+            if m and "MemMang" not in m.group(1):
+                ports.add(m.group(1).strip("/"))
+        if not ports:
+            for f in self.project.files:
+                m = re.search(r"/portable/(.+)/port\.c$", "/" + f.rel)
+                if m:
+                    ports.add(m.group(1))
+        return ";".join(sorted(ports))
 
     def _product_finding(self, **kw):
         f = self.finding(**kw)
