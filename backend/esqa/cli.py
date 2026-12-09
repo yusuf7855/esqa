@@ -480,6 +480,8 @@ def cmd_evaluate(args) -> int:
     if m.get("known_limits"):
         print(f"Statik analiz kapsamı dışındaki bilinen hatalar (orana dahil değil): {m['known_limits']} "
               f"({m['known_limits_detected']} tespit edildi)")
+    for c in result.get("lost_extra_true_positives", []):
+        print(f"GERİLEME: doğrulanmış ek gerçek hata artık raporlanmıyor: {c['file']}:{c['line']} {c['rule']}")
     return EXIT_OK if m["recall_pct"] >= args.min_recall else EXIT_GATE
 
 

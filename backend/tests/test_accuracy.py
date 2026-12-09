@@ -39,6 +39,8 @@ def test_sample_firmware_ground_truth(tmp_path: Path) -> None:
     assert m["recall_pct"] == 100.0
     # every high/critical finding outside the ground truth must be explained (true or false positive)
     assert m["unclassified_high_findings"] == 0
+    # verified extra defects (classified true positives) must keep being reported
+    assert res["lost_extra_true_positives"] == [], res["lost_extra_true_positives"]
     assert m["clean_file_false_positives"] <= 3
     # memory analysis works on the real ELF / map file
     assert run.summary.ram_total and run.summary.flash_total and run.summary.max_stack_bytes

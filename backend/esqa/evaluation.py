@@ -163,6 +163,16 @@ def evaluate_accuracy(run: RunResult, expected_path: Path, root: Path) -> dict:
                 and not f.third_party]
     unexplained = [f for i, f in enumerate(pool) if i not in near_marker and not f.third_party
                    and f.severity.rank >= Severity.HIGH.rank]
+    # verified extra defects are part of the ground truth too: one that is no longer reported is a regression
+    lost_true_positives = [
+        {"file": c.get("file", ""), "line": c.get("line"), "rule": c.get("rule", ""),
+         "reason": " ".join(str(c.get("reason", "")).split())}
+        for c in classified if c.get("classification") == "true_positive" and not any(
+            (not c.get("file") or c["file"] == f.location.file)
+            and (c.get("line") is None or abs(int(c["line"]) - f.location.line) <= tol_default)
+            and (not c.get("rule") or any(_glob(r, c["rule"]) for r in _rule_ids(f)))
+            for f in pool)
+    ]
     return {
         "generated": datetime.now().isoformat(timespec="seconds"),
         "metrics": {
@@ -175,6 +185,7 @@ def evaluate_accuracy(run: RunResult, expected_path: Path, root: Path) -> dict:
                                                   if (classify(f) or {}).get("classification") == "true_positive"),
             "unclassified_high_findings": sum(1 for f in unexplained if classify(f) is None),
             "unexplained_high_findings": len(unexplained),
+            "lost_extra_true_positives": len(lost_true_positives),
             "known_limits": len(limits),
             "known_limits_detected": sum(1 for r in limits if r["detected"]),
             "total_active_findings": len(run.active_findings()),
@@ -188,7 +199,14 @@ def evaluate_accuracy(run: RunResult, expected_path: Path, root: Path) -> dict:
         "unique_to_tool": unique,
         "clean_file_findings": [_brief(f, classify(f)) for f in clean_fp],
         "unexplained": [_brief(f, classify(f)) for f in unexplained],
+        "lost_extra_true_positives": lost_true_positives,
     }
+
+
+def _glob(text: str, pattern: str) -> bool:
+    from .core.utils import glob_match
+
+    return glob_match(text, pattern)
 
 
 def _brief(f: Finding, cls: dict | None = None) -> dict:
@@ -236,6 +254,8 @@ def render_accuracy_markdown(res: dict, run: RunResult) -> str:
     L.append(f"| İşaretsiz yüksek/kritik bulgu | {m['unexplained_high_findings']} "
              f"({m['confirmed_extra_true_positives']} doğrulanmış ek gerçek hata, {m['unclassified_high_findings']} sınıflandırılmamış) |")
     L.append(f"| Doğrulanmış yanlış pozitif | {m['confirmed_false_positives']} |")
+    if m.get("lost_extra_true_positives"):
+        L.append(f"| Artık raporlanmayan doğrulanmış ek gerçek hata (gerileme) | **{m['lost_extra_true_positives']}** |")
     L.append(f"| Toplam açık bulgu | {m['total_active_findings']} |")
     if m.get("known_limits"):
         L.append(f"| Statik analiz kapsamı dışındaki bilinen hata (orana dahil değil) | {m['known_limits']} "
@@ -369,6 +389,14 @@ def render_accuracy_markdown(res: dict, run: RunResult) -> str:
         for f in res["unexplained"]:
             L.append(f"| `{f['file']}:{f['line']}` | {f['severity']} | {f['tool']} | `{f['rule_id']}` | "
                      f"{f['title'][:90].replace('|', '/')} | {_CLS_TR[f['classification']]} | {f['reason'] or '-'} |")
+        L.append("")
+    if res.get("lost_extra_true_positives"):
+        L.append("**Gerileme:** aşağıdaki doğrulanmış ek gerçek hatalar bu analizde hiçbir araç tarafından raporlanmadı:")
+        L.append("")
+        L.append("| Dosya:Satır | Kural | Gerekçe |")
+        L.append("|---|---|---|")
+        for c in res["lost_extra_true_positives"]:
+            L.append(f"| `{c['file']}:{c['line']}` | `{c['rule']}` | {c['reason'] or '-'} |")
         L.append("")
     L.append("Bilinen yanlış pozitif kalıpları (`backend/esqa/rules/false_positives.yaml`) otomatik olarak bastırılır ve "
              "raporda gerekçesiyle listelenir; projeye özgü yanlış pozitifler satır içi `esqa-suppress` yorumu, "
