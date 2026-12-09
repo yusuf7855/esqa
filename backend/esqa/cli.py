@@ -40,9 +40,24 @@ SEV_CODE = {"critical": "1;31", "high": "31", "medium": "33", "low": "34", "info
 def _store(args):
     if getattr(args, "no_store", False):
         return None
-    from .storage.db import Store
+    return _open_store(args.db)
 
-    return Store(args.db)
+
+def _open_store(db: str | None):
+    """Open the run store; an unwritable data directory is a usage error with a remedy, not a traceback."""
+    from sqlalchemy.exc import OperationalError
+
+    from .storage.db import Store, default_data_dir
+
+    try:
+        return Store(db)
+    except (OSError, OperationalError) as exc:
+        where = db or os.environ.get("ESQA_DB_URL") or str(default_data_dir() / "esqa.db")
+        raise UsageError(
+            f"veritabanı açılamadı: {where} ({getattr(exc, 'orig', None) or exc}). Yazılabilir bir veri dizini verin "
+            "(ESQA_DATA_DIR=<dizin> veya --db sqlite:///<dosya>; Docker'da -v esqa-data:/data) ya da sonucu "
+            "geçmişe kaydetmeden çalıştırmak için --no-store kullanın."
+        ) from exc
 
 
 # --------------------------------------------------------------------------- report writing
@@ -256,9 +271,8 @@ def _load_run(spec: str, db: str | None):
     if p.is_file():
         return RunResult.model_validate_json(p.read_text(encoding="utf-8")), None
     from .service import refresh_run
-    from .storage.db import Store
 
-    store = Store(db)
+    store = _open_store(db)
     if spec == "latest" or spec.endswith(":latest"):
         pid = spec[:-len(":latest")] if spec != "latest" else None
         if pid is None:

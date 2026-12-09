@@ -216,15 +216,45 @@ class Project:
 
     # --------------------------------------------------------------- includes
     @functools.cached_property
+    def generated_include_dir(self) -> str | None:
+        """Directory holding ``sources.generated_headers`` (written on first use, stale files removed)."""
+        headers = self.config.sources.generated_headers
+        if not headers:
+            return None
+        base = self.root / ".esqa" / "generated" / "include"
+        # the analysed repository may be untrusted: never write or delete through a planted symlink
+        chain = [self.root / ".esqa", base.parent, base]
+        for name in headers:
+            rel = Path(name.replace("\\", "/"))
+            chain += [base.joinpath(*rel.parts[:i]) for i in range(1, len(rel.parts))]
+        if any(c.is_symlink() for c in chain) or not str(base.resolve()).startswith(str(self.root.resolve()) + os.sep):
+            log.warning("generated_headers ignored: %s is a symbolic link or outside the project", base)
+            return None
+        wanted = {Path(name.replace("\\", "/")) for name in headers}
+        if base.is_dir():
+            for old in base.rglob("*"):
+                if (old.is_file() or old.is_symlink()) and old.relative_to(base) not in wanted:
+                    old.unlink()
+        for name, text in headers.items():
+            target = base / name.replace("\\", "/")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if target.is_symlink():
+                target.unlink()
+            text = text if text.endswith("\n") else text + "\n"
+            if not target.is_file() or target.read_text(encoding="utf-8", errors="replace") != text:
+                target.write_text(text, encoding="utf-8")  # unchanged files keep their mtime (tool caches)
+        return str(base.resolve())
+
+    @functools.cached_property
     def include_dirs(self) -> list[str]:
-        """Absolute include directories (configured or auto-detected)."""
+        """Absolute include directories (configured or auto-detected), generated headers last."""
         if self.config.sources.include_dirs:
-            return [str((self.root / d).resolve()) for d in self.config.sources.include_dirs]
-        dirs: set[str] = set()
-        for f in self.files:
-            if f.is_header:
-                dirs.add(str(f.path.parent))
-        return sorted(dirs)
+            dirs = [str((self.root / d).resolve()) for d in self.config.sources.include_dirs]
+        else:
+            dirs = sorted({str(f.path.parent) for f in self.files if f.is_header})
+        if self.generated_include_dir:
+            dirs.append(self.generated_include_dir)
+        return dirs
 
     # ---------------------------------------------------------- compile db
     def find_compile_commands(self) -> Path | None:
@@ -264,6 +294,8 @@ class Project:
                         args = [_reroot(a, remap) for a in args]
                     rel = self.rel(absf)
                     incs, defs, other = _split_flags(args[1:], directory)
+                    if self.generated_include_dir and self.generated_include_dir not in incs:
+                        incs.append(self.generated_include_dir)
                     db[rel] = CompileEntry(rel, directory, args, incs, defs, other)
                 log.info("loaded %d compile commands from %s", len(db), path)
             except (OSError, ValueError) as exc:

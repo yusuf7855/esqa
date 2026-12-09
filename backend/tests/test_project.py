@@ -12,7 +12,7 @@ from esqa.config import ProjectConfig
 from esqa.core.project import Project
 from esqa.service import AnalysisRequest, analyze
 
-from conftest import MAIN_C, UTIL_C, UTIL_H, write_tree
+from conftest import MAIN_C, UTIL_C, UTIL_H, make_project, write_tree
 
 
 def _project_with_db(tmp_path: Path, entries: list[dict]) -> Project:
@@ -63,3 +63,48 @@ def test_cppcheck_cache_does_not_leak_paths_of_a_moved_checkout(tmp_path: Path) 
     files_2 = {f.location.file for f in second.findings if f.tool.startswith("cppcheck")}
     assert files_2 and all(not Path(x).is_absolute() for x in files_2), files_2
     assert {f.fingerprint for f in first.findings} == {f.fingerprint for f in second.findings}
+
+
+def test_generated_headers_are_searched_last_and_kept_in_sync(tmp_path: Path) -> None:
+    from esqa.config import ProjectConfig, SourcesConfig
+
+    cfg = ProjectConfig(name="t", sources=SourcesConfig(include_dirs=["inc"], generated_headers={
+        "autoconf.h": "#define CONFIG_N 4", "generated/version.h": "#define VERSION \"1.0\"\n"}))
+    root = tmp_path / "fw"
+    project = make_project(root, {"inc/a.h": "int a;\n", "src/main.c": '#include "autoconf.h"\nint x[CONFIG_N];\n'}, cfg)
+    gen = root / ".esqa" / "generated" / "include"
+    assert project.include_dirs == [str((root / "inc").resolve()), str(gen.resolve())]
+    assert (gen / "autoconf.h").read_text() == "#define CONFIG_N 4\n"
+    assert (gen / "generated" / "version.h").is_file()
+    assert str(gen.resolve()) in project.flags_for("src/main.c").include_dirs
+    assert not any(f.rel.startswith(".esqa/") for f in project.files)   # never analysed as project sources
+    # a header dropped from the configuration is removed on the next run
+    cfg2 = ProjectConfig(name="t", sources=SourcesConfig(include_dirs=["inc"], generated_headers={"autoconf.h": "x"}))
+    Project(root, cfg2).include_dirs
+    assert not (gen / "generated" / "version.h").exists()
+
+
+@pytest.mark.parametrize("name", ["../evil.h", "/etc/evil.h", "a/../../evil.h", "C:/evil.h", ""])
+def test_generated_header_names_must_stay_inside(name: str) -> None:
+    from pydantic import ValidationError
+
+    from esqa.config import SourcesConfig
+
+    with pytest.raises(ValidationError):
+        SourcesConfig(generated_headers={name: "x"})
+
+
+def test_generated_headers_never_follow_a_planted_symlink(tmp_path: Path) -> None:
+    from esqa.config import ProjectConfig, SourcesConfig
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep.txt").write_text("precious")
+    root = tmp_path / "fw"
+    make_project(root, {"src/main.c": "int x;\n"})
+    (root / ".esqa" / "generated").mkdir(parents=True)
+    (root / ".esqa" / "generated" / "include").symlink_to(outside, target_is_directory=True)
+    cfg = ProjectConfig(name="t", sources=SourcesConfig(generated_headers={"autoconf.h": "x"}))
+    project = Project(root, cfg)
+    assert project.generated_include_dir is None
+    assert (outside / "keep.txt").read_text() == "precious" and not (outside / "autoconf.h").exists()

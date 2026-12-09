@@ -124,8 +124,10 @@ RUN python3 -m venv /opt/esqa \
 # CI runners mount the checkout with another owner: let git operate on it
 RUN git config --system --add safe.directory '*'
 
+# /data is sticky and world-writable (like /tmp) so `docker run --user "$(id -u):$(id -g)"` can keep its
+# run history there too; the default user owns it, and a named volume inherits this mode on first use.
 RUN useradd --create-home --uid 10001 esqa \
- && mkdir -p /data && chown esqa:esqa /data
+ && mkdir -p /data && chown esqa:esqa /data && chmod 1777 /data
 USER esqa
 WORKDIR /home/esqa
 VOLUME ["/data"]

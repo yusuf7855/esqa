@@ -75,3 +75,19 @@ def test_triage_requires_justification_for_dismissal(analysed: Path, capsys: pyt
     main(["gate", "fw:latest"])
     out = capsys.readouterr().out
     assert "OK  0 toplam kritik" in out  # gets() was the only critical finding; it is now an accepted risk
+
+
+def test_unwritable_data_dir_is_usage_error_with_remedy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                        capsys: pytest.CaptureFixture[str]) -> None:
+    root = write_tree(tmp_path / "fw", {"esqa.yml": FAST_CONFIG, "src/main.c": MAIN_C})
+    blocker = tmp_path / "not-a-dir"
+    blocker.write_text("x", encoding="utf-8")
+    monkeypatch.setenv("ESQA_DATA_DIR", str(blocker / "esqa"))  # mkdir below a regular file fails
+    rc = main(["analyze", str(root), "--baseline", "none", "--only", "complexity", "--format", "json",
+               "--out", str(tmp_path / "out"), "-q"])
+    assert rc == EXIT_ERROR
+    err = capsys.readouterr().err
+    assert "veritabanı açılamadı" in err and "--no-store" in err and "Traceback" not in err
+    # the same run without history storage succeeds
+    assert main(["analyze", str(root), "--baseline", "none", "--only", "complexity", "--format", "json",
+                 "--out", str(tmp_path / "out"), "-q", "--no-store"]) in (EXIT_OK, EXIT_GATE)

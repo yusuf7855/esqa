@@ -55,6 +55,22 @@ class SourcesConfig(_ConfigModel):
     )
     analyze_third_party: bool = False  # report quality findings for vendor code
     module_depth: int = 0  # 0 = module per file stem (foo.c + foo.h); N = directory depth
+    # Headers the real build generates (Kconfig autoconf.h, sdkconfig.h, version.h ...): include name -> contents.
+    # Written to .esqa/generated/include and searched after every other include directory.
+    generated_headers: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("generated_headers")
+    @classmethod
+    def _check_generated_headers(cls, v: dict[str, str]) -> dict[str, str]:
+        total = 0
+        for name, text in v.items():
+            parts = name.replace("\\", "/").split("/")
+            if not name or name.startswith(("/", "\\")) or ":" in name or any(x in ("", ".", "..") for x in parts):
+                raise ValueError(f"generated_headers: '{name}' göreli ve '..' içermeyen bir include adı olmalı")
+            total += len(text.encode("utf-8"))
+        if total > 1_000_000:
+            raise ValueError("generated_headers: toplam içerik 1 MB'ı aşamaz")
+        return v
 
 
 class BuildConfig(_ConfigModel):

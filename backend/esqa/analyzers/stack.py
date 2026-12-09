@@ -27,6 +27,13 @@ _NODE_RE = re.compile(r'node: \{ title: "(?P<title>[^"]+)" label: "(?P<label>[^"
 _EDGE_RE = re.compile(r'edge: \{ sourcename: "(?P<src>[^"]+)" targetname: "(?P<dst>[^"]+)"(?: label: "(?P<label>[^"]*)")? \}')
 
 # Conservative estimates (bytes) for common newlib-nano / libgcc functions on Cortex-M.
+# Error / assertion handlers that end in a reset or a halt. Paths into them are not nominal operation: the
+# worst case is reported twice, with and without them (option ``fault_handlers`` adds regular expressions).
+DEFAULT_FAULT_HANDLERS = [
+    r"assert_?fail(ed|ure)?", r"\w*_assert(ion)?_?(fail(ed|ure)?|called|handler)", r"v?assert_?called",
+    r"__assert(_func|_fail|_rtn)?", r"_?error_?handler", r"abort", r"_?exit", r"\w*panic", r"\w*fault_?handler",
+]
+
 DEFAULT_EXTERNAL_STACK = {
     "printf": 128, "sprintf": 128, "snprintf": 128, "vsnprintf": 128, "vsprintf": 128, "fprintf": 128,
     "puts": 48, "malloc": 40, "free": 32, "calloc": 48, "realloc": 48, "_malloc_r": 40, "_free_r": 32,
@@ -168,53 +175,72 @@ class StackAnalyzer(Analyzer):
         ext_stack = dict(DEFAULT_EXTERNAL_STACK)
         ext_stack.update({k: int(v) for k, v in self.options.get("external_stack", {}).items()})
 
-        memo: dict[str, dict] = {}
-        on_path: set[str] = set()
+        fault_res = [re.compile(x, re.I) for x in
+                     (DEFAULT_FAULT_HANDLERS if self.options.get("default_fault_handlers", True) else [])
+                     + list(self.options.get("fault_handlers", []))]
 
-        def worst(key: str) -> dict:
-            if key in memo:
-                return memo[key]
-            info = frames[key]
-            on_path.add(key)
-            best = {"total": info["frame"], "path": [info["name"]], "unbounded": "dynamic" in info["qualifier"] and "bounded" not in info["qualifier"],
-                    "recursive": False, "indirect": bool(indirect_sites.get(key)), "unknown": [], "estimated": []}
-            for callee, tu in edges.get(key, []):
-                ck = resolve(callee, tu)
-                if ck is None:
-                    if callee in ext_stack:
-                        sub = {"total": ext_stack[callee], "path": [callee + "*"], "unbounded": False, "recursive": False,
-                               "indirect": False, "unknown": [], "estimated": [callee]}
+        def is_fault(name: str) -> bool:
+            return any(r.fullmatch(name) for r in fault_res)
+
+        def make_worst(skip_faults: bool):
+            memo: dict[str, dict] = {}
+            on_path: set[str] = set()
+
+            def worst(key: str) -> dict:
+                if key in memo:
+                    return memo[key]
+                info = frames[key]
+                on_path.add(key)
+                best = {"total": info["frame"], "path": [info["name"]], "unbounded": "dynamic" in info["qualifier"] and "bounded" not in info["qualifier"],
+                        "recursive": False, "indirect": bool(indirect_sites.get(key)), "unknown": [], "estimated": [], "fault_calls": []}
+                for callee, tu in edges.get(key, []):
+                    if skip_faults and is_fault(callee):
+                        best["fault_calls"] = sorted(set(best["fault_calls"]) | {callee})
+                        continue
+                    ck = resolve(callee, tu)
+                    if ck is None:
+                        if callee in ext_stack:
+                            sub = {"total": ext_stack[callee], "path": [callee + "*"], "unbounded": False, "recursive": False,
+                                   "indirect": False, "unknown": [], "estimated": [callee]}
+                        else:
+                            sub = {"total": 0, "path": [callee + "?"], "unbounded": False, "recursive": False, "indirect": False,
+                                   "unknown": [callee], "estimated": []}
+                    elif ck in on_path:
+                        best["recursive"] = True
+                        best["unbounded"] = True
+                        continue
                     else:
-                        sub = {"total": 0, "path": [callee + "?"], "unbounded": False, "recursive": False, "indirect": False,
-                               "unknown": [callee], "estimated": []}
-                elif ck in on_path:
-                    best["recursive"] = True
-                    best["unbounded"] = True
-                    continue
-                else:
-                    sub = worst(ck)
-                best["unbounded"] |= sub["unbounded"]
-                best["recursive"] |= sub["recursive"]
-                best["indirect"] |= sub["indirect"]
-                best["unknown"] = sorted(set(best["unknown"]) | set(sub["unknown"]))[:20]
-                best["estimated"] = sorted(set(best["estimated"]) | set(sub["estimated"]))[:20]
-                if info["frame"] + sub["total"] > best["total"]:
-                    best["total"] = info["frame"] + sub["total"]
-                    best["path"] = [info["name"]] + sub["path"]
-            on_path.discard(key)
-            memo[key] = best
-            return best
+                        sub = worst(ck)
+                    best["unbounded"] |= sub["unbounded"]
+                    best["recursive"] |= sub["recursive"]
+                    best["indirect"] |= sub["indirect"]
+                    best["unknown"] = sorted(set(best["unknown"]) | set(sub["unknown"]))[:20]
+                    best["estimated"] = sorted(set(best["estimated"]) | set(sub["estimated"]))[:20]
+                    best["fault_calls"] = sorted(set(best["fault_calls"]) | set(sub.get("fault_calls", ())))[:10]
+                    if info["frame"] + sub["total"] > best["total"]:
+                        best["total"] = info["frame"] + sub["total"]
+                        best["path"] = [info["name"]] + sub["path"]
+                on_path.discard(key)
+                memo[key] = best
+                return best
+            return worst
 
         import sys
 
         sys.setrecursionlimit(max(sys.getrecursionlimit(), 20000))
+        worst = make_worst(skip_faults=True)        # nominal operation
+        worst_all = make_worst(skip_faults=False)   # including error/assert handlers
         results = []
         for key in frames:
             w = worst(key)
+            wa = worst_all(key) if not is_fault(frames[key]["name"]) else w
             f = frames[key]
             results.append({**f, "worst_case": w["total"], "path": w["path"][:30], "unbounded": w["unbounded"],
                             "recursive": w["recursive"], "indirect": w["indirect"], "unknown_callees": w["unknown"],
-                            "estimated_callees": w["estimated"]})
+                            "estimated_callees": w["estimated"],
+                            "worst_case_with_faults": max(wa["total"], w["total"]),
+                            "fault_path": wa["path"][:30] if wa["total"] > w["total"] else [],
+                            "fault_handlers": w["fault_calls"]})
         results.sort(key=lambda r: -r["worst_case"])
         by_name = {}
         for r in results:
@@ -255,6 +281,7 @@ class StackAnalyzer(Analyzer):
             "isr": {"max_single": isr_max, "nested_upper_bound": isr_sum, "handlers": [{"name": r["name"], "worst_case": r["worst_case"]} for r in isr_rows]},
             "main_worst_case": main_row["worst_case"] if main_row else None,
             "external_estimates": ext_stack,
+            "fault_handler_patterns": [r.pattern for r in fault_res],
         }
         mem_syms = self.ctx.get("memory_regions")
         _ = mem_syms

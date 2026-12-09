@@ -118,6 +118,8 @@ class FreeRTOSAnalyzer(Analyzer):
             worst = sr["worst_case"] if sr else None
             unbounded = bool(sr and sr["unbounded"])
             required = (worst + overhead) if worst is not None else None
+            worst_faults = sr.get("worst_case_with_faults") if sr else None
+            fault_required = (worst_faults + overhead) if worst_faults is not None and worst_faults > (worst or 0) else None
             alloc = t.stack_bytes
             status = "unknown"
             if alloc and required is not None:
@@ -142,6 +144,9 @@ class FreeRTOSAnalyzer(Analyzer):
                 "measured_hwm_words": meas.get("hwm_words"), "cpu_pct": meas.get("cpu_pct"),
                 "unknown_callees": sr["unknown_callees"] if sr else [], "estimated_callees": sr["estimated_callees"] if sr else [],
                 "allocation": "static" if t.api in STATIC_TASK_APIS else "dynamic", "notes": list(t.notes),
+                "fault_path_required": fault_required, "fault_path": sr.get("fault_path", []) if sr else [],
+                "fault_handlers": sr.get("fault_handlers", []) if sr else [],
+                "fault_path_overflow": bool(alloc and fault_required and fault_required > alloc),
             }
             task_rows.append(row)
             if alloc and row["allocation"] == "dynamic":
@@ -170,6 +175,22 @@ class FreeRTOSAnalyzer(Analyzer):
                     message=f"'{t.entry}' çağrı zincirinde özyineleme veya VLA/alloca var; stack ihtiyacı statik olarak hesaplanamaz.",
                     file=t.file, line=t.line, severity="medium", kind="task-stack-overflow", category=Category.MEMORY,
                     cwe=[674, 770], standards=std, recommendation=advice_for("recursion"), confidence=Confidence.MEDIUM, extra=row,
+                ))
+            if row["fault_path_overflow"] and status in ("ok", "low-margin", "unbounded"):
+                handlers = ", ".join(row["fault_handlers"]) or "hata işleyici"
+                out.findings.append(self.finding(
+                    rule_id="esqa:rtos.task-stack-fault-path",
+                    title=f"Hata işleyici yolunda stack yetersiz: {t.name} ({alloc} B < {fault_required} B)",
+                    message=f"Normal çalışmada '{t.name}' için {required} bayt yeterli; ancak bu görevden çağrılan bir "
+                            f"doğrulama hatası ({handlers}) en derin noktada tetiklenirse işleyici ile birlikte {fault_required} "
+                            f"bayt gerekir, ayrılan {alloc} bayt. Taşma, hata kaydını/teşhis bilgisini bozabilir. "
+                            f"Yol: {' → '.join(row['fault_path'][:12])}",
+                    file=t.file, line=t.line, severity="medium", kind="task-stack-overflow", category=Category.MEMORY,
+                    cwe=[121, 770], standards=std, confidence=Confidence.MEDIUM, extra=row,
+                    recommendation="Hata işleyiciyi yığını az kullanacak şekilde sadeleştirin (ör. önce kesmeleri kapatıp "
+                                   "MSP'ye geçin, printf/LED sürücüsü yerine doğrudan kayıt + reset), ya da görev stack'ini "
+                                   "hata yolunu da karşılayacak kadar büyütün. Yol gerçekleşemiyorsa (ör. koşula bağlı dal) "
+                                   "gerekçesiyle bastırın.",
                 ))
             if used_meas is not None and alloc and meas.get("hwm_words", 99) * word < 0.1 * alloc:
                 out.findings.append(self.finding(

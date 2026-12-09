@@ -140,3 +140,56 @@ def test_heap_budget_counts_only_heap_allocated_tasks(tmp_path: Path, static_ker
     kernel_demand = 0 if static_kernel else (128 * 4 + 100) + (256 * 4 + 100)
     assert kernel["estimated_heap_demand"] == log_demand + kernel_demand
     assert not [f for f in run.findings if f.rule_id == "esqa:rtos.heap-budget"]
+
+
+_FAULT_SRC = {
+    "Inc/FreeRTOSConfig.h": "#define configMINIMAL_STACK_SIZE ((unsigned short)128)\n#define configTOTAL_HEAP_SIZE ((size_t)65536)\n",
+    "Inc/rtos.h": """
+typedef void (*TaskFunction_t)(void *);
+int xTaskCreate(TaskFunction_t fn, const char *name, unsigned depth, void *arg, unsigned prio, void **handle);
+void assertFail(const char *exp, const char *file, int line);
+#define ASSERT(e) if (e) ; else assertFail(#e, __FILE__, __LINE__)
+""",
+    "Src/fault.c": """
+#include "../Inc/rtos.h"
+extern void diag_store(volatile char *p, int n);
+void assertFail(const char *exp, const char *file, int line)
+{
+    volatile char report[1024];          /* deep, rarely executed error path */
+    report[0] = exp[0]; report[1] = file[0]; report[2] = (char)line;
+    diag_store(report, 3);
+    for (;;) { }
+}
+""",
+    "Src/worker.c": """
+#include "../Inc/rtos.h"
+static int check(int v) { ASSERT(v < 100); return v + 1; }
+static void worker(void *arg) { volatile int n = 0; (void)arg; for (;;) { n = check(n); } }
+void worker_start(void) { (void)xTaskCreate(worker, "WORKER", 200, 0, 2, 0); }
+""",
+}
+
+
+def test_stack_fault_handler_paths_are_reported_separately(tmp_path: Path):
+    """A task sized for nominal operation is not 'critical overflow' because of an assert handler deep frame."""
+    import shutil
+
+    from esqa.service import AnalysisRequest, analyze
+
+    if not shutil.which("gcc"):
+        pytest.skip("gcc not available for -fstack-usage")
+    root = tmp_path / "fw"
+    make_project(root, _FAULT_SRC)
+    (root / "esqa.yml").write_text("target: {toolchain: host}\nsources:\n  include_dirs: [Inc]\n", encoding="utf-8")
+    run, _ = analyze(AnalysisRequest(root=root, baseline="none", run_build=False,
+                                     only=["architecture", "stack", "freertos"]), store=None)
+    fns = {r["name"]: r for r in run.metrics["stack"]["functions"]}
+    assert fns["worker"]["fault_handlers"] == ["assertFail"]
+    assert fns["worker"]["worst_case_with_faults"] >= fns["worker"]["worst_case"] + 1024
+    assert "assertFail" in fns["worker"]["fault_path"] and "assertFail" not in fns["worker"]["path"]
+    task = next(r for r in run.metrics["freertos"]["tasks"] if r["entry"] == "worker")
+    assert task["status"] == "ok" and task["fault_path_overflow"] is True
+    rules = {f.rule_id: f for f in run.findings}
+    assert "esqa:rtos.task-stack-overflow" not in rules
+    fault = rules["esqa:rtos.task-stack-fault-path"]
+    assert fault.severity.value == "medium" and "assertFail" in fault.message
