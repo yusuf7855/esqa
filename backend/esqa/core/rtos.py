@@ -72,6 +72,24 @@ def _string_value(expr: str, macros: dict[str, str], depth: int = 4) -> str | No
     return None
 
 
+_STATEMENT_KEYWORDS = {"return", "else", "do"}
+
+
+def _is_declaration(text: str, start: int) -> bool:
+    """True when the call at ``start`` is the name of a declaration ("BaseType_t xTaskCreate(...)").
+
+    The identifier written before the name decides, unless it is a statement keyword or belongs to a
+    preprocessor line (``#endif`` directly above a call is not a return type).
+    """
+    window_start = max(0, start - 80)
+    prev = re.search(r"([A-Za-z_]\w*)\s*$", text[window_start:start])
+    if not prev or prev.group(1) in _STATEMENT_KEYWORDS:
+        return False
+    pos = window_start + prev.start(1)
+    line = text[text.rfind("\n", 0, pos) + 1:pos]
+    return not line.lstrip().startswith("#")
+
+
 def _textual_tasks(project: Project, macros: dict[str, str], word_size: int) -> list[TaskDef]:
     """Find task creations in the source text, expanding project macros that wrap xTaskCreate*.
 
@@ -102,8 +120,7 @@ def _textual_tasks(project: Project, macros: dict[str, str], word_size: int) -> 
                 before = text[line_start:start]
                 if re.match(r"\s*#", before):
                     continue  # inside a macro definition
-                prev = re.search(r"([A-Za-z_]\w*)\s*$", text[max(0, start - 80):start])
-                if prev and prev.group(1) != "return":
+                if _is_declaration(text, start):
                     continue  # declaration / prototype: "BaseType_t xTaskCreate(...)"
                 if len(args) <= max(si, pi):
                     continue

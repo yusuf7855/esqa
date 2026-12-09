@@ -110,6 +110,41 @@ def test_wrapper_macro_tasks_resolve_stack_priority_and_name(tmp_path: Path, wit
     assert log.name == "LOG"  # macro task name resolved to its string value
 
 
+def test_call_after_preprocessor_line_or_keyword_is_not_a_declaration(tmp_path: Path):
+    """``#endif`` / ``else`` written before a creation call are not a return type (Crazyflie extrx.c)."""
+    files = dict(_FILES)
+    files["Src/extrx.c"] = """
+#include "../Inc/FreeRTOSConfig.h"
+#include "../Inc/config.h"
+#include "../Inc/rtos.h"
+#include "../Inc/static_mem.h"
+
+static void extRxTask(void *param);
+static void auxTask(void *param);
+BaseType_t xTaskCreate(void (*f)(void *), const char *n, unsigned d, void *p, unsigned pr, void *h);
+STATIC_MEM_TASK_ALLOC(extRxTask, STAB_TASK_STACKSIZE);
+
+void extRxInit(int spektrum)
+{
+#ifdef ENABLE_SPEKTRUM
+  uart1Init();
+#endif
+  STATIC_MEM_TASK_CREATE(extRxTask, extRxTask, "EXTRX", 0, 2);
+  if (spektrum) { } else xTaskCreate(auxTask, "AUX", 200, 0, 1, 0);
+}
+
+static void extRxTask(void *param) { (void)param; for (;;) { } }
+static void auxTask(void *param) { (void)param; for (;;) { } }
+"""
+    project = make_project(tmp_path, files)
+    tasks, _ = discover_tasks(project, None, word_size=4)
+    by = _by_entry(tasks)
+    assert {"extRxTask", "auxTask"} <= set(by)
+    assert (by["extRxTask"].name, by["extRxTask"].stack_bytes, by["extRxTask"].line) == ("EXTRX", 3 * 150 * 4, 17)
+    assert (by["auxTask"].name, by["auxTask"].stack_bytes) == ("AUX", 800)
+    assert not [t for t in tasks if t.file == "Src/extrx.c" and t.line == 9]  # the prototype is not a task
+
+
 _HEAP_CFG = """
 #define configTOTAL_HEAP_SIZE            ((size_t)4096)
 #define configMINIMAL_STACK_SIZE         ((unsigned short)128)
