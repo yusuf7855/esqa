@@ -83,6 +83,9 @@ sources:
   defines: [STM32F767xx, USE_HAL_DRIVER]
   analyze_third_party: false
   module_depth: 0             # 0: dosya kökü = modül (uart.c + uart.h); N: dizin derinliği
+  generated_headers:          # derleme sırasında üretilen başlıklar (Kconfig autoconf.h, sdkconfig.h, version.h)
+    autoconf.h: |
+      #define CONFIG_PLATFORM_X 1
 
 build:
   command: make -j8 all       # ELF, map ve .su/.ci dosyalarını üreten komut
@@ -136,6 +139,7 @@ suppressions:
 | `sources.include` / `exclude` | `["**"]` / `[]` | Glob kalıpları. `build/`, `Debug/`, `Release/`, `.git/`, `.esqa/` her zaman hariçtir. |
 | `sources.third_party` | `[]` | Ek üçüncü taraf kalıpları. Varsayılanlar: `Middlewares/`, `Drivers/CMSIS`, `Drivers/STM32*_HAL_Driver`, `FreeRTOS/Source`, `lwip`, `mbedtls`, `third_party`, `vendor`, `external`. |
 | `sources.extensions` | `.c .h .cpp .hpp .cc .cxx .hh .hxx` | Analiz edilen uzantılar. |
+| `sources.generated_headers` | `{}` | Gerçek derlemenin ürettiği başlıklar (`include adı: içerik`). Derleme yapılmadan analiz edilen Kconfig/ESP-IDF/Zephyr projelerinde eksik `autoconf.h` / `sdkconfig.h` çoğu dosyanın derlenmesini engeller; burada verilen içerik `.esqa/generated/include` altına yazılır ve tüm araçlarda en son include dizini olarak aranır (gerçek başlık varsa o kullanılır). Adlar göreli olmalı, `..` içeremez; toplam 1 MB. İçeriğin gerçek yapılandırmayı yansıtması kullanıcının sorumluluğundadır. |
 | `build.command` | – | Analiz başında çalışan derleme komutu (`build.workdir` içinde, `build.timeout_s` süre sınırıyla). |
 | `build.cflags` | `[]` | compile_commands.json yoksa analizörlere verilen ek bayraklar. |
 | `memory.stack_type_size` | `4` | `sizeof(StackType_t)` – FreeRTOS görev stack'i kelime cinsinden verildiği için. |
@@ -162,14 +166,14 @@ analizi durdurmaz: o analizör "çalışmadı" olarak işaretlenir ve ona bağl�
 | `gcc` | GCC (hedef veya host) | Katı uyarı seti (`-Wconversion`, `-Wshadow`, `-Wcast-align` ...) | `strict`, `extra_warnings`, `cxx` |
 | `gcc_analyzer` | GCC `-fanalyzer` | Yol duyarlı: use-after-free, double free, sızıntı, NULL, taşma | – |
 | `semgrep` | semgrep + esqa kural seti | Güvensiz desenler, protokol uzunluk alanı doğrulaması, zayıf kripto/rastgele, format dizgisi, sabit anahtar | `extra_configs: [kurallar/]` |
-| `gitleaks` | gitleaks | Parola, anahtar, token (kaynak ve isteğe bağlı git geçmişi) | `scan_history: true` |
+| `gitleaks` | gitleaks | Parola, anahtar, token (kaynak ve isteğe bağlı git geçmişi). C/C++ dosyalarında genel (`generic-*`) kuralın yakaladığı değer bir dizgi değil de C tanımlayıcısıysa (ör. `CRYP->K1LR = KeyInit->CRYP_Key1Left`) eşleşme elenir ve `filtered_identifier_matches` metriğinde sayılır | `scan_history: true` |
 | `complexity` | lizard | Döngüsel karmaşıklık, uzunluk, parametre, iç içe derinlik | – (eşikler `thresholds`) |
 | `duplication` | esqa (token tabanlı) | Kopyala-yapıştır kod blokları (tanımlayıcısı değiştirilmiş kopyalar dahil); veri/yapılandırma tablosu tekrarları ayrı, *info* önemde raporlanır ve tekrar yüzdesine katılmaz | `min_tokens` (vars. 100), `min_lines` (vars. 10), `normalize` |
 | `architecture` | esqa + libclang | Çağrı grafiği, modül bağımlılığı, döngüsel bağımlılık, global değişkenler, kullanılmayan fonksiyon, özyineleme, fan-out | `entry_points: [regex]` |
 | `insecure_api` | esqa | `gets`, `strcpy`, `sprintf`, `strtok`, `atoi` ... (CERT MSC24-C / STR07-C) | `banned: {fonksiyon: alternatif}` |
 | `concurrency` | esqa | ISR ↔ görev ve görev ↔ görev paylaşılan veri, `volatile` eksikliği, kritik bölge dışı erişim | `isr_patterns`, `task_entries` |
 | `memory` | esqa (ELF + map + linker betiği) | RAM/Flash kullanımı, bölge/bölüm/modül/sembol dağılımı, heap/stack ayrımı | – |
-| `stack` | esqa (`.su`/`.ci` + çağrı grafiği) | Fonksiyon başına ve en kötü yol stack kullanımı, özyineleme / dolaylı çağrı uyarıları | `optimization`, `external_stack` |
+| `stack` | esqa (`.su`/`.ci` + çağrı grafiği) | Fonksiyon başına ve en kötü yol stack kullanımı, özyineleme / dolaylı çağrı uyarıları. En kötü yol iki kez hesaplanır: normal çalışma ve hata/assert işleyicileri dahil (bkz. bölüm 5) | `optimization`, `external_stack`, `fault_handlers`, `default_fault_handlers` |
 | `freertos` | esqa | Görevler, stack boyutları ve marjları, öncelikler, heap şeması, CPU yükü (runtime stats ile) | `context_overhead`, `cpu_load_warning_pct` |
 | `sbom` | esqa | Üçüncü taraf bileşenler (FreeRTOS, CMSIS, HAL, lwIP, mbedTLS, FatFs, cJSON, TinyUSB) + araç zinciri, CycloneDX 1.5 | `include_toolchain` |
 | `dependency_vulns` | esqa çevrimdışı veritabanı (+ OSV.dev) | Bileşen sürümlerine göre bilinen CVE'ler, port koşulları | `extra_db`, `ignore`, `online` |
@@ -219,6 +223,15 @@ zamanlayıcı görevleri de `vApplicationGet…TaskMemory` belleğini kullandı�
 `pvPortMalloc` kullanımları da aynı bütçeden düştüğü için tahmin bir alt sınırdır; koşullu oluşturulan görevler
 (ör. takılı olmayan bir kartın sürücüsü) dahil edildiği için ise üst sınır olabilir. Kesin değer için hedefte
 `xPortGetMinimumEverFreeHeapSize()` ölçün.
+
+**Hata işleyici yolları:** `assertFail`, `assert_failed`, `Error_Handler`, `vAssertCalled`, `__assert_func`, `abort`,
+`*panic`, `*fault_handler` gibi sıfırlama/durdurma ile biten işleyicilere giden çağrılar normal çalışmanın parçası
+değildir; ancak FreeRTOS'ta `configASSERT` neredeyse her çekirdek fonksiyonundan böyle bir işleyiciye dallanır. esqa en
+kötü yolu bu çağrılar hariç (normal çalışma, görev durumunu belirler) ve dahil olarak ayrı hesaplar. İşleyici yolu
+görev stack'ini aşıyorsa `esqa:rtos.task-stack-fault-path` (orta) raporlanır: bir doğrulama en derin noktada
+tetiklenirse işleyicinin kendisi stack'i taşırıp hata kaydını bozabilir. Projeye özgü işleyiciler
+`analyzers.stack.options.fault_handlers` (düzenli ifade listesi) ile eklenir; varsayılan liste
+`default_fault_handlers: false` ile kapatılır.
 
 **CPU zamanlama değerlendirmesi:** Statik analiz WCET hesaplamaz. esqa; karmaşıklık, en kötü çağrı derinliği,
 görev öncelikleri ve (sağlanmışsa) hedeften alınan `vTaskGetRunTimeStats` çıktısıyla görev başına CPU yükünü gösterir
@@ -488,7 +501,11 @@ hepsi geçtiyse **uyumlu**; hiçbir kontrol değerlendirilemediyse **değerlendi
   gereksinim tabanlı birim testi, zamanlama ölçümü/WCET analizi, kilit sırası denetimi ve protokol testleriyle
   doğrulanmalıdır (raporun "Statik analizin kapsamı dışındaki hatalar" bölümü).
 * Derlenmeyen veya include/define bilgisi eksik projelerde araçlar daha az bulgu üretir ve daha çok yanlış pozitif verir;
-  `compile_commands.json` sağlanması önerilir.
+  `compile_commands.json` sağlanması önerilir. Derleme sırasında üretilen başlıklar (Kconfig `autoconf.h` vb.) için
+  `sources.generated_headers` kullanılabilir.
+* Stack ve veri akışı analizleri yol-duyarsızdır: yalnız belirli bir parametre değerinde (ör. tek bir LED kimliği)
+  çalışan bir dal, o değerle hiç çağrılmayan görevlerin en kötü yoluna da eklenir. Bu tür sonuçlar gerekçeyle bastırılmalı
+  ve hedefte `uxTaskGetStackHighWaterMark` ile doğrulanmalıdır.
 * İşlev işaretçileri ve dolaylı çağrılar çağrı grafiğinde çözümlenemeyebilir; bu durumda en kötü stack yolu
   *bilinmiyor* olarak işaretlenir ve `stack.options.external_stack` ile elle tanımlanabilir.
 * Eşzamanlılık analizi sezgiseldir (FreeRTOS API'leri ve kesme işleyici adlandırma kuralları); kilitleme sırasını veya

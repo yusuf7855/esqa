@@ -11,7 +11,7 @@ interface Region { name: string; origin: string; length: number; used: number; f
 interface Section { name: string; addr: string; lma: string; size: number; region: string; load_region: string | null; type: string }
 interface Sym { name: string; size: number; type: string; section: string; addr: string; region: string; kind: string }
 interface StackFn { name: string; file: string | null; line: number | null; frame: number; qualifier: string; third_party: boolean; worst_case: number; path: string[]; unbounded: boolean; recursive: boolean; indirect: boolean; unknown_callees: string[]; estimated_callees: string[] }
-interface Task { name: string; entry: string; file: string; line: number; stack_expr: string; allocated: number | null; worst_case: number | null; overhead: number; required: number | null; status: string; unbounded: boolean; usage_pct: number | null; path: string[]; priority: number | null; measured_used: number | null; measured_hwm_words: number | null; cpu_pct: number | null; estimated_callees: string[]; allocation?: "static" | "dynamic"; notes?: string[] }
+interface Task { name: string; entry: string; file: string; line: number; stack_expr: string; allocated: number | null; worst_case: number | null; overhead: number; required: number | null; status: string; unbounded: boolean; usage_pct: number | null; path: string[]; priority: number | null; measured_used: number | null; measured_hwm_words: number | null; cpu_pct: number | null; estimated_callees: string[]; allocation?: "static" | "dynamic"; notes?: string[]; fault_path_required?: number | null; fault_path_overflow?: boolean; fault_handlers?: string[] }
 
 const TASK_STATUS: Record<string, [string, string]> = {
   ok: ["pass", "Yeterli"], "low-margin": ["warning", "Marj düşük"], overflow: ["fail", "Taşma riski"], unknown: ["not_evaluated", "Belirlenemedi"],
@@ -126,7 +126,10 @@ export default function Memory() {
                               <Meter value={Math.min(100, t.usage_pct ?? 0)} color={usageColor(t.usage_pct, 100 - (th.task_stack_margin_pct ?? 20), 100)} />
                               <div className="mt-1 text-[11.5px] text-ink-2">{t.usage_pct !== null ? pct(t.usage_pct) : "–"}</div>
                             </td>
-                            <td><StatusBadge status={stt} label={lbl} /></td>
+                            <td><StatusBadge status={stt} label={lbl} />
+                              {t.fault_path_required ? <div className={"mt-1 text-[11px] " + (t.fault_path_overflow ? "text-warn" : "text-muted")}
+                                title={`${(t.fault_handlers ?? []).join(", ")} tetiklenirse gereken stack (hata işleyici dahil)`}>
+                                hata yolu {bytes(t.fault_path_required)}{t.fault_path_overflow ? " · aşıyor" : ""}</div> : null}</td>
                             <td className="mono max-w-[320px] text-[11.5px] text-ink-2">{t.path.join(" → ")}
                               {t.estimated_callees.length > 0 && <div className="text-[11px] text-muted">* tahmini: {t.estimated_callees.join(", ")}</div>}</td>
                             <td className="text-right">{t.cpu_pct !== null ? pct(t.cpu_pct) : "–"}</td>
