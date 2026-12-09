@@ -331,7 +331,10 @@ def build_summary(run: RunResult) -> RunSummary:
     s.critical_security = sum(1 for f in sec if f.severity == Severity.CRITICAL)
     s.misra_violations = sum(1 for f in act if f.kind == "misra")
     s.compiler_warnings = sum(1 for f in act if f.tool in ("gcc", "gcc-analyzer"))
-    s.dead_code = sum(1 for f in act if f.kind in _DEAD_CODE_KINDS)
+    for f in act:
+        if f.kind in _DEAD_CODE_KINDS:
+            s.dead_code_by_kind[f.kind] = s.dead_code_by_kind.get(f.kind, 0) + 1
+    s.dead_code = sum(s.dead_code_by_kind.values())
     m = run.metrics
     cx = m.get("complexity") or {}
     s.avg_complexity = float(cx.get("avg_ccn") or 0.0)

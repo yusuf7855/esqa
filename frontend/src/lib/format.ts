@@ -107,6 +107,7 @@ export const KIND_TR: Record<string, string> = {
   "memory-leak": "Bellek sızıntısı",
   "compiler-warning": "Derleyici uyarısı",
   "unused-function": "Kullanılmayan fonksiyon",
+  "unused-parameter": "Kullanılmayan parametre",
   "unused-variable": "Kullanılmayan değişken",
   coupling: "Yüksek bağlaşım",
   "hardcoded-credential": "Gömülü kimlik bilgisi",

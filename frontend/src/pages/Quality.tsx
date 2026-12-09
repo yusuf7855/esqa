@@ -3,13 +3,18 @@ import { Link, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api, type Finding } from "../lib/api";
 import { useProjectId, useRun, useRunLink } from "../lib/hooks";
-import { num, num1, pct } from "../lib/format";
+import { kindLabel, num, num1, pct } from "../lib/format";
 import { BarList, Card, Empty, ErrorBox, Kpi, Loading, PageHeader, Tabs } from "../components/ui";
 import { FindingDrawer, FindingTable } from "../components/Findings";
 import { Histogram } from "../components/charts";
 
 interface Fn { file: string; name: string; start_line: number; end_line: number; ccn: number; cognitive: number; nloc: number; params: number; nesting: number; module: string }
 interface Clone { a: { file: string; start: number; end: number }; b: { file: string; start: number; end: number }; tokens: number; lines: number; exact: boolean; data?: boolean }
+
+const DEAD_SHORT: Record<string, string> = {
+  "unused-function": "fonksiyon", "unused-parameter": "parametre", "unused-variable": "değişken",
+  "always-false": "yanlış koşul", "dead-code": "erişilmez kod",
+};
 
 export default function Quality() {
   const pid = useProjectId();
@@ -38,6 +43,12 @@ export default function Quality() {
   const src = (file: string, line: number) => navigate(link(`/p/${pid}/source`, { file, line: String(line) }));
   const hist = Object.entries(cx.ccn_histogram ?? {}).map(([label, value]) => ({ label, value: value as number }));
   const s = run.summary;
+  // Every clone block (code + data tables); metrics keep at most 500 of them, largest code clones first.
+  const cloneTotal = (dup.clone_count ?? 0) + (dup.data_clone_count ?? 0) || clones.length;
+  const deadKinds = Object.entries(s.dead_code_by_kind ?? {}).sort((a, b) => b[1] - a[1]);
+  const deadSub = deadKinds.length
+    ? deadKinds.map(([k, v]) => `${num(v)} ${DEAD_SHORT[k] ?? kindLabel(k).toLowerCase()}`).join(" · ")
+    : undefined;
 
   return (
     <div className="space-y-4">
@@ -45,8 +56,8 @@ export default function Quality() {
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
         <Kpi label="Kalite alt skoru" value={num1(run.score.quality)} />
         <Kpi label="MISRA ihlali" value={num(s.misra_violations)} sub={`${Object.keys(misra).length} farklı kural`} />
-        <Kpi label="Derleyici uyarısı" value={num(s.compiler_warnings)} sub="GCC + Clang" />
-        <Kpi label="Ölü kod" value={num(s.dead_code)} />
+        <Kpi label="Derleyici uyarısı" value={num(s.compiler_warnings)} sub="GCC + -fanalyzer" />
+        <Kpi label="Ölü kod" value={num(s.dead_code)} sub={deadSub} />
         <Kpi label="Kod tekrarı" value={pct(s.duplication_pct)} sub={`${num(dup.clone_count)} klon bloğu`} />
         <Kpi label="Ort. karmaşıklık" value={num1(s.avg_complexity)} sub={`maks. ${num(s.max_complexity)} (CCN)`} />
         <Kpi label="Fonksiyon" value={num(s.functions)} sub={`${num(s.files)} dosya`} />
@@ -73,8 +84,8 @@ export default function Quality() {
         <div className="px-4 pt-2">
           <Tabs value={tab} onChange={setTab} tabs={[
             { key: "complexity", label: "Karmaşıklık", count: cx.over_threshold },
-            { key: "duplication", label: "Kod tekrarı", count: clones.length },
-            { key: "dead", label: "Ölü kod", count: (arch.unused_functions?.length ?? 0) + (arch.unused_includes?.length ?? 0) },
+            { key: "duplication", label: "Kod tekrarı", count: cloneTotal },
+            { key: "dead", label: "Ölü kod", count: s.dead_code },
             { key: "warnings", label: "Kalite bulguları", count: qf.data?.total },
           ]} />
         </div>
@@ -111,6 +122,7 @@ export default function Quality() {
               Token tabanlı klon tespiti (en az {num(dup.min_tokens)} token{dup.normalized ? ", tanımlayıcılar normalize edilerek" : ""}).
               {" "}{num(dup.duplicated_lines)} / {num(dup.code_lines)} kod satırı tekrarlı ({pct(dup.duplication_pct)}).
               {dup.data_clone_count ? ` Ayrıca ${num(dup.data_clone_count)} veri/yapılandırma tablosu tekrarı (${num(dup.data_table_duplicated_lines)} satır) bilgi amaçlı listelenir; orana dahil edilmez.` : ""}
+              {clones.length < cloneTotal ? ` Tabloda ${num(cloneTotal)} bloğun en büyük ${num(clones.length)} tanesi (önce kod klonları) gösteriliyor.` : ""}
             </p>
             {clones.length === 0 ? <Empty small text="Kod tekrarı bulunmadı" /> : (
               <table className="tbl">
@@ -131,28 +143,41 @@ export default function Quality() {
           </div>
         )}
         {tab === "dead" && (
-          <div className="grid grid-cols-1 gap-4 p-4 lg:grid-cols-2">
-            <div>
-              <h3 className="mb-2 text-[12px] font-semibold text-muted">Hiç çağrılmayan fonksiyonlar</h3>
-              {(arch.unused_functions ?? []).length === 0 ? <Empty small text="Yok" /> : (
-                <table className="tbl"><thead><tr><th>Fonksiyon</th><th>Konum</th><th>Bağlantı</th></tr></thead>
-                  <tbody>{arch.unused_functions.map((u: { name: string; file: string; line: number; static: boolean }) => (
-                    <tr key={u.file + u.name} className="cursor-pointer" onClick={() => src(u.file, u.line)}>
-                      <td className="mono text-[12px]">{u.name}</td><td className="mono text-[12px] text-muted">{u.file}:{u.line}</td>
-                      <td className="text-ink-2">{u.static ? "static" : "extern"}</td></tr>
-                  ))}</tbody></table>
-              )}
-              <p className="mt-2 text-[11.5px] text-muted">Kesme vektör tablosundan çağrılan *_Handler fonksiyonları ve adres alınanlar kullanılmış sayılır.</p>
-            </div>
-            <div>
-              <h3 className="mb-2 text-[12px] font-semibold text-muted">Kullanılmayan #include</h3>
-              {(arch.unused_includes ?? []).length === 0 ? <Empty small text="Yok" /> : (
-                <table className="tbl"><thead><tr><th>Dosya</th><th>Başlık</th></tr></thead>
-                  <tbody>{arch.unused_includes.map((u: { file: string; line: number; header: string }) => (
-                    <tr key={u.file + u.header} className="cursor-pointer" onClick={() => src(u.file, u.line)}>
-                      <td className="mono text-[12px]">{u.file}:{u.line}</td><td className="mono text-[12px] text-muted">{u.header}</td></tr>
-                  ))}</tbody></table>
-              )}
+          <div className="space-y-4 p-4">
+            {deadKinds.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
+                <span className="text-muted">Aktif ölü kod bulguları ({num(s.dead_code)}):</span>
+                {deadKinds.map(([k, v]) => (
+                  <Link key={k} className="chip hover:text-ink" to={link(`/p/${pid}/findings`, { kind: k })}>
+                    {kindLabel(k)} <span className="text-muted">{num(v)}</span>
+                  </Link>
+                ))}
+              </div>
+            )}
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              <div>
+                <h3 className="mb-2 text-[12px] font-semibold text-muted">Hiç çağrılmayan fonksiyonlar ({num(arch.unused_functions?.length ?? 0)})</h3>
+                {(arch.unused_functions ?? []).length === 0 ? <Empty small text="Yok" /> : (
+                  <table className="tbl"><thead><tr><th>Fonksiyon</th><th>Konum</th><th>Bağlantı</th></tr></thead>
+                    <tbody>{arch.unused_functions.map((u: { name: string; file: string; line: number; static: boolean }) => (
+                      <tr key={u.file + u.name} className="cursor-pointer" onClick={() => src(u.file, u.line)}>
+                        <td className="mono text-[12px]">{u.name}</td><td className="mono text-[12px] text-muted">{u.file}:{u.line}</td>
+                        <td className="text-ink-2">{u.static ? "static" : "extern"}</td></tr>
+                    ))}</tbody></table>
+                )}
+                <p className="mt-2 text-[11.5px] text-muted">Kesme vektör tablosundan çağrılan *_Handler fonksiyonları ve adres alınanlar kullanılmış sayılır.</p>
+              </div>
+              <div>
+                <h3 className="mb-2 text-[12px] font-semibold text-muted">Kullanılmayan #include ({num(arch.unused_includes?.length ?? 0)})</h3>
+                <p className="mb-2 text-[11.5px] text-muted">Bilgi amaçlıdır; ölü kod sayısına ve skora dahil edilmez.</p>
+                {(arch.unused_includes ?? []).length === 0 ? <Empty small text="Yok" /> : (
+                  <table className="tbl"><thead><tr><th>Dosya</th><th>Başlık</th></tr></thead>
+                    <tbody>{arch.unused_includes.map((u: { file: string; line: number; header: string }) => (
+                      <tr key={u.file + u.header} className="cursor-pointer" onClick={() => src(u.file, u.line)}>
+                        <td className="mono text-[12px]">{u.file}:{u.line}</td><td className="mono text-[12px] text-muted">{u.header}</td></tr>
+                    ))}</tbody></table>
+                )}
+              </div>
             </div>
           </div>
         )}

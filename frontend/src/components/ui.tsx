@@ -37,7 +37,7 @@ export function Kpi({ label, value, sub, icon, tone, delta, deltaGoodWhenDown = 
         <span className="text-[26px] font-semibold leading-tight text-ink">{value}</span>
         {delta !== undefined && delta !== null && delta !== 0 && <Delta value={delta} goodWhenDown={deltaGoodWhenDown} />}
       </div>
-      {sub && <div className="truncate text-[12px] text-muted">{sub}</div>}
+      {sub && <div className="truncate text-[12px] text-muted" title={typeof sub === "string" ? sub : undefined}>{sub}</div>}
     </Tag>
   );
 }

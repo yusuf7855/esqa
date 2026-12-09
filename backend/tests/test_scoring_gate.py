@@ -135,3 +135,16 @@ def test_gate_score_memory_and_cycles() -> None:
 def test_gate_disabled() -> None:
     g = evaluate_gate(_run([mk("A", severity=Severity.CRITICAL)], baseline=False), QualityGateConfig(enabled=False))
     assert g.passed and g.conditions == [] and "devre dışı" in g.summary()
+
+
+def test_summary_breaks_dead_code_down_by_kind() -> None:
+    from esqa.pipeline import build_summary
+
+    run = RunResult(run_id="r", project_id="p", project_name="p", project_root="/p", findings=[
+        mk("U1", kind="unused-function"), mk("U2", kind="unused-function", line=2),
+        mk("P1", kind="unused-parameter", line=3), mk("C1", kind="complexity", line=4),
+        mk("U3", kind="unused-variable", line=5, suppressed=True),
+    ])
+    s = build_summary(run)
+    assert s.dead_code_by_kind == {"unused-function": 2, "unused-parameter": 1}
+    assert s.dead_code == 3

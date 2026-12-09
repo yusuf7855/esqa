@@ -53,6 +53,8 @@ export interface Summary {
   misra_violations: number;
   compiler_warnings: number;
   dead_code: number;
+  /** Active dead-code findings per kind (runs before this field was added lack it). */
+  dead_code_by_kind?: Record<string, number>;
   duplication_pct: number;
   avg_complexity: number;
   max_complexity: number;

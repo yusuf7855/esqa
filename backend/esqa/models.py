@@ -180,6 +180,7 @@ class RunSummary(BaseModel):
     misra_violations: int = 0
     compiler_warnings: int = 0
     dead_code: int = 0
+    dead_code_by_kind: dict[str, int] = Field(default_factory=dict)
     duplication_pct: float = 0.0
     avg_complexity: float = 0.0
     max_complexity: int = 0
