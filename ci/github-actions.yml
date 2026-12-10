@@ -39,7 +39,7 @@ jobs:
       # runner kullanıcısıyla bağladığı için checkout/rapor yazımı root gerektirir
       options: --user 0
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0          # merge-base için tam geçmiş
           submodules: recursive
@@ -47,7 +47,7 @@ jobs:
       - name: Git güvenli dizin
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v5
         with:
           path: .esqa/baselines
           key: esqa-baselines-${{ github.sha }}
@@ -62,14 +62,14 @@ jobs:
 
       - name: SARIF yükle
         if: always() && hashFiles('esqa-reports/esqa.sarif') != ''
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: esqa-reports/esqa.sarif
           category: esqa
 
       - name: Raporları sakla
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: esqa-reports
           path: esqa-reports/

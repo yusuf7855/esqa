@@ -166,6 +166,9 @@ yenileyin**, sadece kaynaktan silmek yetmez (git geçmişinde kalır; `gitleaks.
 * Fork'tan gelen PR'larda `GITHUB_TOKEN` salt okunurdur: yorum yazılamaz (iş başarısız olmaz, günlükte
   "MR/PR yorumu: başarısız" görünür); job summary ve SARIF yine çalışır.
 * SARIF sonuçları *Security → Code scanning* altında, `partialFingerprints` sayesinde commit'ler arası takip edilir.
+* Şablondaki action'lar (`checkout@v5`, `cache@v5`, `upload-artifact@v6`, `codeql-action@v4`) Node 24 ile çalışır ve
+  Actions Runner **2.327.1 veya üstünü** ister. GitHub'ın barındırdığı runner'lar günceldir; kendi barındırdığınız
+  runner ya da GitHub Enterprise Server kullanıyorsanız runner sürümünü kontrol edin.
 
 ### 4.1 CodeQL sonuçlarını esqa'ya katmak
 
@@ -175,12 +178,12 @@ kaynak kod için GitHub Advanced Security gerektirir; açık kaynak ve akademik 
 
 ```yaml
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
-      - uses: github/codeql-action/init@v3
+      - uses: github/codeql-action/init@v4
         with: { languages: c-cpp, queries: security-extended }
       - run: make -C firmware                # CodeQL bu derlemeyi izler
-      - uses: github/codeql-action/analyze@v3
+      - uses: github/codeql-action/analyze@v4
         with: { output: codeql-results }     # SARIF dosyaları bu dizine yazılır
       - run: esqa ci .                       # esqa.yml: sarif_import.options.files: [codeql-results/*.sarif]
 ```
