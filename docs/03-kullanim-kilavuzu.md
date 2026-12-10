@@ -554,6 +554,13 @@ Kod içinde uygulanan iki kalıp daha vardır:
   boyut (`sizeof(...)` ya da sabit) ve raporda adı geçen tamponun boyutu (dizi ya da `&nesne`) derleme zamanı
   sabitiyse ve boyut sığıyorsa bulgu atlanır, konumu aracın notunda listelenir. Boyutlardan biri bilinmiyorsa
   (değişken uzunluk, işaretçi) ya da dosya clang ile hatasız ayrıştırılamıyorsa bulgu olduğu gibi kalır.
+* **MISRA C:2012 Kural 17.3 ve sistem başlıkları.** cppcheck sistem başlıklarını okumaz; MISRA eklentisi
+  bildirimini göremediği ve C standart kütüphanesi listesinde olmayan her çağrıyı "örtük bildirim" (zorunlu kural)
+  sayar. Araç zincirinin başlıklarında bildirilen POSIX/BSD fonksiyonları (newlib'de `<string.h>` üzerinden gelen
+  `bzero` gibi) böyle raporlanır. esqa bu raporlarda birimi clang ile projenin bayrakları ve araç zincirinin sistem
+  başlıklarıyla ayrıştırır: birim hatasız ayrıştırılıyor ve o satırda örtük bildirim tanılaması yoksa bulgu atlanır,
+  konumu aracın notunda listelenir. Gerçek örtük bildirimler ve clang'ın hatasız ayrıştıramadığı birimler (ör. eksik
+  başlık) raporda kalır. Başlık dosyalarındaki 17.3 raporları bu denetime girmez.
 * **Kullanılmayan fonksiyon.** AST'nin göremediği kullanımlar dikkate alınır:
   * kayıt makrosu argümanı (`DECL_COMMAND(fn, …)`, `SYS_INIT(fn, …)`);
   * clang'ın hatayla ayrıştırdığı bir çeviri birimindeki çağrı (eksik `autoconf.h` ifadeyi geçersiz kılar);

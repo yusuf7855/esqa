@@ -81,6 +81,40 @@ class LayoutChecker:
     def __init__(self, project: Project):
         self.project = project
         self._units: dict[str, object] = {}
+        self._implicit: dict[str, frozenset[int] | None] = {}
+
+    def implicit_declaration_lines(self, rel: str) -> frozenset[int] | None:
+        """Lines of *rel* where clang, with the project's flags and the toolchain's system headers, reports an
+        implicitly declared function. None when the unit does not parse cleanly (a missing header would hide
+        declarations, so absence of the diagnostic proves nothing). Only the line numbers are kept, not the AST."""
+        if not HAVE_LIBCLANG:
+            return None
+        if rel not in self._implicit:
+            lines: frozenset[int] | None = None
+            try:
+                # clang_args silences warnings (-Wno-everything); turn this one back on after it
+                args = [*clang_args(self.project, rel), "-Wimplicit-function-declaration"]
+                tu = ci.Index.create().parse(str(self.project.root / rel), args=args)
+                implicit = set()
+                clean = True
+                for d in tu.diagnostics:
+                    if d.option == "-Wimplicit-function-declaration" or "implicit declaration" in d.spelling \
+                            or "undeclared function" in d.spelling:
+                        if d.location.file is not None and self.project.rel(str(d.location.file.name)) == rel:
+                            implicit.add(d.location.line)
+                    elif d.severity >= ci.Diagnostic.Error:
+                        clean = False
+                lines = frozenset(implicit) if clean else None
+                del tu
+            except Exception:  # noqa: BLE001 - libclang raises its own error types
+                lines = None
+            self._implicit[rel] = lines
+        return self._implicit[rel]
+
+    def call_is_declared(self, rel: str, line: int) -> bool:
+        """True when clang parsed *rel* cleanly and reports no implicitly declared function on *line*."""
+        lines = self.implicit_declaration_lines(rel)
+        return lines is not None and line not in lines
 
     def _unit(self, rel: str):
         if rel not in self._units:

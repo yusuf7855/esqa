@@ -140,6 +140,13 @@ class CppcheckAnalyzer(Analyzer):
             return False
         return self._layout.copy_fits(rel, line, m.group(1))
 
+    def _declared_for_compiler(self, file: str, line: int) -> bool:
+        """The compiler sees a declaration for the call cppcheck's MISRA add-on reports under Rule 17.3."""
+        rel = self.project.rel(file)
+        if rel.startswith(("/", "..")):
+            return False
+        return self._layout.call_is_declared(rel, line)
+
     def run(self) -> AnalyzerOutput:
         out = AnalyzerOutput()
         p = self.project
@@ -246,6 +253,7 @@ class CppcheckAnalyzer(Analyzer):
         misra_by_rule: dict[str, int] = {}
         linker_skipped: dict[str, int] = {}
         layout_disproved: list[str] = []
+        implicit_disproved: list[str] = []
         for err in root.iter("error"):
             cid = err.get("id", "")
             if cid in _IGNORED_IDS:
@@ -279,6 +287,9 @@ class CppcheckAnalyzer(Analyzer):
             standards: dict[str, list[str]] = {}
             if m:
                 rule = m.group(1).replace("dir-", "Dir ")
+                if rule == "17.3" and self._declared_for_compiler(file, line):
+                    implicit_disproved.append(f"{p.rel(file)}:{line}")
+                    continue
                 rinfo = MISRA_RULES.get(rule, {"summary": "MISRA C:2012 rule", "category": "Required"})
                 misra_by_rule[rule] = misra_by_rule.get(rule, 0) + 1
                 standards["MISRA C:2012"] = [f"Rule {rule}" if not rule.startswith("Dir") else rule]
@@ -319,6 +330,13 @@ class CppcheckAnalyzer(Analyzer):
                     recommendation=advice_for(kind), confidence=conf, related=related, tool="cppcheck",
                     extra={"cppcheck_id": cid, "cppcheck_severity": err.get("severity")},
                 )
+            )
+        if implicit_disproved:
+            out.notes.append(
+                f"{len(implicit_disproved)} MISRA 17.3 (örtük fonksiyon bildirimi) bulgusu atlandı: clang, projenin "
+                "bayrakları ve araç zincirinin sistem başlıklarıyla birimi hatasız ayrıştırdı ve o satırda örtük "
+                "bildirim yok (cppcheck sistem başlıklarını okumaz; bzero gibi POSIX/BSD fonksiyonlarının "
+                f"bildirimini göremez): {', '.join(implicit_disproved[:5])}"
             )
         if layout_disproved:
             out.notes.append(
