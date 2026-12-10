@@ -62,9 +62,10 @@ gitleaks 8.21.2 sağlama toplamıyla).
 
 ## Açık işler
 
-1. **AWDTMS üzerinde gerçek analiz** (görev teslimatı 11). Rehber `docs/06` Kısım A'dadır. Kaynak kodun yolunu
-   ve neyin paylaşılabileceğini kullanıcıya sorun.
-2. **Crazyflie'nin derlemeli analizi:** RAM/Flash ve tam stack analizi için kullanıcı onayı gerekir. Mevcut sonuçlar
-   derlemesizdir (`docs/06` Kısım B, `examples/crazyflie/`).
-3. **Lisans kararı:** MIT şu an yer tutucudur (`backend/pyproject.toml`, `README.md`, Dockerfile etiketi).
-4. GitHub Actions sonuçları takip edilmeli; kırmızı bir iş varsa önce o düzeltilmelidir.
+1. **AWDTMS üzerinde gerçek analiz** (görev teslimatı 11). Rehber `docs/06` Kısım A'dadır. Kaynak kod şu an
+   mevcut değil; kullanıcı sağladığında yolunu ve neyin paylaşılabileceğini sorun.
+2. **Lisans kararı:** MIT şu an yer tutucudur (`backend/pyproject.toml`, `README.md`, Dockerfile etiketi); kullanıcı
+   şimdilik beklemeyi seçti.
+3. GitHub Actions sonuçları takip edilmeli; kırmızı bir iş varsa önce o düzeltilmelidir.
+
+Crazyflie'nin derlemeli analizi kullanıcı onayıyla yapıldı (`docs/06` B.12, `examples/crazyflie/`).
