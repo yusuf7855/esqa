@@ -541,6 +541,13 @@ Kod içinde uygulanan iki kalıp daha vardır:
   (`objectIndex`) olarak raporlar. Tanılamanın işaret ettiği **tüm** nesneler linker sembolüyse (projedeki bir linker
   betiğinde atanmış ya da bölüm sınırı adında) bulgu atlanır ve sayısı aracın notunda belirtilir. `_log_start` gibi
   özel adlar yalnızca linker betiği proje ağacındaysa tanınır.
+* **cppcheck'in yanlış hesapladığı `sizeof`.** cppcheck bazı tiplerin boyutunu kendisi hesaplar ve anonim union
+  içinde anonim struct bulunan tiplerde fazla bulur (cppcheck 2.22); `memcpy(dst, src8, sizeof(T))` çağrısını,
+  `T` 8 bayt olduğu hâlde kritik önemli tampon taşması (`bufferAccessOutOfBounds`) olarak raporlar. esqa böyle bir
+  raporda `memcpy`/`memmove`/`memset`/`memcmp` çağrısını clang ile projenin bayraklarıyla ayrıştırır: kopyalanan
+  boyut (`sizeof(...)` ya da sabit) ve raporda adı geçen tamponun boyutu (dizi ya da `&nesne`) derleme zamanı
+  sabitiyse ve boyut sığıyorsa bulgu atlanır, konumu aracın notunda listelenir. Boyutlardan biri bilinmiyorsa
+  (değişken uzunluk, işaretçi) ya da dosya clang ile hatasız ayrıştırılamıyorsa bulgu olduğu gibi kalır.
 * **Kullanılmayan fonksiyon.** AST'nin göremediği kullanımlar dikkate alınır:
   * kayıt makrosu argümanı (`DECL_COMMAND(fn, …)`, `SYS_INIT(fn, …)`);
   * clang'ın hatayla ayrıştırdığı bir çeviri birimindeki çağrı (eksik `autoconf.h` ifadeyi geçersiz kılar);

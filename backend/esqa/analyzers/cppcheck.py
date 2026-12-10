@@ -11,6 +11,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from ..core.argpolicy import cppcheck_args, rejected_note
+from ..core.layoutcheck import LayoutChecker
 from ..core.linkersyms import all_linker_symbols, identifier_at, linker_script_symbols
 from ..core.includes import active_include_dirs, available_memory_bytes, build_overlay, human_bytes, max_unit_load
 from ..core.utils import run_cmd, which
@@ -27,6 +28,7 @@ _IGNORED_IDS = {
 }
 # pointer diagnostics that startup code and linker-section tables (_log_start .. _log_stop) trigger on linker symbols
 _LINKER_SYMBOL_IDS = {"objectIndex", "subtractPointers", "comparePointers"}
+_OOB_BUFFER = re.compile(r"out of bounds: (&?[A-Za-z_][\w.\[\]>-]*)\s*$")
 _QUOTED_NAME = re.compile(r"'([A-Za-z_]\w*)'")
 _MISRA_RE = re.compile(r"misra-c2012-(\d+\.\d+|dir-\d+\.\d+)")
 # peak memory of one cppcheck worker per byte of header/source text it loads (simplecpp reads every #if branch),
@@ -125,6 +127,18 @@ class CppcheckAnalyzer(Analyzer):
                         return False
                     names.append(name)
         return all_linker_symbols(names, self._linker_symbols)
+
+    @functools.cached_property
+    def _layout(self) -> LayoutChecker:
+        return LayoutChecker(self.project)
+
+    def _disproved_by_layout(self, err, file: str, line: int) -> bool:
+        """clang's layout shows the reported memcpy/memset stays inside the named buffer."""
+        m = _OOB_BUFFER.search(err.get("msg", ""))
+        rel = self.project.rel(file)
+        if not m or rel.startswith(("/", "..")):
+            return False
+        return self._layout.copy_fits(rel, line, m.group(1))
 
     def run(self) -> AnalyzerOutput:
         out = AnalyzerOutput()
@@ -231,6 +245,7 @@ class CppcheckAnalyzer(Analyzer):
         root = ET.fromstring(res.stderr[xml_start:])
         misra_by_rule: dict[str, int] = {}
         linker_skipped: dict[str, int] = {}
+        layout_disproved: list[str] = []
         for err in root.iter("error"):
             cid = err.get("id", "")
             if cid in _IGNORED_IDS:
@@ -281,6 +296,9 @@ class CppcheckAnalyzer(Analyzer):
             if cid in _LINKER_SYMBOL_IDS and self._about_linker_symbols(cid, err, locs, unmap):
                 linker_skipped[cid] = linker_skipped.get(cid, 0) + 1
                 continue
+            if cid == "bufferAccessOutOfBounds" and self._disproved_by_layout(err, file, line):
+                layout_disproved.append(f"{p.rel(file)}:{line}")
+                continue
             if info.cert:
                 standards["CERT C"] = list(info.cert)
             if info.misra:
@@ -301,6 +319,12 @@ class CppcheckAnalyzer(Analyzer):
                     recommendation=advice_for(kind), confidence=conf, related=related, tool="cppcheck",
                     extra={"cppcheck_id": cid, "cppcheck_severity": err.get("severity")},
                 )
+            )
+        if layout_disproved:
+            out.notes.append(
+                f"{len(layout_disproved)} cppcheck bufferAccessOutOfBounds bulgusu atlandı: kopyalanan boyut ve "
+                "tamponun boyutu derleme zamanı sabiti, clang'ın hedef yerleşimine göre erişim sınır içinde "
+                f"(cppcheck bazı tiplerin sizeof değerini yanlış hesaplar): {', '.join(layout_disproved[:5])}"
             )
         if linker_skipped:
             detail = ", ".join(f"{n} {cid}" for cid, n in sorted(linker_skipped.items()))
