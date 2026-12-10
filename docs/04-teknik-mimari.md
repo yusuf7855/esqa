@@ -231,7 +231,9 @@ ve `architecture`, `insecure_api`, `concurrency`, `stack`, `freertos` tarafında
 analizörler sınırlı (metin tabanlı) moda düşer ve bunu notlarında belirtir. Ayrıştırma `-j` iş parçacığıyla paralel, AST
 dolaşımı tek iş parçacığında ve dosya sırasıyla yapılır (sonuç belirlenimcidir). Ayrıştırılmış ama henüz dolaşılmamış
 birim sayısı `2 × -j` ile sınırlıdır: sınırsız kuyrukta birimler libclang'ın yerel belleğinde birikiyordu (Crazyflie,
-551 birim: 1,7 GB; sınırla 263 MB, süre aynı).
+551 birim: 1,7 GB; sınırla 263 MB, süre aynı). Aynı adlı birden fazla harici tanım varsa (kart veya platform başına
+uygulamalar) model, derleme veritabanının derlediği tanımı tutar ve çağrıları ona bağlar; `stack` analizörünün
+çağrı grafiği de aynı kuralı uygular. Veritabanı yoksa ayrıştırma sırasındaki ilk tanım kullanılır.
 
 ### 3.4 Son işleme (`core/postprocess.py`)
 

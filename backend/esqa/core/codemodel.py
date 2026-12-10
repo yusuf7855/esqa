@@ -145,6 +145,8 @@ class CodeModel:
     error_units: set[str] = field(default_factory=set)   # translation units clang parsed with errors
     tu_count: int = 0
     backend: str = "libclang"
+    #: sources compile_commands.json lists (empty without a database): call resolution prefers their definitions
+    built_sources: frozenset[str] = frozenset()
 
     def by_name(self, name: str) -> list[FunctionInfo]:
         return [f for f in self.functions.values() if f.name == name]
@@ -165,6 +167,11 @@ class CodeModel:
         for k in keys:  # prefer the static function of the same file
             if self.functions[k].file == caller_file:
                 return k
+        # several definitions of one name (per board / per platform implementations): the one the build compiles
+        # is the one the linker uses (Crazyflie: powerDistribution of power_distribution_quadrotor.c, not _flapper.c)
+        in_build = [k for k in keys if self.functions[k].file in self.built_sources]
+        if in_build:
+            keys = in_build
         for k in keys:
             if not self.functions[k].is_static:
                 return k
@@ -341,14 +348,27 @@ class _TUWalker:
         with self.lock:
             for k, g in local_globals.items():
                 existing = self.model.globals.get(k)
-                if existing is None or (existing.file != g.file and not g.file.endswith(".h")):
+                if existing is None or (existing.file != g.file and not g.file.endswith(".h")
+                                        and not self._keeps(existing.file, g.file)):
                     self.model.globals[k] = g
             for k, f in local_funcs.items():
-                if k not in self.model.functions:
+                existing = self.model.functions.get(k)
+                if existing is None or self._replaces(existing.file, f.file):
                     self.model.functions[k] = f
             prev = self.model.used_headers.setdefault(main_rel, {})
             for h, n in used.items():
                 prev[h] = prev.get(h, 0) + n
+
+    def _replaces(self, existing: str, new: str) -> bool:
+        """A second definition of an external name replaces the first only when the build compiles the new one
+        and not the old one (per-board implementations: the linker uses the compiled definition)."""
+        built = self.model.built_sources
+        return new in built and existing not in built
+
+    def _keeps(self, existing: str, new: str) -> bool:
+        """The existing definition is the compiled one and the new one is not."""
+        built = self.model.built_sources
+        return existing in built and new not in built
 
     def _collect_refs(self, cur, main_rel: str, used: dict[str, int]) -> None:
         stack = [cur]
@@ -395,7 +415,10 @@ class _TUWalker:
         name = cur.spelling
         is_static = cur.linkage == ci.LinkageKind.INTERNAL
         key = f"{rel}::{name}" if is_static else name
-        if key in local_funcs or key in self.model.functions:
+        if key in local_funcs:
+            return
+        existing = self.model.functions.get(key)
+        if existing is not None and not self._replaces(existing.file, rel):
             return
         fi = FunctionInfo(
             key=key, name=name, file=rel, line=cur.location.line, end_line=cur.extent.end.line,
@@ -610,7 +633,7 @@ _END = object()
 
 
 def build_code_model(project: Project, jobs: int = 4, progress=None, cancel=None) -> CodeModel:
-    model = CodeModel()
+    model = CodeModel(built_sources=project.built_sources)
     if not HAVE_LIBCLANG:
         model.backend = "unavailable"
         model.parse_errors.append("libclang python bindings are not installed")

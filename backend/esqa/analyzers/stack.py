@@ -161,6 +161,8 @@ class StackAnalyzer(Analyzer):
                     if c.indirect and c.targets:
                         targets_by_site[(c.file, c.line)] = c.targets
 
+        built = p.built_sources
+
         def resolve(name: str, tu_file: str | None) -> str | None:
             keys = name_keys.get(name, [])
             if not keys:
@@ -169,6 +171,10 @@ class StackAnalyzer(Analyzer):
                 return keys[0]
             for k in keys:
                 if tu_file and k.startswith(tu_file + ":"):
+                    return k
+            # several definitions of one name: the build links the one compile_commands.json compiles
+            for k in keys:
+                if frames[k]["file"] in built:
                     return k
             return keys[0]
 

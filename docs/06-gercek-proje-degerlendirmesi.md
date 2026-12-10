@@ -609,11 +609,12 @@ projenin betiğinin saymadığı bölümlerden gelir: RAM'de `.nzds` (40 B) ve `
 Derlemesiz sütundaki bulgu sayıları yukarıdaki yeni araç sürümleriyle yapılan tekrardandır; kritik bulguların
 6'dan 3'e inmesi, gerekçeli bastırmalardandır (yukarıda).
 
-Derlemeli analiz esqa'da iki genel düzeltmeye yol açtı:
+Derlemeli analiz esqa'da üç genel düzeltmeye yol açtı:
 
 | Bulgu | Kök neden | Düzeltme |
 |---|---|---|
 | Derlemede olmayan 26 proje biriminde (Kconfig'de kapalı kart sürücüleri) `autoconf.h` bulunamadı | Derleme veritabanında olmayan dosyalara yalnız otomatik başlık dizinleri veriliyordu | Bu dosyalar veritabanının tüm include dizinlerini ve tüm birimlerde ortak tanım/bayrakları alır (kullanım kılavuzu §5) |
+| `flapperConfig` için 34 görevli bir görev↔görev yarışı (yüksek) | `powerDistribution()` hem `power_distribution_quadrotor.c` (derlenir) hem `power_distribution_flapper.c` (derlenmez) içinde tanımlı; kod modeli ilk ayrıştırılan tanımı (flapper) tutuyordu | Aynı adlı tanımlardan derlemedeki tercih edilir (kod modeli ve stack çağrı grafiği) |
 | Bellek sayfasında %0 dolulukta yedi bölge | Ortak F405 linker betiği diğer kartlar için `FLASHPATCH`, `EXTMEMB0..3` gibi `LENGTH = 0` bölgeler tanımlıyor | Uzunluğu 0 olan boş bölgeler listelenmez, adları nota yazılır |
 
 Kalan 7 birim upstream'de de derlenmez (ör. `lhtesterdeck.c` tanımsız `DECK_USING_TX2`, `servo.c` kapalı bir
