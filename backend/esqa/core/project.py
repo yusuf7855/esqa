@@ -84,6 +84,24 @@ def _split_flags(args: list[str], directory: str) -> tuple[list[str], list[str],
     return incs, defs, other
 
 
+def _unique(items: list[str]) -> list[str]:
+    return list(dict.fromkeys(items))
+
+
+def _common_context(entries: list[CompileEntry]) -> tuple[list[str], list[str], list[str]]:
+    """Build context for a source the compile database does not list: every include directory of the database
+    (generated headers such as Kconfig's autoconf.h live in one of them) and the defines and target/language flags
+    that every compiled unit shares (-mcpu, -DSTM32F40_41xxx, -std); per-file values are left out."""
+    if not entries:
+        return [], [], []
+    incs = _unique([d for e in entries for d in e.include_dirs])
+    shared_defs = set(entries[0].defines).intersection(*(e.defines for e in entries[1:]))
+    shared_other = set(entries[0].other_flags).intersection(*(e.other_flags for e in entries[1:]))
+    defs = [d for d in _unique(entries[0].defines) if d in shared_defs]
+    other = [o for o in _unique(entries[0].other_flags) if o in shared_other]
+    return incs, defs, other
+
+
 def _isabs(path: str) -> bool:
     return os.path.isabs(path) or bool(re.match(r"^[A-Za-z]:[\\/]", path))
 
@@ -401,14 +419,15 @@ class Project:
     def _load_compile_db(self) -> dict[str, CompileEntry]:
         self.__dict__.pop("_raw_compile_db", None)   # re-read: a build may have produced a new database
         db = dict(self._raw_compile_db)
-        # synthesize entries for sources missing from the database
+        # synthesize entries for sources missing from the database (files the build configuration does not compile,
+        # e.g. drivers disabled in Kconfig): they get the build's context, not only the auto-detected header dirs
+        base_incs, base_defs, base_other = _common_context(list(db.values()))
+        incs = _unique(base_incs + list(self.include_dirs))
+        defs = _unique(base_defs + list(self.config.sources.defines))
+        other = _unique(base_other + list(self.config.build.cflags))
         for f in self.sources(include_third_party=True):
-            if f.rel in db:
-                continue
-            incs = list(self.include_dirs)
-            defs = list(self.config.sources.defines)
-            other = list(self.config.build.cflags)
-            db[f.rel] = CompileEntry(f.rel, str(self.root), [], incs, defs, other)
+            if f.rel not in db:
+                db[f.rel] = CompileEntry(f.rel, str(self.root), [], list(incs), list(defs), list(other))
         return db
 
     @functools.cached_property

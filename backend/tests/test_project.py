@@ -178,3 +178,31 @@ def test_finding_titles_are_clipped_by_the_factory(tmp_path):
 
     f = _Probe(AnalysisContext(project=proj, work_dir=tmp_path / "w")).finding(rule_id="probe:x", title="word " * 80, message="m", file="src/main.c", line=1)
     assert len(f.title) <= 160 and f.title.endswith("…")
+
+
+def test_source_missing_from_compile_db_gets_the_builds_shared_context(tmp_path: Path) -> None:
+    """Crazyflie: deck drivers disabled in Kconfig are not in compile_commands.json, but still analysed. They used
+    to get only the auto-detected header dirs, so build/include/generated (autoconf.h), -DSTM32F40_41xxx and -mcpu
+    were missing and clang failed on 26 units."""
+    root = tmp_path / "fw"
+    entries = [
+        {"directory": str(root / "build"), "file": "../src/main.c",
+         "arguments": ["arm-none-eabi-gcc", "-Wp,-MD,src/.main.o.d", "-I../inc", "-Iinclude/generated",
+                       "-DSTM32F40_41xxx", "-DMODULE=main", "-mcpu=cortex-m4", "-std=gnu11", "-c", "../src/main.c"]},
+        {"directory": str(root / "build"), "file": "../src/util.c",
+         "arguments": ["arm-none-eabi-gcc", "-Wp,-MD,src/.util.o.d", "-I../inc", "-Iinclude/generated",
+                       "-I../drivers/util", "-DSTM32F40_41xxx", "-DMODULE=util", "-mcpu=cortex-m4", "-std=gnu11",
+                       "-fno-strict-aliasing", "-c", "../src/util.c"]},
+    ]
+    write_tree(root, {"src/main.c": MAIN_C, "src/util.c": UTIL_C, "inc/util.h": UTIL_H,
+                      "src/extra.c": "int extra(void) { return 0; }\n",
+                      "build/include/generated/autoconf.h": "#define CONFIG_X 1\n",
+                      "build/compile_commands.json": json.dumps(entries)})
+    p = Project(root, ProjectConfig(name="t", build={"compile_commands": "build/compile_commands.json"},
+                                    sources={"defines": ["EXTRA_CFG=1"]}))
+    extra = p.flags_for("src/extra.c")
+    assert str(root / "build" / "include" / "generated") in extra.include_dirs
+    assert str(root / "drivers" / "util") in extra.include_dirs           # union of the database's directories
+    assert extra.defines == ["STM32F40_41xxx", "EXTRA_CFG=1"]             # per-file MODULE=... left out
+    assert extra.other_flags == ["-mcpu=cortex-m4", "-std=gnu11"]         # -fno-strict-aliasing is util.c's only
+    assert "MODULE=util" in p.flags_for("src/util.c").defines             # listed units keep their own flags

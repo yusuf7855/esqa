@@ -289,7 +289,10 @@ Bellek ve stack analizinin doğru olması için firmware'in **gerçekten derlenm
    * `-Wl,-Map=build/fw.map,--cref` → bellek haritası
 2. `esqa.yml` → `build.command`, `build.elf`, `build.map`, `build.stack_usage_dir`.
 3. **compile_commands.json** önerilir (Make için `bear -- make`, CMake için `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON`);
-   clang-tidy, cppcheck ve kod modeli derleyicinin gördüğü include/define'larla çalışır.
+   clang-tidy, cppcheck ve kod modeli derleyicinin gördüğü include/define'larla çalışır. Veritabanında olmayan
+   kaynak dosyalar (ör. Kconfig'de kapalı sürücüler) da analiz edilir; bunlara veritabanındaki tüm include
+   dizinleri (üretilen `autoconf.h` gibi başlıklar dahil) ve **her** derlenen birimde ortak olan tanımlar ve hedef
+   bayrakları (`-mcpu`, `-DSTM32F40_41xxx`, `-std`) verilir. Dosyaya özgü değerler aktarılmaz.
 
 Derleme komutu verilmezse esqa, bilinen bayraklarla kendi kopyasında `.su/.ci` dosyalarını üretmeye çalışır
 (`stack` analizörü, yalnız derlenebilen dosyalar için), ELF yoksa RAM/Flash raporlanmaz.
