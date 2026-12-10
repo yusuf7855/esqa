@@ -14,6 +14,7 @@ import os
 import re
 import sys
 import threading
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
@@ -586,6 +587,28 @@ class _TUWalker:
             a.protected = depth > 0
 
 
+def _bounded_map(ex, fn, items, window: int):
+    """``ex.map`` in input order, with at most ``window`` items submitted ahead of the result being consumed.
+
+    The walker visits one translation unit at a time; with ``ex.map`` every unit is submitted at once and parsed
+    TUs the walker has not reached pile up in libclang's native memory (Crazyflie: 1.7 GB)."""
+    pending: deque = deque()
+    it = iter(items)
+    for item in it:
+        pending.append(ex.submit(fn, item))
+        if len(pending) >= window:
+            break
+    while pending:
+        result = pending.popleft().result()
+        nxt = next(it, _END)
+        if nxt is not _END:
+            pending.append(ex.submit(fn, nxt))
+        yield result
+
+
+_END = object()
+
+
 def build_code_model(project: Project, jobs: int = 4, progress=None, cancel=None) -> CodeModel:
     model = CodeModel()
     if not HAVE_LIBCLANG:
@@ -613,8 +636,9 @@ def build_code_model(project: Project, jobs: int = 4, progress=None, cancel=None
         return rel, tu, errs
 
     walker = _TUWalker(project, model, lock)
-    with ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
-        for i, (rel, tu, errs) in enumerate(ex.map(parse, files)):
+    workers = max(1, jobs)
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        for i, (rel, tu, errs) in enumerate(_bounded_map(ex, parse, files, window=2 * workers)):
             if progress:
                 progress(i / max(1, len(files)), f"AST: {rel}")
             model.parse_errors.extend(errs)

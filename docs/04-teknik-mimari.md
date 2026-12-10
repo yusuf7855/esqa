@@ -228,7 +228,10 @@ artı sabit pay olarak tahmin edilir. İş sayısı düşürülürse bu bir notl
 doğrudan/dolaylı çağrılar, global ve fonksiyon-statik değişkenlere her okuma/yazma erişimi (kritik bölge içinde mi),
 include grafiği ve başlıklardan gerçekten kullanılan bildirimler çıkarılır. Model çalıştırma başına önbelleğe alınır
 ve `architecture`, `insecure_api`, `concurrency`, `stack`, `freertos` tarafından paylaşılır. libclang yoksa bu
-analizörler sınırlı (metin tabanlı) moda düşer ve bunu notlarında belirtir.
+analizörler sınırlı (metin tabanlı) moda düşer ve bunu notlarında belirtir. Ayrıştırma `-j` iş parçacığıyla paralel, AST
+dolaşımı tek iş parçacığında ve dosya sırasıyla yapılır (sonuç belirlenimcidir). Ayrıştırılmış ama henüz dolaşılmamış
+birim sayısı `2 × -j` ile sınırlıdır: sınırsız kuyrukta birimler libclang'ın yerel belleğinde birikiyordu (Crazyflie,
+551 birim: 1,7 GB; sınırla 263 MB, süre aynı).
 
 ### 3.4 Son işleme (`core/postprocess.py`)
 
