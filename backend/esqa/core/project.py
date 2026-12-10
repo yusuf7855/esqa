@@ -461,6 +461,11 @@ class Project:
                 log.warning("cannot read %s: %s", path, exc)
         return db
 
+    @property
+    def built_sources(self) -> frozenset[str]:
+        """Project-relative files compile_commands.json lists (empty without a database)."""
+        return frozenset(self._raw_compile_db)
+
     def _foreign_prefix(self, absf: str) -> tuple[str, str] | None:
         """``compile_commands.json`` produced in another checkout (developer machine, other CI
         workspace): find the old root by matching the longest path suffix that exists here."""

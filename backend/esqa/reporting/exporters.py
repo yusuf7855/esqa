@@ -249,6 +249,11 @@ def to_markdown(run: RunResult, gate: GateResult | None = None, link: str | None
         for c in gate.conditions:
             lines.append(f"- {'✅' if c.passed else '❌'} {c.message}")
     act = run.active_findings()
+    outside = sum(1 for f in act if f.extra.get("not_in_build"))
+    if outside:
+        lines.append("")
+        lines.append(f"ℹ️ {outside} aktif bulgu, derleme yapılandırmasının derlemediği kaynak dosyalarda "
+                     f"(`compile_commands.json`'da yok); tabloda *derlemede yok* olarak işaretlidir.")
     pool = [f for f in act if f.baseline_state == "new"] if s.new_findings is not None else act
     pool = sorted(pool, key=lambda f: -f.severity.rank)[:max_items]
     if pool:
@@ -258,7 +263,8 @@ def to_markdown(run: RunResult, gate: GateResult | None = None, link: str | None
         lines.append("|---|---|---|---|---|")
         for f in pool:
             title = f.title.replace("|", "\\|")
-            lines.append(f"| {SEV_TR[f.severity.value]} | `{f.location.file}` | {f.location.line} | {title} | {f.tool} |")
+            where = f"`{f.location.file}`" + (" *(derlemede yok)*" if f.extra.get("not_in_build") else "")
+            lines.append(f"| {SEV_TR[f.severity.value]} | {where} | {f.location.line} | {title} | {f.tool} |")
     if link:
         lines.append("")
         lines.append(f"[Ayrıntılı rapor]({link})")

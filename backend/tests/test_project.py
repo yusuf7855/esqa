@@ -206,3 +206,39 @@ def test_source_missing_from_compile_db_gets_the_builds_shared_context(tmp_path:
     assert extra.defines == ["STM32F40_41xxx", "EXTRA_CFG=1"]             # per-file MODULE=... left out
     assert extra.other_flags == ["-mcpu=cortex-m4", "-std=gnu11"]         # -fno-strict-aliasing is util.c's only
     assert "MODULE=util" in p.flags_for("src/util.c").defines             # listed units keep their own flags
+
+
+def test_findings_in_sources_outside_the_build_are_tagged(tmp_path: Path) -> None:
+    """A finding in a source the compile database does not list gets extra.not_in_build; it stays active."""
+    from esqa.core.postprocess import postprocess
+    from esqa.models import Severity
+    from esqa.reporting.exporters import to_markdown
+    from esqa.models import RunResult
+
+    from conftest import mk
+
+    root = tmp_path / "fw"
+    entries = [{"directory": str(root), "file": "src/main.c", "arguments": ["gcc", "-c", "src/main.c"]}]
+    write_tree(root, {"src/main.c": MAIN_C, "src/off.c": "int off(void) { return 0; }\n", "inc/util.h": UTIL_H,
+                      "compile_commands.json": json.dumps(entries)})
+    p = Project(root, ProjectConfig(name="t"))
+    found = [mk("A", file="src/main.c", severity=Severity.HIGH), mk("B", file="src/off.c", severity=Severity.HIGH),
+             mk("C", file="inc/util.h", severity=Severity.HIGH)]
+    out, _, stats = postprocess(p, found, fp_rules=[])
+    tagged = {f.location.file: f.extra.get("not_in_build", False) for f in out}
+    assert tagged == {"src/main.c": False, "src/off.c": True, "inc/util.h": False}
+    assert stats["not_in_build"] == 1
+    assert all(f.is_active for f in out)
+    md = to_markdown(RunResult(run_id="r", project_id="p", project_name="t", project_root=str(root), findings=out))
+    assert "1 aktif bulgu, derleme yapılandırmasının derlemediği" in md
+    assert "`src/off.c` *(derlemede yok)*" in md and "`src/main.c` |" in md
+
+
+def test_without_compile_db_nothing_is_tagged_as_outside_the_build(tmp_path: Path) -> None:
+    from esqa.core.postprocess import postprocess
+
+    from conftest import mk
+
+    root = write_tree(tmp_path / "fw", {"src/main.c": MAIN_C})
+    out, _, stats = postprocess(Project(root, ProjectConfig(name="t")), [mk("A", file="src/main.c")], fp_rules=[])
+    assert "not_in_build" not in out[0].extra and stats["not_in_build"] == 0

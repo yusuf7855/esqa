@@ -147,6 +147,11 @@ export function FindingDrawer({ finding, onClose }: { finding: Finding | null; o
               <TriageTag state={f.triage} />
               {f.suppressed && <span className="chip">Bastırıldı</span>}
               {f.third_party && <span className="chip">3. taraf</span>}
+              {f.extra?.not_in_build === true && (
+                <span className="chip" title="Bu dosya compile_commands.json'da yok: analiz edilen derleme yapılandırması onu derlemiyor (ör. Kconfig'de kapalı sürücü).">
+                  Derlemede yok
+                </span>
+              )}
             </div>
             <h2 className="text-[16px] font-semibold leading-snug text-ink">{f.title}</h2>
           </div>

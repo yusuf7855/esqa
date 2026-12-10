@@ -292,7 +292,10 @@ Bellek ve stack analizinin doğru olması için firmware'in **gerçekten derlenm
    clang-tidy, cppcheck ve kod modeli derleyicinin gördüğü include/define'larla çalışır. Veritabanında olmayan
    kaynak dosyalar (ör. Kconfig'de kapalı sürücüler) da analiz edilir; bunlara veritabanındaki tüm include
    dizinleri (üretilen `autoconf.h` gibi başlıklar dahil) ve **her** derlenen birimde ortak olan tanımlar ve hedef
-   bayrakları (`-mcpu`, `-DSTM32F40_41xxx`, `-std`) verilir. Dosyaya özgü değerler aktarılmaz.
+   bayrakları (`-mcpu`, `-DSTM32F40_41xxx`, `-std`) verilir. Dosyaya özgü değerler aktarılmaz. Bu dosyalardaki
+   bulgular gizlenmez ve skora girer, ancak *derlemede yok* olarak işaretlenir (JSON'da `extra.not_in_build`,
+   arayüzde bulgu ayrıntısında etiket, Markdown özetinde sayı ve tabloda not): analiz edilen firmware'e girmeyen
+   koddadırlar ve triage'da buna göre değerlendirilmelidir.
 
 Derleme komutu verilmezse esqa, bilinen bayraklarla kendi kopyasında `.su/.ci` dosyalarını üretmeye çalışır
 (`stack` analizörü, yalnız derlenebilen dosyalar için), ELF yoksa RAM/Flash raporlanmaz.

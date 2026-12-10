@@ -619,7 +619,8 @@ Derlemeli analiz esqa'da iki genel düzeltmeye yol açtı:
 Kalan 7 birim upstream'de de derlenmez (ör. `lhtesterdeck.c` tanımsız `DECK_USING_TX2`, `servo.c` kapalı bir
 Kconfig seçeneğinin değerini kullanır). Derlemede olmayan dosyalar artık ayrıştırılabildiği için bu dosyalarda yeni
 bulgular çıktı (ör. `sensors_bosch.c` başlatılmamış değer uyarıları). Bunlar CF2 yapılandırmasının derlemediği koda
-aittir; triage sırasında bu ayrım gözetilmelidir.
+aittir; esqa bu bulguları *derlemede yok* olarak işaretler (12 565 aktif bulgunun 1 028'i, bunların 12'si yüksek
+önemli).
 
 ### B.13 Sınırlamalar
 

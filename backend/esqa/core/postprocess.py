@@ -490,6 +490,27 @@ def diff_baseline(findings: list[Finding], baseline: list[Finding],
     return fixed, stats
 
 
+_SOURCE_SUFFIXES = (".c", ".cc", ".cpp", ".cxx", ".s", ".S")
+
+
+def mark_not_in_build(project: Project, findings: list[Finding]) -> int:
+    """Tag findings in source files that compile_commands.json does not list (``extra["not_in_build"]``).
+
+    Such files (drivers disabled in Kconfig, other boards' sources) are analysed with the build's shared context
+    but are not part of the analysed firmware; triage should know. The tag changes nothing else: the finding stays
+    active and counts like any other. Headers are not tagged: compiled units include them."""
+    built = project.built_sources
+    if not built:
+        return 0
+    n = 0
+    for f in findings:
+        rel = f.location.file
+        if rel and rel.endswith(_SOURCE_SUFFIXES) and rel not in built and f.kind not in PROJECT_LEVEL_KINDS:
+            f.extra["not_in_build"] = True
+            n += 0 if f.third_party else 1
+    return n
+
+
 def postprocess(project: Project, findings: list[Finding], *, fp_rules: list[FpRule] | None = None,
                 baseline: list[Finding] | None = None, triage: dict[str, dict] | None = None,
                 uncompared: tuple[set[str], set[str]] = (set(), set())) -> tuple[list[Finding], list[Finding], dict]:
@@ -499,6 +520,7 @@ def postprocess(project: Project, findings: list[Finding], *, fp_rules: list[FpR
     for f in findings:
         if f.location.file and not f.third_party and f.kind not in PROJECT_LEVEL_KINDS:
             f.third_party = project.is_third_party(f.location.file)
+    stats["not_in_build"] = mark_not_in_build(project, findings)
     attach_snippets(project, findings)
     stats["fp_rules_applied"] = apply_fp_rules(project, findings, fp_rules if fp_rules is not None else load_fp_rules())
     findings = merge_cross_tool(findings)
