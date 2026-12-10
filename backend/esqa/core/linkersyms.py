@@ -63,3 +63,20 @@ def subtracts_linker_symbols(line: str, column: int, script_symbols: frozenset[s
         return bool(left and right and is_linker_symbol(left.group(1), script_symbols)
                     and is_linker_symbol(right.group(1), script_symbols))
     return False
+
+
+_IDENT = re.compile(r"[A-Za-z_]\w*")
+
+
+def identifier_at(line: str, column: int) -> str | None:
+    """The identifier starting at *column* (1-based) of *line*; tabs are also tried expanded to 8."""
+    for text in dict.fromkeys((line, line.expandtabs(8))):
+        m = _IDENT.match(text, column - 1) if column > 0 else None
+        if m and (column == 1 or not (text[column - 2].isalnum() or text[column - 2] == "_")):
+            return m.group(0)
+    return None
+
+
+def all_linker_symbols(names: list[str], script_symbols: frozenset[str] | set[str]) -> bool:
+    """Every object named by a diagnostic is a linker symbol (and there is at least one)."""
+    return bool(names) and all(is_linker_symbol(n, script_symbols) for n in names)

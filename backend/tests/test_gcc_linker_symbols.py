@@ -158,3 +158,17 @@ def test_subtracts_linker_symbols(line: str, column: int, expected: bool) -> Non
     from esqa.core.linkersyms import subtracts_linker_symbols
 
     assert subtracts_linker_symbols(line, column, frozenset()) is expected
+
+
+@pytest.mark.parametrize(("line", "column", "expected"), [
+    ("extern struct log_s _log_start;", 21, "_log_start"),
+    ("int a[4], b[4];", 11, "b"),
+    ("\tint x;", 6, "x"),                 # display column with the tab expanded
+    ("\tint x;", 2, "int"),               # byte column
+    ("int abc;", 6, None),                # middle of an identifier
+    ("int x;", 0, None),
+])
+def test_identifier_at(line: str, column: int, expected: str | None) -> None:
+    from esqa.core.linkersyms import identifier_at
+
+    assert identifier_at(line, column) == expected

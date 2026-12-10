@@ -535,6 +535,12 @@ Kod içinde uygulanan iki kalıp daha vardır:
   devam eder. Aynı nedenle gcc `-fanalyzer`'ın `&_edata - &_sdata` gibi iki linker sembolü arasındaki çıkarma için
   verdiği "farklı nesnelere işaretçi çıkarma" (`-Wanalyzer-undefined-behavior-ptrdiff`) uyarısı da atlanır: fark
   bölüm boyutudur. Sıradan iki dizi arasındaki çıkarma raporlanır.
+* **Linker bölümü tabloları.** Firmware, kayıt tablolarını bir linker bölümüne koyup betikte atanan iki sembol
+  arasında dolaşır (Crazyflie: `&_log_stop - &_log_start`, `logs[i]`). cppcheck bunu farklı nesneler arasında
+  işaretçi çıkarma/karşılaştırma (`subtractPointers`, `comparePointers`) ve tekil değişkenin adresini indeksleme
+  (`objectIndex`) olarak raporlar. Tanılamanın işaret ettiği **tüm** nesneler linker sembolüyse (projedeki bir linker
+  betiğinde atanmış ya da bölüm sınırı adında) bulgu atlanır ve sayısı aracın notunda belirtilir. `_log_start` gibi
+  özel adlar yalnızca linker betiği proje ağacındaysa tanınır.
 * **Kullanılmayan fonksiyon.** AST'nin göremediği kullanımlar dikkate alınır:
   * kayıt makrosu argümanı (`DECL_COMMAND(fn, …)`, `SYS_INIT(fn, …)`);
   * clang'ın hatayla ayrıştırdığı bir çeviri birimindeki çağrı (eksik `autoconf.h` ifadeyi geçersiz kılar);

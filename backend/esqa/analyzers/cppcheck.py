@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import re
@@ -10,6 +11,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from ..core.argpolicy import cppcheck_args, rejected_note
+from ..core.linkersyms import all_linker_symbols, identifier_at, linker_script_symbols
 from ..core.includes import active_include_dirs, available_memory_bytes, build_overlay, human_bytes, max_unit_load
 from ..core.utils import run_cmd, which
 from ..knowledge import advice_for, cppcheck_rule
@@ -23,6 +25,9 @@ _IGNORED_IDS = {
     "noValidConfiguration", "normalCheckLevelMaxBranches", "internalAstError", "preprocessorErrorDirective",
     "unknownMacro", "funcArgNamesDifferent", "syntaxError", "cppcheckError", "internalError", "ctuOneDefinitionRuleViolation",
 }
+# pointer diagnostics that startup code and linker-section tables (_log_start .. _log_stop) trigger on linker symbols
+_LINKER_SYMBOL_IDS = {"objectIndex", "subtractPointers", "comparePointers"}
+_QUOTED_NAME = re.compile(r"'([A-Za-z_]\w*)'")
 _MISRA_RE = re.compile(r"misra-c2012-(\d+\.\d+|dir-\d+\.\d+)")
 # peak memory of one cppcheck worker per byte of header/source text it loads (simplecpp reads every #if branch),
 # measured on cppcheck 2.13: ~15x for the checker, the MISRA add-on reading the dump adds ~10x
@@ -100,6 +105,26 @@ class CppcheckAnalyzer(Analyzer):
             build_dir = work / "build"
             build_dir.mkdir(parents=True, exist_ok=True)
         return build_dir
+
+    @functools.cached_property
+    def _linker_symbols(self) -> frozenset[str]:
+        return linker_script_symbols(self.project.root)
+
+    def _about_linker_symbols(self, cid: str, err, locs, unmap) -> bool:
+        """The objects a pointer diagnostic is about are all linker-defined section symbols."""
+        if cid == "objectIndex":
+            names = _QUOTED_NAME.findall(err.get("msg", ""))
+        else:   # subtractPointers / comparePointers name the objects through "Variable declared here." notes
+            names = []
+            for loc in locs[1:]:
+                if (loc.get("info") or "").startswith("Variable declared here"):
+                    rel = self.project.rel(unmap(loc.get("file", "")))
+                    name = identifier_at(self.project.line_text(rel, int(loc.get("line", "0") or 0)),
+                                         int(loc.get("column", "0") or 0))
+                    if name is None:
+                        return False
+                    names.append(name)
+        return all_linker_symbols(names, self._linker_symbols)
 
     def run(self) -> AnalyzerOutput:
         out = AnalyzerOutput()
@@ -205,6 +230,7 @@ class CppcheckAnalyzer(Analyzer):
             raise RuntimeError(f"cppcheck produced no XML (rc={res.returncode}): {res.stderr[-500:]}")
         root = ET.fromstring(res.stderr[xml_start:])
         misra_by_rule: dict[str, int] = {}
+        linker_skipped: dict[str, int] = {}
         for err in root.iter("error"):
             cid = err.get("id", "")
             if cid in _IGNORED_IDS:
@@ -252,6 +278,9 @@ class CppcheckAnalyzer(Analyzer):
                 )
                 out.findings.append(f)
                 continue
+            if cid in _LINKER_SYMBOL_IDS and self._about_linker_symbols(cid, err, locs, unmap):
+                linker_skipped[cid] = linker_skipped.get(cid, 0) + 1
+                continue
             if info.cert:
                 standards["CERT C"] = list(info.cert)
             if info.misra:
@@ -273,7 +302,15 @@ class CppcheckAnalyzer(Analyzer):
                     extra={"cppcheck_id": cid, "cppcheck_severity": err.get("severity")},
                 )
             )
+        if linker_skipped:
+            detail = ", ".join(f"{n} {cid}" for cid, n in sorted(linker_skipped.items()))
+            out.notes.append(
+                f"{sum(linker_skipped.values())} cppcheck bulgusu atlandı ({detail}): işaret edilen nesneler linker "
+                "sembolleri (ör. _log_start/_log_stop, _sdata/_edata); aralarındaki çıkarma, karşılaştırma ve "
+                "indeksleme linker'ın yerleştirdiği bir bölümü dolaşır."
+            )
         out.metrics = {
+            "linker_symbol_findings_skipped": linker_skipped,
             "misra_by_rule": misra_by_rule, "files_analyzed": len(files), "misra_enabled": misra,
             "include_dirs": len(include_dirs), "include_dirs_configured": len(p.all_include_dirs), "jobs": jobs,
             "max_unit_load_bytes": max_load,
