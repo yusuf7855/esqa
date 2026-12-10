@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..config import DEFAULT_EXCLUDES, DEFAULT_THIRD_PARTY, ProjectConfig, load_config
-from .utils import glob_any, log, run_cmd, which
+from .utils import glob_any, host_gcc, log, run_cmd, which
 
 HEADER_EXT = {".h", ".hpp", ".hh", ".hxx", ".inc"}
 CXX_EXT = {".cpp", ".cc", ".cxx", ".hpp", ".hh", ".hxx"}
@@ -565,7 +565,7 @@ def detect_toolchain(project: Project) -> Toolchain:
             target_flags=_cpu_flags(project),
             clang_target="arm-none-eabi",
         )
-    host_cc = which("gcc") or which("cc")
+    host_cc = host_gcc()
     return Toolchain(
         kind="host",
         cc=host_cc,

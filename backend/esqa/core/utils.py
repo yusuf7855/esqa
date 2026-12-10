@@ -141,6 +141,29 @@ def tool_version(exe: str, arg: str = "--version") -> str | None:
     return m.group(1) if m else text[0][:60]
 
 
+@functools.lru_cache(maxsize=16)
+def is_clang_driver(exe: str) -> bool:
+    """*exe* is clang under another name (macOS ships Apple clang as ``gcc`` and ``cc``)."""
+    r = run_cmd([exe, "--version"], timeout=60)
+    return "clang" in (r.stdout or r.stderr).lower()
+
+
+def host_gcc() -> str | None:
+    """The host's GNU C compiler.
+
+    ``gcc`` when it is GCC; when ``gcc`` is clang (macOS), a versioned GCC on the PATH (``gcc-16``, ``gcc-15`` ...,
+    as Homebrew installs it): GCC-only options such as ``-fanalyzer`` and ``-fcallgraph-info`` need the real one.
+    Falls back to ``gcc``/``cc`` so that a missing GCC shows up as a tool error naming the compiler."""
+    plain = which("gcc")
+    if plain and not is_clang_driver(plain):
+        return plain
+    for major in range(20, 8, -1):
+        exe = which(f"gcc-{major}")
+        if exe and not is_clang_driver(exe):
+            return exe
+    return plain or which("cc")
+
+
 def clip_text(text: str, limit: int = 160) -> str:
     """Shorten ``text`` to at most ``limit`` characters at a word boundary, ending in an ellipsis.
 

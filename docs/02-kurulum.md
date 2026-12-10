@@ -13,7 +13,7 @@ Docker imajıdır.
 1. [Sistem gereksinimleri](#1-sistem-gereksinimleri)
 2. [Docker ile kurulum (önerilen)](#2-docker-ile-kurulum-önerilen)
 3. [Linux'a doğrudan kurulum](#3-linuxa-doğrudan-kurulum)
-4. [Windows](#4-windows)
+4. [Windows ve macOS](#4-windows-ve-macos)
 5. [Kurulumun doğrulanması](#5-kurulumun-doğrulanması)
 6. [Sunucu yapılandırması](#6-sunucu-yapılandırması)
 7. [Kurumsal ağ, vekil sunucu ve internetsiz (air-gapped) ortam](#7-kurumsal-ağ-vekil-sunucu-ve-internetsiz-ortam)
@@ -50,7 +50,8 @@ bkz. [kullanım kılavuzu – derleme](03-kullanim-kilavuzu.md#derleme-ve-bellek
 | libclang | 16+ | Çağrı grafiği, global değişken ve kod modeli |
 | WeasyPrint (isteğe bağlı) | 60+ | PDF rapor |
 
-Doğruluk regresyon testi (`pytest --run-slow`) bu sürümlerle doğrulanmıştır. Araçları güncelledikten sonra bu testi
+Doğruluk regresyon testi (`pytest --run-slow`) bu sürümlerle doğrulanmıştır; ayrıca macOS (arm64) üzerinde
+cppcheck 2.22, LLVM/clang-tidy 23, GCC 16.2 ve Arm GNU Toolchain 15.3 ile de geçer. Araçları güncelledikten sonra bu testi
 tekrar çalıştırın; araç sürümü değiştiğinde bulgular değişebilir.
 
 ---
@@ -175,13 +176,46 @@ sudo systemctl daemon-reload && sudo systemctl enable --now esqa
 
 ---
 
-## 4. Windows
+## 4. Windows ve macOS
+
+### 4.1 Windows
 
 * **Önerilen:** Docker Desktop (WSL 2 arka ucu) ile [Docker kurulumu](#2-docker-ile-kurulum-önerilen).
 * **Alternatif:** WSL 2 içinde Ubuntu 24.04 kurup [Linux kurulumunu](#3-linuxa-doğrudan-kurulum) uygulayın.
   Proje dosyalarını performans için WSL dosya sistemine (`~/...`) kopyalayın; `/mnt/c/...` altında analiz yavaştır.
 * STM32CubeIDE ile oluşturulan projelerde `Debug/` klasöründeki `makefile` WSL içindeki `arm-none-eabi-gcc` ile
   derlenebilir; derleme komutu `esqa.yml` içinde `build.command` olarak verilir.
+
+### 4.2 macOS (Homebrew)
+
+Docker Desktop ile [Docker kurulumu](#2-docker-ile-kurulum-önerilen) en az sürprizli yoldur. Doğrudan kurulumda
+macOS'un üç farkı vardır:
+
+* **`gcc` aslında Apple clang'dır.** `-fanalyzer` ve stack analizi için gereken `-fcallgraph-info` clang'da yoktur.
+  `brew install gcc` ile gelen `gcc-NN` (ör. `gcc-16`) esqa tarafından otomatik bulunur; `esqa doctor` hangi
+  derleyicinin kullanılacağını `gcc (host)` satırında gösterir.
+* **Homebrew'un `arm-none-eabi-gcc` paketi C kütüphanesi (newlib) içermez.** Firmware derlenemez, ELF/map tabanlı
+  bellek analizi boş kalır; `esqa doctor` bunu uyarı olarak gösterir. Arm'ın resmî *Arm GNU Toolchain* paketini
+  ([developer.arm.com](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads), `darwin-arm64` /
+  `darwin-x86_64` `arm-none-eabi` arşivi; ya da `brew install --cask gcc-arm-embedded`) kurup `bin/` dizinini
+  PATH'te Homebrew'unkinden önce verin. Diğer projelerinizi etkilememek için bağlantıları yalnız esqa'nın sanal
+  ortamının `bin/` dizinine koyabilirsiniz.
+* **`clang-tidy`** `brew install llvm` ile gelir ama PATH'e eklenmez (`/opt/homebrew/opt/llvm/bin/clang-tidy`).
+
+```bash
+brew install cppcheck llvm gcc
+```
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate && pip install -e "backend[dev,pdf]" "semgrep==1.188.0"
+```
+
+```bash
+ln -sf /opt/homebrew/opt/llvm/bin/clang-tidy .venv/bin/clang-tidy
+```
+
+gitleaks için CI'daki sürümün (8.21.2) `darwin_arm64` arşivini sağlama toplamıyla doğrulayıp `.venv/bin` altına
+açın; ardından `esqa doctor` çalıştırın.
 
 ---
 

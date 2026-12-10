@@ -349,8 +349,10 @@ def cmd_doctor(args) -> int:
         mark = "OK  " if st.available else "YOK "
         ok = ok and st.available
         print(f"  {mark} {name:17} {cls.executable or '(python)':18} {st.version or st.error or ''}")
-    for exe in ("arm-none-eabi-gcc", "gcc", "git"):
+    for exe in ("arm-none-eabi-gcc", "git"):
         print(f"  {'OK  ' if which(exe) else 'YOK '} {exe:36} {tool_version(exe) if which(exe) else ''}")
+    for line in _toolchain_warnings():
+        print(line)
     try:
         import clang.cindex  # noqa: F401
 
@@ -365,6 +367,33 @@ def cmd_doctor(args) -> int:
     except ImportError:
         print("  YOK  weasyprint (PDF raporu devre dışı)")
     return EXIT_OK if ok else EXIT_ERROR
+
+
+def _toolchain_warnings() -> list[str]:
+    """Doctor lines for compilers that exist but cannot do what ESQA needs from them."""
+    from .core.utils import host_gcc, is_clang_driver, run_cmd, tool_version, which
+
+    lines: list[str] = []
+    gcc = host_gcc()
+    if gcc is None:
+        lines.append(f"  YOK  {'gcc':36} (host projeleri için gcc / -fanalyzer / stack analizi)")
+    elif is_clang_driver(gcc):
+        lines.append(f"  UYARI gcc = clang ({gcc}): -fanalyzer ve -fcallgraph-info yok; host projelerinde gcc ve stack\n"
+                     "        analizörleri çalışmaz. GCC kurun (macOS: brew install gcc → gcc-NN otomatik bulunur).")
+    else:
+        lines.append(f"  OK   {'gcc (host)':36} {tool_version(gcc) or ''}  {gcc}")
+    arm = which("arm-none-eabi-gcc")
+    if arm:
+        # a bare-metal GCC without newlib (Homebrew's arm-none-eabi-gcc formula) cannot build the firmware:
+        # ELF/map-based memory analysis and the stack analysis of a build then have nothing to read
+        r = run_cmd([arm, "-print-file-name=nano.specs"], timeout=60)
+        spec = r.stdout.strip()
+        if r.returncode != 0 or not os.path.isabs(spec):
+            r = run_cmd([arm, "-print-file-name=libc.a"], timeout=60)
+            if r.returncode != 0 or not os.path.isabs(r.stdout.strip()):
+                lines.append("  UYARI arm-none-eabi-gcc C kütüphanesi (newlib) olmadan kurulmuş: proje derlemesi ve ELF/map\n"
+                             "        tabanlı bellek analizi başarısız olur. Arm GNU Toolchain'i kurun (bkz. docs/02 §4).")
+    return lines
 
 
 def cmd_init(args) -> int:

@@ -21,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from ..core.argpolicy import gcc_warning_args, rejected_note
 from ..core.linkersyms import linker_script_symbols, mentions_linker_symbol, subtracts_linker_symbols
 from ..core.project import target_flags
-from ..core.utils import clip_text, run_cmd, tool_version, which
+from ..core.utils import clip_text, host_gcc, run_cmd, tool_version, which
 from ..knowledge import GCC_STRICT_WARNINGS, SECURITY_KINDS, advice_for, gcc_rule, gcc_warning_level
 from ..models import Category, Confidence, Location
 from .base import Analyzer, AnalyzerOutput, register
@@ -118,7 +118,7 @@ class GccAnalyzer(Analyzer):
 
     @classmethod
     def check_available(cls):
-        exe = which("arm-none-eabi-gcc") or which("gcc")
+        exe = which("arm-none-eabi-gcc") or host_gcc()
         if not exe:
             return False, None, "no GCC found"
         return True, tool_version(os.path.basename(exe)), None
