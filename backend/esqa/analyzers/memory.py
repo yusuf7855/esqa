@@ -141,7 +141,15 @@ class MemoryAnalyzer(Analyzer):
         th = cfg.thresholds
         reg_out = []
         ram_used = ram_total = flash_used = flash_total = 0
+        # LENGTH = 0 regions are placeholders of a shared linker script (Crazyflie: FLASHPATCH, EXTMEMB0..3 for other
+        # boards); listing them adds rows at 0 % that hold nothing
+        placeholders = [r.name for r in regions if r.length == 0 and r.used == 0]
+        if placeholders:
+            out.notes.append(f"uzunluğu 0 olan {len(placeholders)} bellek bölgesi gösterilmiyor (linker betiğinde yer "
+                             f"tutucu): {', '.join(placeholders)}")
         for r in regions:
+            if r.length == 0 and r.used == 0:
+                continue
             pct = round(100.0 * r.used / r.length, 2) if r.length else 0.0
             reg_out.append({"name": r.name, "origin": hex(r.origin), "length": r.length, "used": r.used, "free": max(0, r.length - r.used),
                             "pct": pct, "kind": r.kind, "attributes": r.attributes})
