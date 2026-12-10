@@ -136,3 +136,20 @@ suppressions:
     reason: "Yanlış pozitif: dosya adına ayrıştırmada her zaman \"00\" eklenir (satır 602-604), yazma görevi yalnız başarılı ayrıştırmadan sonra oluşturulur; NUL >= 2."
     author: "esqa değerlendirmesi"
     expires: 2027-06-30
+  # cppcheck 2.22 (not 2.13): bufferAccessOutOfBounds on memcpy lengths bounded by ASSERT(). cppcheck follows the
+  # branch where the assertion fails; every caller stays inside the bound (owSyslinkTransfer: at most
+  # 3 + OW_READ_SIZE = 32 = sizeof(OwCommand); radiolinkSendP2PPacketBroadcast: size <= P2P_MAX_DATA_SIZE, raw has
+  # P2P_MAX_DATA_SIZE + 1 bytes). assertFail() returns when a debugger is attached, so the bound is not enforced in a
+  # debug session: kept as a review item until the asserts become run-time checks.
+  - rule: "cppcheck:bufferAccessOutOfBounds"
+    path: "src/hal/src/ow_syslink.c"
+    line: 84
+    reason: "Yanlış pozitif: owSyslinkTransfer çağrılarının en büyük uzunluğu 3 + OW_READ_SIZE = 32 = sizeof(OwCommand); cppcheck ASSERT(length <= SYSLINK_MTU) koşulunun yanlış olduğu dalı izliyor. Not: assertFail debugger bağlıyken geri döner."
+    author: "esqa değerlendirmesi"
+    expires: 2027-06-30
+  - rule: "cppcheck:bufferAccessOutOfBounds"
+    path: "src/hal/src/radiolink.c"
+    line: 261
+    reason: "Yanlış pozitif: p->size <= P2P_MAX_DATA_SIZE (ASSERT), raw dizisi P2P_MAX_DATA_SIZE + 1 bayt; cppcheck ASSERT'in başarısız olduğu dalı izliyor. Not: assertFail debugger bağlıyken geri döner."
+    author: "esqa değerlendirmesi"
+    expires: 2027-06-30

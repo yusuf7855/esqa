@@ -5,7 +5,7 @@ vaka çalışmasının tekrarlanabilmesi için gereken dosyaları içerir. Crazy
 
 | Dosya | İçerik |
 |---|---|
-| `esqa.yml` | `bitcraze/crazyflie-firmware` (commit `2231bbf`, CF2 platformu) için esqa yapılandırması: üçüncü taraf ayrımı, include dizinleri, define'lar, derleyici bayrakları, yaklaşık `autoconf.h`, gerekçeli iki bastırma |
+| `esqa.yml` | `bitcraze/crazyflie-firmware` (commit `2231bbf`, CF2 platformu) için esqa yapılandırması: üçüncü taraf ayrımı, include dizinleri, define'lar, derleyici bayrakları, yaklaşık `autoconf.h`, gerekçeli ve süreli dört bastırma (iki stack/analyzer yolu, iki `ASSERT` ile sınırlanan `memcpy`) |
 | `kconfig_defaults.py` | Kconfig `default` değerleri + bir defconfig'ten yaklaşık `autoconf.h` üreten yardımcı betik (yalnız metin işler, projeden hiçbir şey çalıştırmaz) |
 | `results/crazyflie-2231bbf.cdx.json` | Analizin ürettiği CycloneDX 1.5 SBOM |
 | `results/crazyflie-2231bbf-summary.md` | Analizin Markdown özeti (PR/MR yorumu biçimi) |

@@ -564,6 +564,26 @@ esqa'ya eklendi ve regresyon testiyle korunmaktadır.
 Skorun hafif düşmesi beklenen bir sonuçtur: araçlar artık daha fazla kodu derleyip analiz edebildiği için daha fazla
 (gerçek) bulgu üretir, yanlış pozitiflerin kalkması ise skoru yükseltir; ikisinin net etkisi küçüktür.
 
+#### Yeni araç sürümleriyle tekrar (Aralık 2026)
+
+Aynı commit ve yapılandırma, daha yeni araçlarla (cppcheck 2.22, LLVM/clang-tidy 23, GCC 16.2, Arm GNU Toolchain
+15.3; macOS arm64) yeniden analiz edildi. İlk sonuç 7 kritik ve 146 yüksek bulguydu (araç sürümü kaynaklı artış:
+cppcheck'in yeni denetimleri ve MISRA eklentisi). Artışın incelenmesi esqa'da şu genel düzeltmelere yol açtı:
+
+| Bulgu | Kök neden | Düzeltme |
+|---|---|---|
+| 22 `objectIndex`, 5 `subtractPointers` (yüksek) | `.log`, `.param`, `.eventtrigger`, `.deckBackend` bölüm tablolarının `_log_start`…`_log_stop` gibi linker sembolleri arasında dolaşılması | Tanılamanın işaret ettiği tüm nesneler linker betiğinde atanmış sembollerse bulgu atlanır (§8.5) |
+| `ow_syslink.c:136` `bufferAccessOutOfBounds` (kritik) | cppcheck 2.22, anonim union içinde anonim struct olan `OwSerialNum`'un `sizeof` değerini fazla hesaplıyor (8 bayt yerine); en küçük örnekle doğrulandı | `memcpy` boyutu ve tampon boyutu clang'ın yerleşimiyle doğrulanır; sığıyorsa atlanır |
+| LLVM 20+ `security.ArrayBound`, GCC 16 tanılama biçimi, `_FORTIFY_SOURCE` başlıkları | Araçların yeni sürümleri | Bkz. kullanım kılavuzu §8.5 ve teknik mimari §3.3 |
+
+Sonuç: 6 kritik (üçü uygulanabilir FreeRTOS CVE'si), 119 yüksek. Kalan üç kritik bulgu (`ow_syslink.c:84` iki kez,
+`radiolink.c:261`) kaynak okunarak yanlış pozitif olarak sınıflandırıldı: `memcpy` uzunluğu `ASSERT()` ile
+sınırlanıyor ve hiçbir çağıran sınırı aşmıyor; cppcheck assert'in başarısız olduğu dalı izliyor. Bunlar genel bir
+filtreyle değil, `examples/crazyflie/esqa.yml` içinde gerekçeli ve süreli bastırma olarak kaydedildi; çünkü
+Crazyflie'nin `assertFail()` fonksiyonu debugger bağlıyken geri döner ve sınır o durumda uygulanmaz. Aynı
+değerlendirmede `token_ring.c:144` (`networkTopology.size == 0` iken `size - 1` = 255 indeksi) olası gerçek hata
+olarak not edildi.
+
 ### B.13 Sınırlamalar
 
 * Derleme yapılmadı: RAM/Flash raporu yok; `autoconf.h` yaklaşıktır; 83 dosyada clang ve 18 birimde stack analizi
