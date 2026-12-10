@@ -119,9 +119,19 @@ _PTRDIFF_SRC = (
 )
 
 
+def _gcc_major() -> int:
+    from esqa.core.utils import host_gcc, is_clang_driver, tool_version
+
+    exe = host_gcc()
+    if not exe or is_clang_driver(exe):
+        return 0
+    version = tool_version(exe)
+    return int(version.split(".")[0]) if version and version[0].isdigit() else 0
+
+
 def test_subtraction_of_linker_symbols_is_dropped(tmp_path: Path) -> None:
-    if not shutil.which("gcc"):
-        pytest.skip("gcc not installed")
+    if _gcc_major() < 14:
+        pytest.skip("-Wanalyzer-undefined-behavior-ptrdiff exists since GCC 14")
     root = write_tree(tmp_path / "fw", {"src/bss.c": _PTRDIFF_SRC})
     (root / "esqa.yml").write_text("target:\n  toolchain: host\n", encoding="utf-8")
     run, _ = analyze(AnalysisRequest(root=root, baseline="none", run_build=False, only=["gcc", "gcc_analyzer"]),
