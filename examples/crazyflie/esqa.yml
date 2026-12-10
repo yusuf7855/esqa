@@ -113,6 +113,11 @@ sources:
       #define CONFIG_SENSORS_MPU9250_LPS25H 1
       #define CONFIG_SUPERVISOR_CRASH_DETECTION_G 0
 build:
+  # outputs of `make cf2_defconfig && bear --output compile_commands.json -- make`; ignored when absent (the
+  # analysis then uses generated_headers and the flags below)
+  compile_commands: compile_commands.json
+  elf: build/cf2.elf
+  map: build/cf2.map
   cflags: [-mcpu=cortex-m4, -mthumb, -mfloat-abi=hard, -mfpu=fpv4-sp-d16, -mfp16-format=ieee, -std=gnu11, -fno-math-errno]
 memory:
   regions: []

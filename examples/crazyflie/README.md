@@ -26,5 +26,11 @@ alanına yapıştırın):
 python3 -I examples/crazyflie/kconfig_defaults.py crazyflie-firmware crazyflie-firmware/configs/cf2_defconfig
 ```
 
-Projenin kendi derleme ortamı kullanılabiliyorsa (`make cf2_defconfig && bear -- make`) `generated_headers` yerine
-`build.compile_commands` ve `build.elf` / `build.map` verilmesi önerilir; RAM/Flash ve stack sonuçları daha eksiksiz olur.
+Derlemeli analiz (RAM/Flash ve gerçek `autoconf.h`) için önce proje kendi derleme sistemiyle derlenir; `esqa.yml`
+bu çıktıları (`compile_commands.json`, `build/cf2.elf`, `build/cf2.map`) bulursa kullanır, bulamazsa yukarıdaki
+derlemesiz moda döner:
+
+```bash
+cd crazyflie-firmware && make cf2_defconfig && bear --output compile_commands.json -- make && cd ..
+esqa analyze crazyflie-firmware -c examples/crazyflie/esqa.yml --no-build -f all -o reports
+```

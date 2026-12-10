@@ -284,8 +284,10 @@ Analiz şu komutla yapılmıştır (Crazyflie deposunun değiştirilmemiş bir k
 esqa analyze crazyflie-firmware -c examples/crazyflie/esqa.yml --no-build -f all -o reports
 ```
 
-**Derleme yapılmadı.** Analiz ortamının politikası, indirilen projenin kendi derleme betiklerinin (Kconfig +
-make) çalıştırılmasına izin vermedi; bu nedenle `--no-build` kullanıldı. Sonuçları:
+**İlk değerlendirmede derleme yapılmadı.** Analiz ortamının politikası, indirilen projenin kendi derleme
+betiklerinin (Kconfig + make) çalıştırılmasına izin vermedi; bu nedenle `--no-build` kullanıldı. Derleme onayı
+sonradan alındı; derlemeli sonuçlar B.12'nin sonundaki "Derlemeli analiz" bölümündedir. Derlemesiz analizin
+sonuçları:
 
 * ELF ve map dosyası yok: **RAM/Flash doluluğu raporlanmadı.**
 * Stack analizi, esqa'nın her çeviri birimini `-fstack-usage -fcallgraph-info=su` ile kendisinin derlemesine dayanır.
@@ -584,10 +586,45 @@ Crazyflie'nin `assertFail()` fonksiyonu debugger bağlıyken geri döner ve sın
 değerlendirmede `token_ring.c:144` (`networkTopology.size == 0` iken `size - 1` = 255 indeksi) olası gerçek hata
 olarak not edildi.
 
+#### Derlemeli analiz (Aralık 2026)
+
+Aynı commit, projenin kendi derleme sistemiyle (`make cf2_defconfig`, ardından
+`bear --output compile_commands.json -- make`; Arm GNU Toolchain 15.3) derlendi ve
+`examples/crazyflie/esqa.yml` ile `--no-build` olarak, derleme çıktıları kullanılarak analiz edildi. Derleme
+uyarısız tamamlandı (proje `-Werror` kullanır).
+
+| Ölçüt | Derlemesiz | Derlemeli |
+|---|---|---|
+| RAM (RAM + CCMRAM) | raporlanmadı | 158 900 / 196 608 B (%80,8): RAM 103 260 / 131 072 B (%78,8), CCMRAM 55 640 / 65 536 B (%84,9) |
+| Flash | raporlanmadı | 306 088 / 1 032 192 B (%29,7) |
+| `autoconf.h` | Kconfig varsayılanlarından yaklaşık | Kconfig'in ürettiği gerçek dosya |
+| Stack analizinde derlenemeyen proje birimi | 26 | 7 |
+| Kritik / yüksek bulgu | 6 / 119 | 3 / 117 |
+| En kötü stack zinciri / `main` | 1632 B / 368 B | 1656 B / 368 B |
+| Görev durumu (50 görev) | yeterli 40 · düşük marj 3 · sınırsız 5 · bilinmiyor 1 · taşma 1 | aynı |
+
+RAM/Flash değerleri Crazyflie'nin kendi derleme çıktısıyla karşılaştırıldı (`RAM 102964`, `Flash 305688`). Fark,
+projenin betiğinin saymadığı bölümlerden gelir: RAM'de `.nzds` (40 B) ve `._usrstack` (256 B), Flash'ta
+`.isr_vector` (392 B) ve `.libc` (8 B). CCMRAM'in %84,9 dolu olması orta önemli bir bellek bütçesi bulgusudur.
+Derlemesiz sütundaki bulgu sayıları yukarıdaki yeni araç sürümleriyle yapılan tekrardandır; kritik bulguların
+6'dan 3'e inmesi, gerekçeli bastırmalardandır (yukarıda).
+
+Derlemeli analiz esqa'da iki genel düzeltmeye yol açtı:
+
+| Bulgu | Kök neden | Düzeltme |
+|---|---|---|
+| Derlemede olmayan 26 proje biriminde (Kconfig'de kapalı kart sürücüleri) `autoconf.h` bulunamadı | Derleme veritabanında olmayan dosyalara yalnız otomatik başlık dizinleri veriliyordu | Bu dosyalar veritabanının tüm include dizinlerini ve tüm birimlerde ortak tanım/bayrakları alır (kullanım kılavuzu §5) |
+| Bellek sayfasında %0 dolulukta yedi bölge | Ortak F405 linker betiği diğer kartlar için `FLASHPATCH`, `EXTMEMB0..3` gibi `LENGTH = 0` bölgeler tanımlıyor | Uzunluğu 0 olan boş bölgeler listelenmez, adları nota yazılır |
+
+Kalan 7 birim upstream'de de derlenmez (ör. `lhtesterdeck.c` tanımsız `DECK_USING_TX2`, `servo.c` kapalı bir
+Kconfig seçeneğinin değerini kullanır). Derlemede olmayan dosyalar artık ayrıştırılabildiği için bu dosyalarda yeni
+bulgular çıktı (ör. `sensors_bosch.c` başlatılmamış değer uyarıları). Bunlar CF2 yapılandırmasının derlemediği koda
+aittir; triage sırasında bu ayrım gözetilmelidir.
+
 ### B.13 Sınırlamalar
 
-* Derleme yapılmadı: RAM/Flash raporu yok; `autoconf.h` yaklaşıktır; 83 dosyada clang ve 18 birimde stack analizi
-  eksiktir.
+* İlk değerlendirme derlemesizdir: RAM/Flash raporu yoktu, `autoconf.h` yaklaşıktı. Derlemeli analizde (B.12) bu
+  eksikler kapandı; derleme yapılandırmasının dışındaki 7 birimde stack analizi hâlâ eksiktir.
 * Stack ve veri akışı analizleri yol duyarsızdır (B.10'daki `pmTask` ve `usddeck` örnekleri); işlev işaretçileri
   yalnız atamaları görülebildiğinde çözülür.
 * Heap tahmini koşullu görev oluşturmayı (kart takılı mı) bilmez; üst sınırdır.
