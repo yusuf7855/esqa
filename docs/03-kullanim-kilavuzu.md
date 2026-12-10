@@ -532,7 +532,9 @@ Kod içinde uygulanan iki kalıp daha vardır:
   itibaren varsayılan; eski adı `alpha.security.ArrayBoundV2`) "`_sidata` tek elemanlı" erişim olarak raporlar.
   Erişilen nesne projedeki bir linker betiğinde atanmışsa (`_sdata = .;`, `PROVIDE(...)`) ya da bölüm sınırı
   adlarına uyuyorsa bulgu atlanır ve sayısı aracın notunda belirtilir. Başka bir nesnenin taşması raporlanmaya
-  devam eder.
+  devam eder. Aynı nedenle gcc `-fanalyzer`'ın `&_edata - &_sdata` gibi iki linker sembolü arasındaki çıkarma için
+  verdiği "farklı nesnelere işaretçi çıkarma" (`-Wanalyzer-undefined-behavior-ptrdiff`) uyarısı da atlanır: fark
+  bölüm boyutudur. Sıradan iki dizi arasındaki çıkarma raporlanır.
 * **Kullanılmayan fonksiyon.** AST'nin göremediği kullanımlar dikkate alınır:
   * kayıt makrosu argümanı (`DECL_COMMAND(fn, …)`, `SYS_INIT(fn, …)`);
   * clang'ın hatayla ayrıştırdığı bir çeviri birimindeki çağrı (eksik `autoconf.h` ifadeyi geçersiz kılar);

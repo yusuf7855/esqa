@@ -41,3 +41,25 @@ def is_linker_symbol(name: str, script_symbols: frozenset[str] | set[str]) -> bo
 def mentions_linker_symbol(texts: list[str], script_symbols: frozenset[str] | set[str]) -> bool:
     """One of the objects quoted in the diagnostic texts is a linker-defined section symbol."""
     return any(is_linker_symbol(o, script_symbols) for t in texts for o in _QUOTED.findall(t))
+
+
+# operands next to a binary '-': '&_edata - &_sdata', '_ebss - _sbss' (arrays), '(&_end) - (&_start)'
+_LEFT_OPERAND = re.compile(r"&?\s*\(?\s*&?\s*([A-Za-z_]\w*)\s*\)?\s*$")
+_RIGHT_OPERAND = re.compile(r"^\s*\(?\s*&?\s*([A-Za-z_]\w*)\s*\)?")
+
+
+def subtracts_linker_symbols(line: str, column: int, script_symbols: frozenset[str] | set[str]) -> bool:
+    """The '-' at *column* (1-based) of *line* subtracts two linker-defined section symbols.
+
+    gcc -fanalyzer reports '&_edata - &_sdata' as undefined behaviour (pointers into different objects); for
+    section boundaries the difference is the section size, defined by the linker layout."""
+    # GCC's column is the display column (tabs expanded to 8) unless -fdiagnostics-column-unit=byte
+    for text in dict.fromkeys((line, line.expandtabs(8))):
+        i = column - 1
+        if not 0 <= i < len(text) or text[i] != "-" or text[i + 1:i + 2] in ("-", "=", ">") \
+                or text[i - 1:i] == "-":
+            continue
+        left, right = _LEFT_OPERAND.search(text[:i]), _RIGHT_OPERAND.match(text[i + 1:])
+        return bool(left and right and is_linker_symbol(left.group(1), script_symbols)
+                    and is_linker_symbol(right.group(1), script_symbols))
+    return False

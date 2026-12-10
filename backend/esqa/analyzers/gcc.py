@@ -19,7 +19,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 
 from ..core.argpolicy import gcc_warning_args, rejected_note
-from ..core.linkersyms import linker_script_symbols, mentions_linker_symbol
+from ..core.linkersyms import linker_script_symbols, mentions_linker_symbol, subtracts_linker_symbols
 from ..core.project import target_flags
 from ..core.utils import clip_text, run_cmd, tool_version, which
 from ..knowledge import GCC_STRICT_WARNINGS, SECURITY_KINDS, advice_for, gcc_rule, gcc_warning_level
@@ -202,6 +202,7 @@ class GccAnalyzer(Analyzer):
         compile_errors = 0
         driver_errors: dict[str, str] = {}
         linker_oob = 0
+        linker_ptrdiff = 0
         done = 0
         with ThreadPoolExecutor(max_workers=max(1, self.ctx.jobs)) as ex:
             for rel, diags, timeout_text, driver_error in ex.map(lambda f: self._compile(f, use_analyzer), files):
@@ -255,6 +256,10 @@ class GccAnalyzer(Analyzer):
                     if option == "-Wanalyzer-out-of-bounds" and self._linker_symbol_access(d):
                         linker_oob += 1
                         continue
+                    if option == "-Wanalyzer-undefined-behavior-ptrdiff" and subtracts_linker_symbols(
+                            p.line_text(relf, line), int(caret.get("column", 0)), self._linker_symbols):
+                        linker_ptrdiff += 1
+                        continue
                     is_analyzer = option.startswith("-Wanalyzer")
                     level = gcc_warning_level(option)
                     by_level[level] = by_level.get(level, 0) + 1
@@ -285,6 +290,11 @@ class GccAnalyzer(Analyzer):
             raise RuntimeError(f"{p.toolchain.cc} failed on every translation unit: {next(iter(driver_errors.values()))}")
         for rel, err in list(driver_errors.items())[:10]:
             out.notes.append(f"{rel}: gcc failed without diagnostics: {err}")
+        if linker_ptrdiff:
+            out.notes.append(
+                f"{linker_ptrdiff} gcc -fanalyzer işaretçi çıkarma uyarısı atlandı: iki linker sembolünün farkı "
+                "(ör. &_edata - &_sdata) bölüm boyutudur ve linker yerleşimiyle tanımlıdır."
+            )
         if linker_oob:
             out.notes.append(
                 f"{linker_oob} gcc -fanalyzer sınır dışı erişim uyarısı atlandı: erişilen nesne linker betiğinde "

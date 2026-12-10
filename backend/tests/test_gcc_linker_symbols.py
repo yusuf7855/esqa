@@ -103,3 +103,48 @@ def test_compiler_failing_without_diagnostics_is_a_tool_error(tmp_path: Path) ->
         which.cache_clear()
     tool = next(t for t in run.tools if t.name == "gcc")
     assert tool.error and "unrecognized command-line option" in tool.error
+
+
+_PTRDIFF_SRC = (
+    "extern unsigned int _sbss, _ebss;\n"
+    "int a[4], b[4];\n"
+    "long bss_words(void)\n"
+    "{\n"
+    "\treturn &_ebss - &_sbss;\n"          # tab: GCC's display column 23 is the '-' only with tabs expanded
+    "}\n"
+    "long gap(void)\n"
+    "{\n"
+    "    return &b[0] - &a[0];\n"          # two ordinary arrays: undefined behaviour, still reported
+    "}\n"
+)
+
+
+def test_subtraction_of_linker_symbols_is_dropped(tmp_path: Path) -> None:
+    if not shutil.which("gcc"):
+        pytest.skip("gcc not installed")
+    root = write_tree(tmp_path / "fw", {"src/bss.c": _PTRDIFF_SRC})
+    (root / "esqa.yml").write_text("target:\n  toolchain: host\n", encoding="utf-8")
+    run, _ = analyze(AnalysisRequest(root=root, baseline="none", run_build=False, only=["gcc", "gcc_analyzer"]),
+                     store=None)
+    lines = sorted(f.location.line for f in run.findings if f.rule_id == "gcc:-Wanalyzer-undefined-behavior-ptrdiff")
+    assert lines == [9]
+    tool = next(t for t in run.tools if t.name == "gcc")
+    assert any("işaretçi çıkarma" in n for n in tool.notes), tool.notes
+
+
+@pytest.mark.parametrize(("line", "column", "expected"), [
+    ("    n = &_edata - &_sdata;", 17, True),
+    ("    n = _ebss - _sbss;", 15, True),                         # symbols declared as arrays
+    ("    n = (&_edata) - (&_sdata);", 19, True),
+    ("\tn = &_edata - &_sdata;", 21, True),                       # display column, tab expanded to 8
+    ("\tn = &_edata - &_sdata;", 14, True),                       # byte column
+    ("    n = &_edata - &rx_buf;", 17, False),                    # one ordinary object
+    ("    n = &b[0] - &a[0];", 15, False),
+    ("    n = &_edata - &_sdata;", 16, False),                    # column not on the operator
+    ("    n = _edata--;", 15, False),
+    ("    p = _end->next;", 13, False),
+])
+def test_subtracts_linker_symbols(line: str, column: int, expected: bool) -> None:
+    from esqa.core.linkersyms import subtracts_linker_symbols
+
+    assert subtracts_linker_symbols(line, column, frozenset()) is expected
