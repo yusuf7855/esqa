@@ -27,10 +27,11 @@ def _tool(bindir: Path, name: str, body: str) -> None:
 
 @pytest.fixture()
 def bindir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """An empty PATH except for the fake tools the test puts here (and /bin for the shell)."""
+    """A PATH with only the fake tools the test puts here: /bin holds a real gcc on Linux (usrmerge). The scripts
+    start /bin/sh by absolute path and only use shell builtins."""
     d = tmp_path / "bin"
     d.mkdir()
-    monkeypatch.setenv("PATH", f"{d}:/bin")
+    monkeypatch.setenv("PATH", str(d))
     utils.which.cache_clear()
     utils.is_clang_driver.cache_clear()
     utils.tool_version.cache_clear()
