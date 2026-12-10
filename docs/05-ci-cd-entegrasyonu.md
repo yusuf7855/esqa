@@ -169,6 +169,9 @@ yenileyin**, sadece kaynaktan silmek yetmez (git geçmişinde kalır; `gitleaks.
 * Şablondaki action'lar (`checkout@v5`, `cache@v5`, `upload-artifact@v6`, `codeql-action@v4`) Node 24 ile çalışır ve
   Actions Runner **2.327.1 veya üstünü** ister. GitHub'ın barındırdığı runner'lar günceldir; kendi barındırdığınız
   runner ya da GitHub Enterprise Server kullanıyorsanız runner sürümünü kontrol edin.
+* Şablondaki action'lar (`checkout@v5`, `cache@v5`, `upload-artifact@v6`, `codeql-action@v4`) Node 24 ile çalışır ve
+  Actions Runner **2.327.1 veya üstünü** ister. GitHub'ın barındırdığı runner'lar günceldir; kendi barındırdığınız
+  runner ya da GitHub Enterprise Server kullanıyorsanız runner sürümünü kontrol edin.
 
 ### 4.1 CodeQL sonuçlarını esqa'ya katmak
 
