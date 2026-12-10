@@ -50,6 +50,11 @@ def test_linker_symbol_out_of_bounds_is_dropped(tmp_path: Path) -> None:
     tool = next(t for t in run.tools if t.name == "gcc")
     assert any("linker" in n for n in tool.notes)
     assert any(f.location.line in (15, 16) for f in run.findings)   # the t[4] read past the array is still reported
+    # the tool table shows the compiler that ran (the host gcc here), not arm-none-eabi-gcc found first on the PATH
+    from esqa.core.utils import host_gcc, tool_version
+
+    assert tool.version == tool_version(host_gcc())
+    assert next(t for t in run.tools if t.name == "gcc_analyzer").version == tool.version
 
 
 # --------------------------------------------------------------------------- tool-independent checks

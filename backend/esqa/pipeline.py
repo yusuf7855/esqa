@@ -284,6 +284,8 @@ class Pipeline:
                             f.extra.setdefault("analyzer", name)
                         findings.extend(out.findings)
                         st.findings = len(out.findings)
+                        if out.version:
+                            st.version = out.version
                         st.notes.extend(_relative_notes(out.notes[:20], self.project.root))
                         key = reg[name].metrics_key or name
                         if out.metrics:

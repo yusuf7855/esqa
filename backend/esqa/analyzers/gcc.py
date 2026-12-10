@@ -301,6 +301,7 @@ class GccAnalyzer(Analyzer):
                 "tanımlı bir sembol (ör. _data_start); C'de tekil değişken olarak bildirilse de bir bellek bölgesinin "
                 "sınırını gösterir."
             )
+        out.version = tool_version(p.toolchain.cc) if p.toolchain.cc else None
         out.metrics = {
             "compiler": p.toolchain.cc,
             "toolchain": p.toolchain.kind,
