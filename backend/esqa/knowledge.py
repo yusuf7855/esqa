@@ -324,7 +324,10 @@ GCC_OPTIONS: dict[str, RuleInfo] = {
     "-Wunreachable-code-return": R("dead-code", [561], "low", misra=["2.1"]),
     "-Wunreachable-code-break": R("dead-code", [561], "low", misra=["2.1"]),
     "-Wsometimes-uninitialized": R("uninitialized", [457], "high", cert=["EXP33-C"], misra=["9.1"]),
-    "-Wconditional-uninitialized": R("uninitialized", [457], "high", cert=["EXP33-C"], misra=["9.1"]),
+    # off by default in clang and path-insensitive: "may be uninitialized" whenever an assignment sits in a loop or
+    # branch clang does not count (a for loop with constant bounds that always runs). -Wsometimes-uninitialized
+    # names a concrete path and stays high.
+    "-Wconditional-uninitialized": R("uninitialized", [457], "medium", cert=["EXP33-C"], misra=["9.1"]),
     "-Wformat-nonliteral-security": R("format-string", [134], "high", cert=["FIO30-C"]),
     "-Wformat-extra-args": R("format-string", [685], "medium", cert=["FIO47-C"]),
     "-Wformat-insufficient-args": R("format-string", [685], "high", cert=["FIO47-C"]),

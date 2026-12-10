@@ -36,6 +36,8 @@ DEFAULT_CHECKS = ",".join([
 
 # the static analyzer's out-of-bounds checker across LLVM versions (alpha.security.ArrayBoundV2 became
 # security.ArrayBound in LLVM 20)
+# compiler warnings that guess rather than show a path (see knowledge.py)
+_HEURISTIC_DIAGNOSTICS = frozenset({"clang-diagnostic-conditional-uninitialized"})
 _ARRAY_BOUND = re.compile(r"clang-analyzer-(?:alpha\.)?(?:security|core)\.ArrayBound(?:V2)?")
 _DIAG_RE = re.compile(r"^(?P<file>[^\s:][^:]*):(?P<line>\d+):(?P<col>\d+): (?P<sev>warning|error|note): (?P<msg>.*?)(?: \[(?P<check>[\w.,\-]+)\])?$")
 
@@ -147,7 +149,8 @@ class ClangTidyAnalyzer(Analyzer):
                         file=absf, line=line, column=int(m.group("col")), severity=info.severity or "low",
                         kind=info.kind, category=cat, cwe=list(info.cwe), standards=standards,
                         recommendation=advice_for(info.kind),
-                        confidence=Confidence.MEDIUM if check.startswith("clang-analyzer") else Confidence.HIGH,
+                        confidence=(Confidence.LOW if check in _HEURISTIC_DIAGNOSTICS else
+                                    Confidence.MEDIUM if check.startswith("clang-analyzer") else Confidence.HIGH),
                         tool="clang-tidy", extra={"check": check},
                     )
                     out.findings.append(current)

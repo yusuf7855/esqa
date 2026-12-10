@@ -561,6 +561,12 @@ Kod içinde uygulanan iki kalıp daha vardır:
   başlıklarıyla ayrıştırır: birim hatasız ayrıştırılıyor ve o satırda örtük bildirim tanılaması yoksa bulgu atlanır,
   konumu aracın notunda listelenir. Gerçek örtük bildirimler ve clang'ın hatasız ayrıştıramadığı birimler (ör. eksik
   başlık) raporda kalır. Başlık dosyalarındaki 17.3 raporları bu denetime girmez.
+* **clang `-Wconditional-uninitialized`.** clang'da varsayılan olarak kapalı olan bu uyarı döngü sayısını hesaba
+  katmaz. Sabit sınırlı bir döngüde (`for (i = 0; i < 3; ++i)`) tamamen doldurulan ya da her zaman çalışan bir
+  yeniden deneme döngüsünde atanan değişkenler için "başlatılmamış olabilir" der. Bu uyarı **orta** önem ve
+  **düşük** güvenle raporlanır. Somut bir yol gösteren `-Wsometimes-uninitialized`, gcc `-Wmaybe-uninitialized` ve
+  analizörlerin başlatılmamış değer bulguları yüksek kalır. Aynı yeri bunlardan biri de raporlarsa birleştirilmiş
+  bulgu yüksek önemi taşır.
 * **Kullanılmayan fonksiyon.** AST'nin göremediği kullanımlar dikkate alınır:
   * kayıt makrosu argümanı (`DECL_COMMAND(fn, …)`, `SYS_INIT(fn, …)`);
   * clang'ın hatayla ayrıştırdığı bir çeviri birimindeki çağrı (eksik `autoconf.h` ifadeyi geçersiz kılar);
