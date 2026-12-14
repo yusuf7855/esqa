@@ -330,13 +330,6 @@ known_limits:
 # result of triaging them in the UI). The evaluator uses it to separate
 # confirmed extra defects from tool false positives.
 classified:
-  - file: App/Src/ringbuf.c
-    rule: "misra-c2012-10.8"
-    classification: false_positive
-    reason: >-
-      cppcheck MISRA add-on computes the essential type of '(head + 1U) & RINGBUF_MASK' after integer promotion
-      (unsigned int) instead of the MISRA essential type (uint16_t); casting it to uint16_t is not a cast to a
-      wider type, Rule 10.8 is not violated.
   - file: App/Src/comm.c
     line: 86
     rule: "*CallAndMessage*"

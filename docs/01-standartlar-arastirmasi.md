@@ -127,9 +127,8 @@ durumunu, denetleyen aracı ve kategori bazında sayıları gösterir (Standartl
 Sapmalar koda `/* esqa-deviation(Rule 11.4): gerekçe */` biçiminde veya `esqa.yml` `suppressions` bölümünde
 yazar/geçerlilik tarihi ile kaydedilir.
 
-**Sınırlar:** cppcheck MISRA eklentisi bazı kuralları desteklemez veya yaklaşık denetler (ör. essential type
-hesaplamasında integer promotion sonrası tip kullanması – bkz. [doğruluk raporu](accuracy-report.md)'ndaki Rule 10.8
-yanlış pozitifi). Resmî MISRA uygunluk beyanı için nitelikli (qualified) bir MISRA aracı ve GEP gerekir.
+**Sınırlar:** cppcheck MISRA eklentisi bazı kuralları desteklemez veya yaklaşık denetler (desteklenen kurallar
+Standartlar sayfasındaki uyum matrisinde "denetlenmedi" / "manuel" olarak ayrılır). Resmî MISRA uygunluk beyanı için nitelikli (qualified) bir MISRA aracı ve GEP gerekir.
 
 ---
 

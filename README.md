@@ -95,7 +95,7 @@ olmadan tespit sayılmaz:
 | Ölçüt | Sonuç |
 |---|---|
 | Kasıtlı hata (şartnamedeki 8 örnek sınıfın tamamı + güvenlik/protokol/kodlama standardı) | 46 / 46 tespit |
-| Temiz referans modüllerde yanlış pozitif | 3 (gerekçesiyle sınıflandırılmış, MISRA eklentisi kaynaklı) |
+| Temiz referans modüllerde orta ve üzeri bulgu | 0 |
 | Statik analizin kapsamı dışındaki hatalar (mantık/birim, kilit sırası, zamanlama, sıra numarası taşması) | 4 / 4 **tespit edilemedi** – nedenleri ve doğru doğrulama yöntemi raporda |
 
 Tam rapor (dosya, satır, açıklama, önem, önerilen çözüm, yanlış pozitif değerlendirmesi):

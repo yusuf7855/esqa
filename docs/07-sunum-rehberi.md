@@ -172,10 +172,12 @@ Kaynak kodda her hata `DEFECT:Dxx` yorumuyla işaretlidir; `grep -rn "DEFECT:D21
 4. **Kalıp ise esqa düzeltilir.** Aynı nedenli yanlış alarm birçok yerde çıkıyorsa kök neden esqa'da test ile
    düzeltilir; bilinen kalıplar `docs/03` §8.5'te gerekçeleriyle listelidir.
 
-Örnek projedeki bilinen yanlış pozitif: `ringbuf.c`'de üç `misra-c2012-10.8` (cppcheck MISRA eklentisi essential type'ı
-tamsayı yükseltmesinden sonra hesaplıyor). Bunlar doğruluk raporunda gerekçesiyle "yanlış pozitif" olarak
-sınıflandırılmıştır; sunumda açıkça söylenmelidir: araç her zaman haklı değildir, esqa bunu gizlemez, gerekçeyle kayıt
-altına alır.
+Örnekten bir ders: örnek projenin "temiz" `ringbuf.c` dosyasında cppcheck üç `misra-c2012-10.8` raporluyordu ve bunlar
+önce "yanlış pozitif" sayılmıştı. Komutla yeniden üretilip sütuna bakılınca raporun dış dönüşümü değil,
+`RINGBUF_MASK` makrosundaki `(uint16_t)(RINGBUF_SIZE - 1U)` dönüşümünü gösterdiği anlaşıldı. MISRA C:2012 Ek D.7'ye
+göre sabit ifade `256U - 1U`'nun essential type'ı değeri (255) taşıyan en küçük tiptir, `unsigned char`;
+`uint16_t`'ye dönüştürmek daha geniş tipe dönüşümdür. Araç haklıydı; kod düzeltildi. Yanlış alarm kararı da
+kanıtla verilmelidir.
 
 ## 5. Sınırlar (sorulursa)
 

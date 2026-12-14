@@ -9,7 +9,7 @@
 
 #define NULL_PTR_GUARD NULL
 
-#define RINGBUF_MASK ((uint16_t)(RINGBUF_SIZE - 1U))
+#define RINGBUF_MASK (RINGBUF_SIZE - 1U) /* essentially unsigned char (255U): no cast to a wider type, MISRA 10.8 */
 
 void ringbuf_init(ringbuf_t *rb)
 {
