@@ -87,6 +87,7 @@ backend/esqa/
 │   ├── project.py      kaynak keşfi, üçüncü taraf ayrımı, compile_commands, araç zinciri
 │   ├── codemodel.py    libclang tabanlı anlamsal kod modeli (çağrı grafiği, globaller, include'lar)
 │   ├── postprocess.py  tekilleştirme, birleştirme, parmak izi, bastırma, triage, baseline farkı
+│   ├── evidence.py     bulgu kanıtı: üreten araç komutu (yeniden çalıştırılabilir), yöntem, güven gerekçesi
 │   ├── mapfile.py      GNU ld map / ELF ayrıştırma
 │   ├── rtos.py         FreeRTOS/CMSIS-RTOS görev keşfi (kod modeli + sarmalayıcı makro genişletme)
 │   ├── cmacro.py       C makro değerlendirici (sabit ifadeler) ve fonksiyon benzeri makro genişletici (#, ##)
@@ -257,6 +258,12 @@ Sıra önemlidir; her adım bir sonrakinin girdisini kararlı hale getirir:
    kural uygulanmaz ve rapora uyarı olarak yazılır.
 9. **Triage** – veritabanındaki kararlar parmak iziyle uygulanır.
 10. **Baseline farkı** – her bulgu `new` / `existing`; baseline'da olup artık olmayanlar `fixed_findings`.
+
+Son işlemden önce `core/evidence.attach_repro`, analiz boyunca `run_cmd` ile çalıştırılan komutları (proje köküne
+göre kaydedilir, `utils.record_commands`) bulgularla eşleştirir ve bulguyu üreten komutun yeniden çalıştırılabilir
+biçimini `extra.repro` alanına yazar; birleştirmede ikinci araçların komutu `extra.merged[].repro` olarak korunur.
+Açıklama metinleri bulgu başına saklanmaz, `evidence.explain` ile istek anında üretilir (`/api/findings/{id}/evidence`).
+`extra` parmak izine girmez.
 
 ### 3.5 Uyumluluk değerlendirmesi (`standards/`)
 

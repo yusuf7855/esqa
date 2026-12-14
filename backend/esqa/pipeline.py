@@ -21,9 +21,11 @@ from typing import Callable
 
 from . import __version__
 from .analyzers.base import AnalysisCancelled, AnalysisContext, Analyzer, AnalyzerOutput, registry, tool_status_for
+from .core.evidence import attach_repro
 from .core.git import git_info
 from .core.postprocess import load_fp_rules, postprocess, uncompared_analyzers
 from .core.project import Project
+from .core.utils import record_commands
 from .models import Category, Finding, RunResult, RunSummary, Severity, ToolStatus
 from .scoring import compute_score
 from .standards.compliance import evaluate_compliance
@@ -170,7 +172,9 @@ class Pipeline:
         try:
             plan, skipped = plan_analyzers(p, self.opts)
             ctx.log(f"{len(p.files)} dosya bulundu ({len(p.sources())} birinci taraf kaynak)")
-            statuses, findings, metrics = self._execute(ctx, plan, skipped)
+            with record_commands(p.root, self.work_dir) as commands:
+                statuses, findings, metrics = self._execute(ctx, plan, skipped)
+            metrics["evidence"] = {"commands": attach_repro(p, findings, commands)}
             result.tools = statuses
             result.metrics = metrics
             self._emit("postprocess", 0.92, "bulgular birleştiriliyor")

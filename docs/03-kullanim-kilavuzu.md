@@ -478,6 +478,40 @@ Bellek ve kaynak kod görüntüleri, derlenen örnek projeden (`samples/demo-fir
 **Güven** (yüksek/orta/düşük) aracın kesinliğini gösterir; birden fazla aracın doğruladığı bulgular yüksek güvenlidir.
 Skor hesabında düşük güvenli bulgular daha az ağırlık taşır.
 
+### 8.1a Kanıt: bulgu neden var, nasıl doğrulanır
+
+Web arayüzünde bir bulguya tıklayınca açılan panelin **Kanıt** bölümü, bulgunun bir mühendise gösterilebilmesi için
+gereken her şeyi tek yerde toplar:
+
+| Başlık | İçerik |
+|---|---|
+| **Neden önemli** | Hata türünün gömülü sistemdeki sonucu (ör. NULL erişimi Cortex-M'de HardFault) |
+| **Nasıl bulundu** | Bulguyu üreten aracın yöntemi: derleyici uyarısı, yol duyarlı sembolik yürütme (GCC `-fanalyzer`, Clang Static Analyzer), değer akışı (cppcheck), desen (Semgrep), esqa'nın kendi çağrı grafiği analizleri |
+| **Güven gerekçesi** | Güven derecesinin nedeni: bağımsız araçların aynı satırda aynı hatayı bulması, aracın gösterdiği yürütme yolunun adım sayısı, sezgisel uyarılar, "derlemede yok" ve üçüncü taraf durumları |
+| **Kendiniz doğrulayın** | Bulguyu üreten aracın analizde çalıştırılan komutunun tek dosyalık, okunabilir çıktılı biçimi ve çıktıda ne görüleceği. Bulguyu doğrulayan ikinci araçların komutları da listelenir. |
+| **Aracın özgün mesajı** | Aracın kendi metni (birleştirilen araçlarınki dahil), esqa tarafından değiştirilmeden |
+
+Komut, analiz sırasında `core/utils.run_cmd` ile gerçekten çalıştırılan komuttan türetilir: proje kökü göreli
+yapılır, makine çıktısı bayrakları (`--xml`, `-fdiagnostics-format=json`, rapor dosyaları) çıkarılır, esqa'nın geçici
+dosyaları gerçek karşılıklarıyla değiştirilir (cppcheck include katmanı → gerçek dizin, üretilen MISRA eklenti
+dosyası → cppcheck'in `misra` eklentisi). Proje kök dizininde çalıştırılır.
+
+* **Başlık dosyasındaki bulgular:** Dosya başına çalışan araçlar başlığı tek başına analiz etmez; komut, başlığı
+  (doğrudan veya başka başlıklar üzerinden) içeren ve analizde gerçekten çalıştırılmış bir kaynak dosyayı hedefler.
+  Panel bunu belirtir.
+* **Tüm programa bakan MISRA kuralları** (2.3, 2.4, 2.5, 5.6–5.9, 8.5–8.7): cppcheck bunları tüm çeviri
+  birimlerini birlikte değerlendirerek verir; komut analizdeki bütün dosyaları içerir.
+* **esqa'nın kendi analizörleri** (eşzamanlılık, stack, FreeRTOS, mimari, bağımlılık açıkları …): komut
+  `esqa analyze . --only <analizör ve okuduğu analizörler> --no-store --no-fail -f md -o /tmp/esqa-kanit` olur;
+  bulgu Markdown raporunun tablosunda aynı dosya ve satırla yer alır. Bulgunun dayandığı konumlar (ör. bir yarışta
+  her bağlamın erişim noktası) "Yürütme yolu / ilgili konumlar" listesindedir.
+* Analizde çalıştırılan hiçbir komut dosyayı kapsamıyorsa komut önerilmez; dosyayı analiz etmeyen bir komut bulguyu
+  göstermez.
+
+Örnek projede (`samples/demo-firmware`) her bulgu için gösterilen komut çalıştırıldığında, araç bulguyu aynı
+dosya:satır ve kuralla yeniden üretir. Doğruluk testi (`pytest --run-slow`) bunu her araç için denetler.
+Kanıt bölümü API'de `GET /api/findings/{id}/evidence` ile alınır.
+
 ### 8.2 Triage
 
 Bulgu ayrıntı panelinden (veya `esqa triage` ile) durum verilir. *Yanlış pozitif*, *Kabul edilen risk* ve

@@ -134,6 +134,10 @@ def test_analysis_findings_triage_and_baseline(client: TestClient, project: dict
     gets = next(i for i in page["items"] if i["rule_id"] == "esqa:api.gets")
     detail = client.get(f"/api/findings/{gets['id']}").json()
     assert detail["fingerprint"] == gets["fingerprint"]
+    ev = client.get(f"/api/findings/{gets['id']}/evidence").json()
+    assert ev["method"]["title"] == "esqa güvensiz API taraması" and ev["why"]
+    assert ev["reproduce"][0]["command"].startswith("esqa analyze . --only insecure_api")
+    assert client.get("/api/findings/999999/evidence").status_code == 404
     one = client.get(f"/api/runs/{rid}/findings", params={"fp": gets["fingerprint"]}).json()
     assert one["total"] == 1
     assert client.get(f"/api/runs/{rid}/findings", params={"q": "gets"}).json()["total"] >= 1

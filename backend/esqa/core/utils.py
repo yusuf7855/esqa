@@ -9,7 +9,9 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -89,6 +91,55 @@ _TOOL_ENV = {
 }
 
 
+class CommandLog:
+    """External commands run while analysing one project, kept so that every finding can name the exact
+    command that produced it (the engineer re-runs it to check the finding). A command belongs to the log
+    of the project whose root is its working directory or one of its arguments, so concurrent analyses of
+    different projects in the server do not mix. ``--file-list`` files are read when the command runs: the
+    analyzer deletes them afterwards."""
+
+    MAX = 20000
+
+    def __init__(self, root: Path | str, work: Path | str | None = None):
+        self.root = str(root).rstrip("/")
+        self.work = str(work or "")
+        self.items: list[dict] = []
+        self._lock = threading.Lock()
+
+    def owns(self, cmd: list[str], cwd: Path | str | None) -> bool:
+        pre = self.root + "/"
+        c = str(cwd or "")
+        return c == self.root or c.startswith(pre) or any(a == self.root or pre in a for a in cmd)
+
+    def add(self, cmd: list[str], cwd: Path | str | None) -> None:
+        listed: list[str] = []
+        for a in cmd:
+            if a.startswith("--file-list="):
+                try:
+                    listed = Path(a.split("=", 1)[1]).read_text(errors="replace").split()
+                except OSError:
+                    listed = []
+        with self._lock:
+            if len(self.items) < self.MAX:
+                self.items.append({"argv": list(cmd), "cwd": str(cwd) if cwd else None, "listed": listed})
+
+
+_LOGS: list[CommandLog] = []
+_LOGS_LOCK = threading.Lock()
+
+
+@contextmanager
+def record_commands(root: Path | str, work: Path | str | None = None):
+    log_ = CommandLog(root, work)
+    with _LOGS_LOCK:
+        _LOGS.append(log_)
+    try:
+        yield log_
+    finally:
+        with _LOGS_LOCK:
+            _LOGS.remove(log_)
+
+
 def run_cmd(
     cmd: list[str],
     cwd: Path | str | None = None,
@@ -104,6 +155,11 @@ def run_cmd(
     if env:
         full_env.update(env)
     log.debug("run: %s (cwd=%s)", " ".join(cmd), cwd)
+    if _LOGS:
+        with _LOGS_LOCK:
+            logs = [lg for lg in _LOGS if lg.owns(cmd, cwd)]
+        for lg in logs:
+            lg.add(cmd, cwd)
     try:
         cp = subprocess.run(
             cmd,

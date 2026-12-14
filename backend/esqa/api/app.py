@@ -37,6 +37,7 @@ from .. import __version__
 from ..analyzers.base import registry, tool_status_for
 from ..config import ProjectConfig, find_config_file, load_config
 from ..core.postprocess import diff_baseline, uncompared_analyzers
+from ..core.evidence import explain
 from ..core.utils import run_cmd, safe_relpath
 from ..gate import evaluate_gate
 from ..models import RunResult, TriageState
@@ -460,6 +461,18 @@ def create_app() -> FastAPI:
         if f is None:
             raise HTTPException(404, "finding not found")
         return f
+
+    @app.get("/api/findings/{fid}/evidence")
+    def finding_evidence(fid: int) -> dict:
+        f = st.store.get_finding(fid)
+        if f is None:
+            raise HTTPException(404, "finding not found")
+        rid = st.store.finding_run_id(fid)
+        try:
+            commands = (st.run(rid).metrics.get("evidence") or {}).get("commands") if rid else None
+        except HTTPException:
+            commands = None
+        return explain(f, commands)
 
     @app.post("/api/projects/{pid}/triage", dependencies=auth)
     def set_triage(pid: str, body: TriageIn) -> dict:

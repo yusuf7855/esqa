@@ -474,6 +474,11 @@ class Store:
         d["triage"] = r.triage
         return d
 
+    def finding_run_id(self, finding_id: int) -> str | None:
+        with self.Session() as s:
+            r = s.get(FindingRow, finding_id)
+            return r.run_id if r else None
+
     def get_finding(self, finding_id: int) -> dict | None:
         with self.Session() as s:
             r = s.get(FindingRow, finding_id)

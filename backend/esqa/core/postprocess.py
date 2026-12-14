@@ -229,7 +229,7 @@ def merge_cross_tool(findings: list[Finding]) -> list[Finding]:
                 primary.extra.setdefault("merged", []).append(
                     {"tool": other.tool, "rule_id": other.rule_id, "message": other.message[:300],
                      "fingerprint": other.fingerprint, "analyzer": other.extra.get("analyzer"),
-                     "function": other.function})
+                     "function": other.function, "repro": other.extra.get("repro")})
                 if primary.suppressed and not other.suppressed:
                     primary.suppressed, primary.suppression_reason = False, None
             result.append(primary)

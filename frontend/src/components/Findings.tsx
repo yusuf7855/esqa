@@ -1,8 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, FileCode2, GitCompare, Loader2, Sparkles, Wrench, X } from "lucide-react";
-import { api, type Finding, type TriageState } from "../lib/api";
+import { Check, Copy, ExternalLink, FileCode2, GitCompare, Loader2, ShieldCheck, Sparkles, Wrench, X } from "lucide-react";
+import { api, type Evidence, type Finding, type TriageState } from "../lib/api";
 import { CAT_TR, TRIAGE_TR, basename, cweUrl, date, kindLabel } from "../lib/format";
 import { useLocalStorage, useProjectId, useRunLink } from "../lib/hooks";
 import { Empty, KeyValue, SeverityBadge } from "./ui";
@@ -97,6 +97,86 @@ function Snippet({ text, start, line }: { text: string; start: number; line: num
   );
 }
 
+function CopyButton({ text }: { text: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button className="btn-ghost shrink-0 px-1.5 py-1" title="Komutu kopyala" aria-label="Komutu kopyala"
+      onClick={() => { void navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }); }}>
+      {done ? <Check size={13} className="text-ok" /> : <Copy size={13} />}
+    </button>
+  );
+}
+
+/** "Kanıt": why the finding matters, how the tool decided, why this confidence, and the command that shows it again. */
+function EvidencePanel({ ev, pid, link }: { ev: Evidence; pid: string; link: ReturnType<typeof useRunLink> }) {
+  const h = "mb-1 text-[11.5px] font-semibold uppercase tracking-wider text-muted";
+  return (
+    <div className="space-y-4 rounded-lg border border-accent/30 bg-accent/5 p-4" data-testid="evidence">
+      <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-ink"><ShieldCheck size={14} />Kanıt</h3>
+      {ev.why && (
+        <div>
+          <h4 className={h}>Neden önemli</h4>
+          <p className="text-[13px] leading-relaxed text-ink-2">{ev.why}</p>
+        </div>
+      )}
+      {ev.method.text && (
+        <div>
+          <h4 className={h}>Nasıl bulundu: {ev.method.title}</h4>
+          <p className="text-[13px] leading-relaxed text-ink-2">{ev.method.text}</p>
+        </div>
+      )}
+      <div>
+        <h4 className={h}>Güven gerekçesi</h4>
+        <ul className="list-disc space-y-1 pl-5 text-[13px] leading-relaxed text-ink-2">
+          {ev.confidence.reasons.map((r, i) => <li key={i}>{r}</li>)}
+        </ul>
+      </div>
+      <div>
+        <h4 className={h}>Kendiniz doğrulayın</h4>
+        <p className="mb-2 text-[12px] text-muted">
+          Komutu proje kök dizininde çalıştırın; araç aynı bulguyu kendi çıktısında gösterir. Bulgu esqa'nın yorumu
+          değil, aracın kendi sonucudur.
+        </p>
+        <div className="space-y-3">
+          {ev.reproduce.map((r, i) => (
+            <div key={i}>
+              <div className="mb-1 text-[12px] text-ink">{r.label} <span className="text-muted">({r.tool})</span></div>
+              {r.via && r.via !== "*" && (
+                <div className="mb-1 text-[12px] text-muted">
+                  Bulgu bir başlık dosyasında; araç başlığı tek başına değil, onu içeren{" "}
+                  <Link className="mono text-accent hover:underline" to={link(`/p/${pid}/source`, { file: r.via, line: "1" })}>{r.via}</Link>{" "}
+                  dosyasını analiz ederken bulur.
+                </div>
+              )}
+              {r.via === "*" && (
+                <div className="mb-1 text-[12px] text-muted">
+                  Bu kural tüm çeviri birimleri birlikte değerlendirilerek denetlenir; komut analizdeki bütün dosyaları içerir.
+                </div>
+              )}
+              <div className="flex items-start gap-1 rounded-md border border-line bg-page">
+                <pre className="mono max-h-40 flex-1 overflow-auto whitespace-pre-wrap break-all p-2 text-[11.5px] text-ink-2">{r.command}</pre>
+                <CopyButton text={r.command} />
+              </div>
+              <div className="mt-1 text-[12px] text-ink-2"><span className="text-muted">Beklenen: </span>{r.expect}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div>
+        <h4 className={h}>Aracın özgün mesajı</h4>
+        <ul className="space-y-1 text-[12.5px]">
+          {ev.raw.map((m, i) => (
+            <li key={i} className="text-ink-2">
+              <span className="mono text-[11.5px] text-muted">{m.tool} · {m.rule}</span>
+              <div className="whitespace-pre-wrap">{m.message}</div>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
 const TRIAGE_OPTIONS: TriageState[] = ["open", "confirmed", "false_positive", "accepted_risk", "wont_fix", "fixed"];
 
 /** Side panel with full details of one finding and the triage workflow. */
@@ -120,6 +200,12 @@ export function FindingDrawer({ finding, onClose }: { finding: Finding | null; o
     queryKey: ["triage-history", pid, finding?.fingerprint],
     queryFn: () => api.triageHistory(pid, finding!.fingerprint),
     enabled: !!finding,
+  });
+  const evidence = useQuery({
+    queryKey: ["evidence", finding?.id],
+    queryFn: () => api.evidence(finding!.id!),
+    enabled: finding?.id != null,
+    staleTime: Infinity,
   });
   const save = useMutation({
     mutationFn: () => api.setTriage(pid, { fingerprint: finding!.fingerprint, state, comment: comment || undefined, author: author || undefined }),
@@ -207,6 +293,9 @@ export function FindingDrawer({ finding, onClose }: { finding: Finding | null; o
               </ol>
             </div>
           )}
+
+          {evidence.data && <EvidencePanel ev={evidence.data} pid={pid} link={link} />}
+          {evidence.isLoading && <div className="flex items-center gap-2 text-[12px] text-muted"><Loader2 size={13} className="animate-spin" />Kanıt yükleniyor</div>}
 
           {f.recommendation && (
             <div className="rounded-lg border border-ok/30 bg-ok/5 p-3">

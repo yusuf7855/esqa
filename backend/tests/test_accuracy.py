@@ -8,6 +8,7 @@ all built-in analyzers) on a copy of ``samples/demo-firmware`` and compares the 
 from __future__ import annotations
 
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -46,3 +47,19 @@ def test_sample_firmware_ground_truth(tmp_path: Path) -> None:
     assert run.summary.ram_total and run.summary.flash_total and run.summary.max_stack_bytes
     # the defective firmware must never pass the gate
     assert not gate.passed
+
+    # "Kanıt": the command shown for a finding, run in the project root, prints that finding (two per tool)
+    from esqa.core.evidence import explain
+
+    seen: dict[str, int] = {}
+    for f in run.active_findings():
+        if f.tool not in ("gcc", "gcc-analyzer", "cppcheck", "cppcheck-misra", "clang-tidy", "semgrep") \
+                or seen.get(f.tool, 0) >= 2:
+            continue
+        seen[f.tool] = seen.get(f.tool, 0) + 1
+        step = explain(f.model_dump(mode="json"), run.metrics["evidence"]["commands"])["reproduce"][0]
+        out = subprocess.run(step["command"], shell=True, cwd=root, capture_output=True, text=True, timeout=600)
+        text = out.stdout + out.stderr
+        assert f"{f.location.file}:{f.location.line}" in text and f.rule_id.split(":", 1)[-1] in text, \
+            (f.tool, f.rule_id, step["command"], text[-2000:])
+    assert set(seen) == {"gcc", "gcc-analyzer", "cppcheck", "cppcheck-misra", "clang-tidy", "semgrep"}, seen

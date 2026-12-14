@@ -41,6 +41,16 @@ export interface Finding {
   extra: Record<string, unknown>;
 }
 
+/** Why a finding matters, how it was found and how to re-run the tool to see it (GET /api/findings/{id}/evidence). */
+export interface Evidence {
+  why: string;
+  method: { title: string; text: string };
+  confidence: { level: "high" | "medium" | "low" | null; reasons: string[] };
+  reproduce: Array<{ tool: string; label: string; command: string; via: string | null; expect: string }>;
+  raw: Array<{ tool: string | null; rule: string | null; message: string }>;
+  fix: string;
+}
+
 export interface Summary {
   score: number;
   grade: string;
@@ -411,6 +421,7 @@ export const api = {
     request<FindingPage>("GET", `/api/runs/${rid}/findings${qs(params)}`),
   fixed: (rid: string) => request<Finding[]>("GET", `/api/runs/${rid}/fixed`),
   finding: (fid: number) => request<Finding>("GET", `/api/findings/${fid}`),
+  evidence: (fid: number) => request<Evidence>("GET", `/api/findings/${fid}/evidence`),
   setTriage: (pid: string, body: { fingerprint: string; state: TriageState; comment?: string; author?: string }) =>
     request<unknown>("POST", `/api/projects/${pid}/triage`, body),
   triageHistory: (pid: string, fingerprint?: string) =>
