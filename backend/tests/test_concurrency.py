@@ -184,3 +184,26 @@ def test_isr_reach_follows_constant_arguments_into_guards(tmp_path: Path, isr_bo
                                      only=["architecture", "concurrency"]), store=None)
     hits = [f for f in run.findings if f.rule_id == "esqa:conc.isr-unsafe-call"]
     assert bool(hits) == reported, [f.message for f in hits]
+
+
+def test_call_through_a_table_member_targets_only_what_that_member_is_initialised_with(tmp_path: Path) -> None:
+    """Crazyflie: estimator.c calls estimatorFunctions[e].deinit() (always NULL) from systemTask; the table's
+    .update functions run only in stabilizerTask. Resolving deinit() to every function of the table made the
+    sensor fusion state look shared by both tasks."""
+    from esqa.core.codemodel import build_code_model
+    from esqa.core.project import Project
+
+    root = write_tree(tmp_path / "fw", {"Src/est.c": """
+typedef struct { void (*init)(void); void (*deinit)(void); void (*update)(int); const char *name; } Fns;
+void a_init(void) {}
+void b_init(void) {}
+void a_update(int x) { (void)x; }
+static Fns tab[] = {
+    { .init = a_init, .deinit = ((void *)0), .update = a_update, .name = "a" },
+    { b_init, 0, a_update, "b" },
+};
+void run(int e) { tab[e].init(); tab[e].deinit(); tab[e].update(1); }
+"""})
+    model = build_code_model(Project(root))
+    targets = {c.table_field: sorted(c.targets) for c in model.functions["run"].calls}
+    assert targets == {"init": ["a_init", "b_init"], "deinit": [], "update": ["a_update"]}

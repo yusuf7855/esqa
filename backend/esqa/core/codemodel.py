@@ -88,6 +88,7 @@ class CallSite:
     arg_texts: list[str] = field(default_factory=list)
     targets: list[str] = field(default_factory=list)  # resolved indirect targets
     table_usr: str | None = None  # function pointer table used by an indirect call
+    table_field: str | None = None  # struct member called through (``table[i].update()``)
     #: argument index -> integer value, for arguments that are integer constant expressions (enum constants, literals)
     const_args: dict[int, int] = field(default_factory=dict)
     #: argument index -> index of the caller's parameter passed unchanged as that argument
@@ -131,6 +132,9 @@ class GlobalVar:
     module: str
     owner_function: str | None = None  # function-static variables
     func_refs: list[str] = field(default_factory=list)  # functions referenced in the initializer
+    #: struct member -> functions its initializers assign (designated or positional); a member listed with no
+    #: functions is only ever initialised with something else (NULL, a cast constant)
+    field_func_refs: dict[str, list[str]] = field(default_factory=dict)
     third_party: bool = False
 
 
@@ -275,6 +279,9 @@ def _is_local_var(ref) -> bool:
 
 
 _CAPI: dict | None = None
+#: CXBinaryOperatorKind values used here (stable since libclang 17, where the entry point appeared). Spelling them
+#: through clang_getBinaryOperatorKindSpelling is avoided: an out-of-range kind crashes libclang on Linux.
+_BINOPS = {15: "==", 16: "!=", 20: "&&", 22: "="}
 
 
 def _capi() -> dict:
@@ -286,20 +293,16 @@ def _capi() -> dict:
 
         lib = ci.conf.lib
         try:
-            api = {"binop": lib.clang_getCursorBinaryOperatorKind, "binop_name": lib.clang_getBinaryOperatorKindSpelling,
-                   "eval": lib.clang_Cursor_Evaluate, "kind": lib.clang_EvalResult_getKind,
+            api = {"binop": lib.clang_getCursorBinaryOperatorKind, "eval": lib.clang_Cursor_Evaluate, "kind": lib.clang_EvalResult_getKind,
                    "is_unsigned": lib.clang_EvalResult_isUnsignedInt,
                    "as_unsigned": lib.clang_EvalResult_getAsUnsigned, "as_signed": lib.clang_EvalResult_getAsLongLong,
                    "dispose": lib.clang_EvalResult_dispose}
             api["binop"].argtypes, api["binop"].restype = [ci.Cursor], ctypes.c_int
-            api["binop_name"].argtypes, api["binop_name"].restype = [ctypes.c_int], ci._CXString
-            api["binop_name"].errcheck = ci._CXString.from_result
             api["eval"].argtypes, api["eval"].restype = [ci.Cursor], ctypes.c_void_p
             for n, r in (("kind", ctypes.c_int), ("is_unsigned", ctypes.c_uint), ("as_unsigned", ctypes.c_ulonglong),
                          ("as_signed", ctypes.c_longlong)):
                 api[n].argtypes, api[n].restype = [ctypes.c_void_p], r
             api["dispose"].argtypes, api["dispose"].restype = [ctypes.c_void_p], None
-            api["ops"] = {i: api["binop_name"](i) for i in range(1, 40)}
         except (AttributeError, TypeError):
             api = {}
         _CAPI = api
@@ -334,7 +337,7 @@ def _int_constant(cur) -> int | None:
 
 def _binop(cur) -> str | None:
     api = _capi()
-    return api["ops"].get(api["binop"](cur)) if api else None
+    return _BINOPS.get(api["binop"](cur)) if api else None
 
 
 def _param_index(cur, params: dict[str, int]) -> int | None:
@@ -369,6 +372,40 @@ def _param_conditions(cond, params: dict[str, int]) -> list[tuple[int, str, int]
                 if v is not None:
                     return [(i, op, v)]
     return []
+
+
+def _functions_in(cur) -> set[str]:
+    return {c.referenced.spelling for c in cur.walk_preorder()
+            if c.kind == _CK.DECL_REF_EXPR and c.referenced is not None and c.referenced.kind == _CK.FUNCTION_DECL}
+
+
+def _initializer_field_funcs(var) -> dict[str, set[str]]:
+    """Functions each struct member is initialised with, over every struct initializer list of *var*
+    (``{ .init = a, .update = b }`` and positional ``{ a, 0, b }``). Members of nested structs are listed under
+    their own names. Empty when an initializer cannot be mapped to members (then callers fall back to all
+    functions of the initializer)."""
+    out: dict[str, set[str]] = {}
+    for il in var.walk_preorder():
+        if il.kind != _CK.INIT_LIST_EXPR or il.type.get_canonical().kind != ci.TypeKind.RECORD:
+            continue
+        fields = [f.spelling for f in il.type.get_canonical().get_fields()]
+        pos = 0
+        for el in il.get_children():
+            name, value = None, el
+            kids = list(el.get_children()) if el.kind == _CK.UNEXPOSED_EXPR else []
+            if len(kids) == 2 and kids[0].kind == _CK.MEMBER_REF:
+                name, value = kids[0].spelling, kids[1]
+                if name in fields:
+                    pos = fields.index(name) + 1
+            elif pos < len(fields):
+                name = fields[pos]
+                pos += 1
+            if not name:
+                return {}
+            if _strip(value) is not None and _strip(value).kind == _CK.INIT_LIST_EXPR:
+                continue  # a nested aggregate: its own initializer list maps its members
+            out.setdefault(name, set()).update(_functions_in(value))
+    return out
 
 
 def _split_call_args(call) -> list[str] | None:
@@ -508,11 +545,13 @@ class _TUWalker:
         for ch in cur.walk_preorder():
             if ch.kind == _CK.DECL_REF_EXPR and ch.referenced is not None and ch.referenced.kind == _CK.FUNCTION_DECL:
                 func_refs.append(ch.referenced.spelling)
+        field_refs = _initializer_field_funcs(cur) if func_refs else {}
         sink[usr] = GlobalVar(
             usr=usr, name=cur.spelling, file=rel, line=cur.location.line,
             is_static=(sc == ci.StorageClass.STATIC), is_volatile=is_vol, is_const=is_const,
             type=t.spelling, size=size if size and size > 0 else 0, module=self.p.module_of(rel),
             owner_function=owner, func_refs=sorted(set(func_refs)), third_party=self.p.is_third_party(rel),
+            field_func_refs={k: sorted(v) for k, v in field_refs.items()},
         )
 
     def _function(self, cur, rel, main_rel, used, local_globals, local_funcs) -> None:
@@ -752,6 +791,9 @@ class _TUWalker:
                     site.param_args[i] = j
         if indirect and children:
             # resolve calls through constant function pointer tables
+            callee_expr = _strip(children[0])
+            if callee_expr is not None and callee_expr.kind == _CK.MEMBER_REF_EXPR:
+                site.table_field = callee_expr.spelling
             for ch in children[0].walk_preorder():
                 if ch.kind == _CK.DECL_REF_EXPR and ch.referenced is not None and ch.referenced.kind == _CK.VAR_DECL:
                     usr = ch.referenced.get_usr()
@@ -853,7 +895,13 @@ def build_code_model(project: Project, jobs: int = 4, progress=None, cancel=None
         for c in f.calls:
             usr = c.table_usr
             if c.indirect and usr and usr in model.globals:
-                c.targets = list(model.globals[usr].func_refs)
+                g = model.globals[usr]
+                if c.table_field and c.table_field in g.field_func_refs:
+                    # only what the called member is initialised with (estimatorFunctions[e].deinit() does not
+                    # call the .update functions of the same table)
+                    c.targets = list(g.field_func_refs[c.table_field])
+                else:
+                    c.targets = list(g.func_refs)
     # module reference graph
     for tu_file, headers in model.used_headers.items():
         src_mod = project.module_of(tu_file)

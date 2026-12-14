@@ -618,6 +618,12 @@ Kod içinde uygulanan iki kalıp daha vardır:
   çelişiyorsa o yoldan çağrı alınmaz. Koşul başka biçimdeyse, parametre fonksiyonda değiştiriliyor ya da adresi
   alınıyorsa, değer işlev işaretçisiyle geçiyorsa ya da bir fonksiyona 16'dan fazla farklı değer bağlamıyla
   ulaşılıyorsa değer bilinmez sayılır ve çağrı alınır. Görev bağlamları eskisi gibi hesaplanır.
+* **Fonksiyon işaretçisi tablosunun başka üyesi.** `tablo[i].uye()` biçimindeki dolaylı çağrı, tablonun başlatıcısında
+  yalnız o üyeye atanan fonksiyonlara çözülür (`.uye = f` ve sıralı `{ f, 0, g }` biçimleri). Crazyflie'de
+  `systemTask`, `stateEstimatorInit()` üzerinden `estimatorFunctions[e].deinit()`'i çağırır; bu üye her satırda
+  `NOT_IMPLEMENTED` (`NULL`) iken çağrı tablonun `.update` fonksiyonlarına da bağlanıyordu ve sensör füzyonu
+  durumu (`qw`, `integralFBx` …) iki görevin paylaştığı değişken gibi görünüyordu. Başlatıcı üyelere eşlenemezse
+  (ör. iç içe olmayan karmaşık bir biçim) eskisi gibi tablonun tüm fonksiyonları hedef alınır.
 
 ### 8.6 MISRA kural yeniden kategorilendirme planı (GRP)
 
