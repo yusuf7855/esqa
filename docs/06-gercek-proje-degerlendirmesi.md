@@ -336,15 +336,20 @@ Toplam süre: 75–85 s (4 çekirdekli analiz makinesi, cppcheck önbelleği sı
 
 | Ölçüt | Değer |
 |---|---|
-| Kalite skoru | **49,1 (E)** – kalite 1,3 · güvenlik 46,7 · mimari 98,7 · bellek 93,6 · uyumluluk 39,4 |
-| Aktif bulgu (birinci taraf) | 8654: kritik 3 · yüksek 121 · orta 2300 · düşük 5631 · bilgi 599 |
-| Üçüncü taraf bulgusu (skora girmez) | 249 |
-| Gerekçeli bastırma | 6 bulgu (2 kural, son geçerlilik 2027-06-30) |
-| Kategori dağılımı | kalite 8165 · mimari 290 · güvenlik 197 · bellek 25 |
+| Kalite skoru | **45,7 (E)** – kalite 0,0 · güvenlik 44,2 · mimari 98,7 · bellek 79,6 · uyumluluk 38,1 |
+| Aktif bulgu (birinci taraf) | 21 913: kritik 7 · yüksek 112 · orta 8477 · düşük 12 524 · bilgi 793 |
+| Üçüncü taraf bulgusu (skora girmez) | 14 653 |
+| Gerekçeli bastırma | 9 bulgu (son geçerlilik 2027-06-30) |
+| Kategori dağılımı | kalite 21 409 · mimari 285 · güvenlik 194 · bellek 25 |
 
-**Kalite skorunun sıfıra yakın olmasının nedeni.** Kalite kategorisinin ceza yoğunluğu 130,4 / KLOC'tur
-(7386 ceza puanı / 56,65 KLOC). Bunun büyük kısmı MISRA C:2012 ihlalleridir (cppcheck MISRA eklentisinin 3356
-bulgusu) ve derleyici uyarılarıdır (3376). Crazyflie MISRA'yı hedeflemez; bu nedenle skor, projenin hedeflemediği bir
+Değerler, cppcheck'in derleyici makrolarıyla çalıştığı sürümle alınmıştır (B.12, "cppcheck kapsamı"). İlk
+analizde cppcheck birimlerin %80'ini denetleyemiyordu; o analizde aktif bulgu 8654, kritik 3, yüksek 121, kalite
+skoru 49,1 idi. Bellek alt skoru, checkout'taki derleme çıktısından okunan RAM doluluğunu (%80,8, uyarı eşiği %80)
+içerir.
+
+**Kalite skorunun sıfır olmasının nedeni.** Kalite kategorisinin ceza yoğunluğu 408,2 / KLOC'tur
+(23 121 ceza puanı / 56,65 KLOC). Bunun büyük kısmı MISRA C:2012 ihlalleridir (cppcheck MISRA eklentisinin 14 474
+bulgusu) ve derleyici uyarılarıdır (3450). Crazyflie MISRA'yı hedeflemez; bu nedenle skor, projenin hedeflemediği bir
 kodlama standardına göre düşüktür. Gerçek bir değerlendirmede iki yol vardır: projenin onaylı bir GRP'si ile Advisory
 kuralların *Disapplied* yapılması ya da MISRA'yı hiç hedeflemeyen projede `analyzers.misra: false`. Skor bir
 karşılaştırma aracıdır; tek başına "iyi/kötü yazılım" kararı değildir. Asıl değer, aşağıdaki doğrulanmış bulgulardadır.
