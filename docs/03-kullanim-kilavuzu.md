@@ -404,6 +404,26 @@ dalın getirdiği yeni bulgular" için en doğru yöntemdir.
 
 ## 7. Web arayüzü
 
+Her ekranın, göstergenin ve kontrolün ayrıntılı anlatımı (ne gösterir, nasıl hesaplanır, neden var, kötüyse ne
+yapılır) ve bütün bulgu türlerinin kataloğu [08 – Arayüz ve kontroller rehberi](08-arayuz-ve-kontroller-rehberi.md)'ndedir.
+
+**Proje ekleme ve ilk analiz.** *Projeler → Proje ekle* iki yol sunar: sunucudaki bir dizin ya da bir git deposu.
+Git deposunda adres ve dal önce `git ls-remote` ile denetlenir. *Ekledikten sonra analizi başlat* seçiliyse
+klonlama ilk analizin *Hazırlık* adımında yapılır (API: `POST /api/projects` gövdesinde `defer_clone: true`).
+Klonlanan depoda derleme varsayılan olarak kapalıdır, çünkü derleme komutu depodan gelir ve sunucuda kod çalıştırır.
+Projeye verilen ad, sonraki analizlerde `esqa.yml`'deki adla değiştirilmez.
+
+**Analiz ilerleme paneli.** Çalışan analiz proje sayfalarının üstünde gösterilir:
+
+* genel yüzde, geçen ve kabaca kalan süre;
+* beş aşama: hazırlık, analizörler, birleştirme, uyumluluk ve skor, kayıt;
+* her analizörün durumu (sırada / çalışıyor / bitti, bulgu sayısı ve süresiyle / hata / araç kurulu değil);
+* sunucunun son 15 mesajı;
+* durdurma düğmesi.
+
+Veriler `GET /api/runs/{id}/events` olay akışından gelir. Her olay `steps`, `recent` ve `elapsed_s` alanlarını
+taşır; sayfa analiz ortasında açılsa da tam durum görünür. Ayrıntı: [08 §1.2](08-arayuz-ve-kontroller-rehberi.md#12-analiz-ilerleme-paneli).
+
 Sol menüdeki sayfalar ve içerikleri:
 
 | Sayfa | İçerik |

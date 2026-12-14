@@ -433,6 +433,15 @@ Etkileşimli API belgesi `/api/docs`, OpenAPI şeması `/api/openapi.json` adres
   iki analizi sıraya girer (ortak çalışma dizini ve git checkout), farklı projeler paralel çalışır.
 * İlerleme olayları (`stage`, `pct`, `message`) abonelere `queue.Queue` ile dağıtılır ve SSE olarak akıtılır; son
   durum veritabanına da yazılır (sayfa yenilense de ilerleme görünür).
+* Analizör durumları ayrı bir geri çağrıyla gelir: `RunOptions.on_step` her analizör için `pending`, `running`,
+  `done` (bulgu sayısı, süre), `failed`, `unavailable` ya da `skipped` bildirir. Yalnız ana analizin adımları
+  izlenir; `git:` baseline analizi ilerlemede `baseline` aşaması olarak görünür. İş bunları `Job.steps`'te plan
+  sırasıyla, son 15 mesajı da `Job.recent`'te tutar. Her SSE olayı (`progress`, `step`, `done`) bu anlık durumu
+  (`steps`, `recent`, `elapsed_s`) taşır. Yeni abone önce tam anlık durumu alır, sonra akışa katılır.
+* Git projesi `defer_clone` ile eklenirse istek yalnız `git ls-remote` ile adresi ve dalı denetler; klon ilk
+  analizin `prepare` adımında yapılır ve `checkout` aşaması olarak ilerlemede görünür. Git komutları
+  `GIT_TERMINAL_PROMPT=0` ile çalışır: kimlik bilgisi yoksa sunucu beklemez, hata verir. Mesajlardaki depo
+  adresinden `kullanıcı:şifre@` kısmı çıkarılır.
 * Sunucu yeniden başlarsa yarıda kalan analizler başlangıçta `failed` ("interrupted (server restart)") olarak işaretlenir.
 * Yönetilen klonlar `ESQA_WORKSPACE/<proje>` altındadır: `git clone --no-tags` → `fetch --prune` →
   `checkout --force --detach` → `submodule update --init --recursive`.
