@@ -14,7 +14,7 @@ import os
 import re
 import sys
 import threading
-from collections import deque
+from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
@@ -43,6 +43,10 @@ LOCK_EXIT = {
     "chMtxUnlock",
 }
 LOCK_EXIT_AFTER_TAKE = {"xQueueGenericSend"}  # xSemaphoreGive expands to this
+# xSemaphoreTakeFromISR(s, pxWoken) expands to xQueueReceiveFromISR(s, NULL, pxWoken): a semaphore take only
+# when the buffer argument is NULL (a queue receive passes a buffer); xSemaphoreGiveFromISR is xQueueGiveFromISR
+LOCK_ENTER_NULL_BUFFER = {"xQueueReceiveFromISR"}
+LOCK_EXIT_FROM_ISR = {"xQueueGiveFromISR"}
 # library functions whose first argument is written (destination buffers)
 DEST_WRITERS = {
     "memcpy", "memmove", "memset", "strcpy", "strncpy", "strcat", "strncat", "sprintf", "snprintf", "vsprintf",
@@ -111,6 +115,9 @@ class FunctionInfo:
     address_taken: bool = False
     calls: list[CallSite] = field(default_factory=list)
     lock_events: list[tuple[int, int, str]] = field(default_factory=list)  # (line, col, enter|exit)
+    #: exits that leave the function: a give in a block that ends with ``return`` releases the lock only up to the
+    #: end of that block (``if (!ok) { give(m); return; }``). (line, col) of the exit -> end (line, col) of the block
+    scoped_exits: dict[tuple[int, int], tuple[int, int]] = field(default_factory=dict)
     accesses: list[Access] = field(default_factory=list)
     #: local variable -> functions whose return value was assigned to it
     local_calls: dict[str, list[str]] = field(default_factory=dict)
@@ -155,6 +162,7 @@ class CodeModel:
     parse_errors: list[str] = field(default_factory=list)
     error_units: set[str] = field(default_factory=set)   # translation units clang parsed with errors
     tu_count: int = 0
+    lock_held_functions: int = 0  # functions only ever called with a lock held (their accesses count as protected)
     backend: str = "libclang"
     #: sources compile_commands.json lists (empty without a database): call resolution prefers their definitions
     built_sources: frozenset[str] = frozenset()
@@ -333,6 +341,19 @@ def _int_constant(cur) -> int | None:
         return int(api["as_unsigned"](res)) if api["is_unsigned"](res) else int(api["as_signed"](res))
     finally:
         api["dispose"](res)
+
+
+def _is_null(cur) -> bool:
+    """A null pointer constant: 0, NULL, ((void *)0)."""
+    c = cur
+    while c is not None and c.kind in (_CK.UNEXPOSED_EXPR, _CK.PAREN_EXPR, _CK.CSTYLE_CAST_EXPR):
+        kids = list(c.get_children())
+        c = kids[-1] if kids else None
+    if c is None:
+        return False
+    if c.kind == _CK.GNU_NULL_EXPR or c.kind == _CK.CXX_NULL_PTR_LITERAL_EXPR:
+        return True
+    return c.kind == _CK.INTEGER_LITERAL and _int_constant(c) == 0
 
 
 def _binop(cur) -> str | None:
@@ -570,6 +591,8 @@ class _TUWalker:
         local_funcs[key] = fi
         self._params = {(a.get_usr() or a.spelling): i for i, a in enumerate(cur.get_arguments())}
         self._walk_body(cur, fi, rel, main_rel, used, local_globals, "read")
+        if any(k != "enter" for _, _, k in fi.lock_events):
+            self._scope_early_exits(cur, fi)
         if self._params and fi.calls:
             written = self._written_params(cur)
             for c in fi.calls:
@@ -577,6 +600,23 @@ class _TUWalker:
                     del c.param_args[i]
             self._guard_calls(cur, fi, written)
         self._compute_protection(fi)
+
+    @staticmethod
+    def _scope_early_exits(cur, fi: FunctionInfo) -> None:
+        exits = [(ln, col) for ln, col, k in fi.lock_events if k != "enter"]
+        body = next((c for c in cur.get_children() if c.kind == _CK.COMPOUND_STMT), None)
+        if body is None:
+            return
+        for st in body.walk_preorder():  # outer blocks first: an inner block overrides
+            if st.kind != _CK.COMPOUND_STMT or st == body:
+                continue
+            kids = list(st.get_children())
+            if not kids or kids[-1].kind != _CK.RETURN_STMT:
+                continue
+            s0, e0 = st.extent.start, st.extent.end
+            for pos in exits:
+                if (s0.line, s0.column) <= pos <= (e0.line, e0.column):
+                    fi.scoped_exits[pos] = (e0.line, e0.column)
 
     def _written_params(self, cur) -> set[int]:
         """Parameters the function assigns, increments or takes the address of: their value inside the body is not
@@ -803,21 +843,81 @@ class _TUWalker:
             fi.lock_events.append((line, col, "enter"))
         elif callee in LOCK_EXIT:
             fi.lock_events.append((line, col, "exit"))
-        elif callee in LOCK_EXIT_AFTER_TAKE and any(e[2] == "enter" for e in fi.lock_events):
-            fi.lock_events.append((line, col, "exit"))
+        elif callee in LOCK_EXIT_AFTER_TAKE or callee in LOCK_EXIT_FROM_ISR:
+            # a give only when the function takes a lock somewhere; decided after the whole body was walked
+            # (the walk is not in source order), see _finish_lock_events
+            fi.lock_events.append((line, col, "exit?"))
+        elif callee in LOCK_ENTER_NULL_BUFFER and len(args) > 1 and _is_null(args[1]):
+            fi.lock_events.append((line, col, "enter"))
 
     @staticmethod
     def _compute_protection(fi: FunctionInfo) -> None:
+        _finish_lock_events(fi)
         if not fi.lock_events:
             return
-        events = sorted(fi.lock_events)
         for a in fi.accesses:
-            depth = 0
-            for (eline, ecol, kind) in events:
-                if (eline, ecol) > (a.line, a.column):
-                    break
-                depth = depth + 1 if kind == "enter" else max(0, depth - 1)
-            a.protected = depth > 0
+            a.protected = _locked_at(fi, a.line, a.column)
+
+
+def _finish_lock_events(fi: FunctionInfo) -> None:
+    """xQueueGenericSend (xSemaphoreGive) and xQueueGiveFromISR release a lock only in a function that takes one;
+    elsewhere they are queue sends."""
+    if any(k == "exit?" for _, _, k in fi.lock_events):
+        taken = any(k == "enter" for _, _, k in fi.lock_events)
+        fi.lock_events = [(ln, col, "exit" if k == "exit?" else k) for ln, col, k in fi.lock_events
+                          if k != "exit?" or taken]
+
+
+def _locked_at(fi: FunctionInfo, line: int, column: int) -> bool:
+    """True when a lock taken in *fi* is held at (line, column). A give in a block that returns ends the locked
+    region only inside that block."""
+    depth = 0
+    for (eline, ecol, kind) in sorted(fi.lock_events):
+        if (eline, ecol) > (line, column):
+            break
+        if kind == "enter":
+            depth += 1
+            continue
+        end = fi.scoped_exits.get((eline, ecol))
+        if end is not None and (line, column) > end:
+            continue
+        depth = max(0, depth - 1)
+    return depth > 0
+
+
+def _propagate_caller_locks(model: "CodeModel") -> int:
+    """Mark the accesses of a function protected when every call to it runs with a lock held: inside a locked region
+    of the caller, or from a function that is itself only called that way (Crazyflie console.c: consoleSendMessage()
+    is called only between xSemaphoreTake(synch) and xSemaphoreGive(synch)). A function whose address is taken,
+    or that has no resolved call at all (an entry point, a callback), is never marked. Returns the number marked."""
+    sites: dict[str, list[tuple[FunctionInfo, CallSite]]] = defaultdict(list)
+    for f in model.functions.values():
+        for c in f.calls:
+            if c.indirect:
+                for t in c.targets:
+                    k = model.resolve(f.file, t)
+                    if k is not None:
+                        sites[k].append((f, c))
+            else:
+                k = model.resolve(f.file, c.callee)
+                if k is not None:
+                    sites[k].append((f, c))
+    held: set[str] = set()
+    changed = True
+    while changed:
+        changed = False
+        for k, ss in sites.items():
+            f = model.functions.get(k)
+            if k in held or f is None or f.address_taken:
+                continue
+            if all(caller.key in held or (caller.key != k and _locked_at(caller, c.line, c.column))
+                   for caller, c in ss):
+                held.add(k)
+                changed = True
+    for k in held:
+        for a in model.functions[k].accesses:
+            a.protected = True
+    return len(held)
 
 
 def _bounded_map(ex, fn, items, window: int):
@@ -902,6 +1002,7 @@ def build_code_model(project: Project, jobs: int = 4, progress=None, cancel=None
                     c.targets = list(g.field_func_refs[c.table_field])
                 else:
                     c.targets = list(g.func_refs)
+    model.lock_held_functions = _propagate_caller_locks(model)
     # module reference graph
     for tu_file, headers in model.used_headers.items():
         src_mod = project.module_of(tu_file)

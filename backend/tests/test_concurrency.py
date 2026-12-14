@@ -207,3 +207,128 @@ void run(int e) { tab[e].init(); tab[e].deinit(); tab[e].update(1); }
     model = build_code_model(Project(root))
     targets = {c.table_field: sorted(c.targets) for c in model.functions["run"].calls}
     assert targets == {"init": ["a_init", "b_init"], "deinit": [], "update": ["a_update"]}
+
+
+@pytest.mark.parametrize("buffer, protected", [("((void *)0)", True), ("0", True), ("&s_item", False)])
+def test_semaphore_take_from_isr_protects_but_a_queue_receive_does_not(tmp_path: Path, buffer: str,
+                                                                       protected: bool) -> None:
+    """Crazyflie console.c: xSemaphoreTakeFromISR(synch, &w) is xQueueReceiveFromISR(synch, NULL, &w)."""
+    from esqa.core.codemodel import build_code_model
+    from esqa.core.project import Project
+
+    root = write_tree(tmp_path / "fw", {"Src/c.c": f"""
+typedef void *QueueHandle_t;
+int xQueueReceiveFromISR(QueueHandle_t q, void *buf, long *woken);
+int xQueueGiveFromISR(QueueHandle_t q, long *woken);
+static QueueHandle_t s_sync;
+static int s_item;
+static int s_size;
+void put_from_isr(void)
+{{
+    long w;
+    if (xQueueReceiveFromISR(s_sync, {buffer}, &w) == 1) {{
+        s_size++;
+        (void)xQueueGiveFromISR(s_sync, &w);
+    }}
+}}
+"""})
+    model = build_code_model(Project(root))
+    acc = [a for a in model.functions["put_from_isr"].accesses if a.var.endswith("s_size")]
+    assert acc and all(a.protected == protected for a in acc)
+
+
+@pytest.mark.parametrize("third_call, protected", [
+    ("", True),                                   # every call holds the lock
+    ("void unlocked(void) { send_msg(); }", False),  # one call does not
+    ("void (*cb)(void) = send_msg;", False),         # address taken: callers unknown
+])
+def test_function_called_only_under_a_lock_has_protected_accesses(tmp_path: Path, third_call: str,
+                                                                    protected: bool) -> None:
+    """Crazyflie console.c: consoleSendMessage() runs only between xSemaphoreTake(synch) and xSemaphoreGive()."""
+    from esqa.core.codemodel import build_code_model
+    from esqa.core.project import Project
+
+    root = write_tree(tmp_path / "fw", {"Src/c.c": f"""
+int xSemaphoreTake(void *s, unsigned t);
+int xSemaphoreGive(void *s);
+static void *s_sync;
+static int s_size;
+static void send_msg(void) {{ s_size = 0; }}
+static void helper(void) {{ send_msg(); }}
+void put(void) {{ if (xSemaphoreTake(s_sync, 10U) == 1) {{ s_size++; send_msg(); xSemaphoreGive(s_sync); }} }}
+void flush(void) {{ (void)xSemaphoreTake(s_sync, 10U); helper(); (void)xSemaphoreGive(s_sync); }}
+{third_call}
+"""})
+    model = build_code_model(Project(root))
+    (fn,) = [f for f in model.functions.values() if f.name == "send_msg"]
+    assert fn.accesses and all(a.protected == protected for a in fn.accesses)
+
+
+def test_semaphore_give_ends_the_locked_region_wherever_it_is_in_the_body(tmp_path: Path) -> None:
+    """xSemaphoreGive expands to xQueueGenericSend, a give only in a function that takes a lock. The body is not
+    walked in source order: a give nested after a take in another block was dropped, so every access after it
+    looked protected (Crazyflie usddeck.c: usdRecordWriteError(openStatus) after xSemaphoreGive(logFileMutex))."""
+    from esqa.core.codemodel import build_code_model
+    from esqa.core.project import Project
+
+    root = write_tree(tmp_path / "fw", {"Src/c.c": """
+int xQueueSemaphoreTake(void *s, unsigned t);
+int xQueueGenericSend(void *q, const void *p, unsigned t, int pos);
+static void *s_mutex;
+static int s_a, s_b, s_c;
+void writer(int ok)
+{
+    (void)xQueueSemaphoreTake(s_mutex, 10U);
+    if (ok) {
+        s_a = 1;
+        { (void)xQueueGenericSend(s_mutex, 0, 0U, 0); }
+    } else {
+        s_b = 1;
+    }
+    s_c = 1;
+}
+void sender(void) { (void)xQueueGenericSend(s_mutex, &s_a, 0U, 0); s_a = 2; }
+"""})
+    model = build_code_model(Project(root))
+    prot = {a.var.rsplit("@", 1)[-1]: a.protected for a in model.functions["writer"].accesses
+            if a.kind == "write"}
+    assert prot["s_a"] is True and prot["s_c"] is False
+    # a queue send in a function that takes no lock is not a give
+    assert not model.functions["sender"].lock_events
+
+
+def test_give_before_an_early_return_does_not_end_the_locked_region_after_the_block(tmp_path: Path) -> None:
+    """Crazyflie usddeck.c usddeckWriteEventData(): take; if (!enabled) { give; return; } ++stats; give."""
+    from esqa.core.codemodel import build_code_model
+    from esqa.core.project import Project
+
+    root = write_tree(tmp_path / "fw", {"Src/c.c": """
+int xQueueSemaphoreTake(void *s, unsigned t);
+int xQueueGenericSend(void *q, const void *p, unsigned t, int pos);
+static void *s_mutex;
+static int s_enabled, s_count, s_late;
+void producer(void)
+{
+    (void)xQueueSemaphoreTake(s_mutex, 10U);
+    if (!s_enabled) {
+        (void)xQueueGenericSend(s_mutex, 0, 0U, 0);
+        return;
+    }
+    ++s_count;
+    (void)xQueueGenericSend(s_mutex, 0, 0U, 0);
+}
+void conditional_give(int f)
+{
+    (void)xQueueSemaphoreTake(s_mutex, 10U);
+    if (f) {
+        (void)xQueueGenericSend(s_mutex, 0, 0U, 0);
+    }
+    s_late = 1;
+}
+"""})
+    model = build_code_model(Project(root))
+    count = [a for a in model.functions["producer"].accesses if a.var.endswith("s_count")]
+    assert count and all(a.protected for a in count)
+    # without a return the give may have run: the access after the block is not protected
+    late = [a for a in model.functions["conditional_give"].accesses if a.var.endswith("s_late")]
+    assert late and not any(a.protected for a in late)

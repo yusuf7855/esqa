@@ -502,6 +502,15 @@ Aşağıdaki bulgular kaynak kod okunarak doğrulanmıştır. Satır numaraları
 | Kriptografik yazmaç kodu (25 eşleşme) | gitleaks `generic-api-key` | `CRYP_KeyInitStruct->CRYP_Key1Left` gibi C tanımlayıcıları "anahtar" olarak eşleşiyordu | esqa'da kalıcı düzeltme: C tanımlayıcısına/üye erişimine işaret eden genel eşleşmeler elenir (raporda sayısıyla not edilir) |
 | `ledShowFaultPattern` → `ledSetForce` → `syslinkSendPacket` ISR zinciri | `esqa:conc.isr-unsafe-call` | `ledShowFaultPattern` yalnız `LED_GREEN_L/R`, `LED_RED_L/R` ve `LED_BLUE_L`'yi kullanır; `ledSetForce` içindeki `syslinkSendPacket` dalı yalnız `LED_BLUE_NRF` için alınır | esqa'da kalıcı düzeltme: kesme yolunda sabit argümanlar `if (param == C)` koşullarına taşınır (`docs/03` §8.5); 7 ISR bulgusu ve aynı yoldan gelen 5 orta önemli eşzamanlılık bulgusu kalktı, yüksek önemli bulgu 104 → 97 |
 | `sensfusion6.c` `qw`…`qz`, `integralFB*` (7 yüksek, 8 orta) | `esqa:conc.task-task-race` | `systemTask`'ın yolu `estimatorFunctions[e].deinit()` çağrısından geçer; bu üye her satırda `NOT_IMPLEMENTED` (`NULL`), `.update` fonksiyonları yalnız `stabilizerTask`'ta çalışır | esqa'da kalıcı düzeltme: tablo üyesi üzerinden çağrı yalnız o üyenin fonksiyonlarına çözülür (`docs/03` §8.5); yüksek önemli bulgu 97 → 90 |
+| `console.c:495` `messageToPrint` (yüksek) ve `console.c:155` | `esqa:conc.task-task-race` | `consolePutcharFromISR` erişimi `xSemaphoreTakeFromISR(synch)` ile korur; `consoleSendMessage` yalnız `synch` alınmışken çağrılır | esqa'da kalıcı düzeltme: `xSemaphoreTakeFromISR`/`GiveFromISR` kilit sayılır, her çağrısı kilit altında olan fonksiyonun erişimleri korumalıdır (`docs/03` §13). Aynı yayılımla `log.c` (`logTOCProcess`, `logCreateBlockV2` yalnız `logTask`'ta `logLock` altında), `ledseq.c` (`updateActive` yalnız `ledseqMutex` altında), `cfassert.c` (`storeAssertFileData` `portDISABLE_INTERRUPTS()` sonrası) ve `usddeck.c:498` (erken `return` öncesi bırakma) bulguları kalktı; yüksek önemli bulgu 90 → 89 |
+| `mem.c:89` `nrOfHandlers` | `esqa:conc.task-task-race` | Kayıtlar `deckInit` sırasında, `memTask` oluşturulmadan (`crtpMemInit`) önce yapılır; çağıranlardan `deckctrl_getNextDeck` ve `owBackendGetNextDeck` linker bölümündeki sürücü tablosu üzerinden çağrıldığı için esqa onları başlatma kodu olarak tanımaz | Triage önerisi: yanlış pozitif |
+
+Kilit modelindeki bir hata da bu sırada düzeltildi: `xSemaphoreGive` (`xQueueGenericSend`) yalnız fonksiyon gövdesinde
+**daha önce gezilen** bir alma varsa bırakma sayılıyordu. Gövde kaynak sırasıyla gezilmediği için iç bloklardaki bazı
+bırakmalar kayboluyor ve sonraki erişimler korumalı görünüyordu. Düzeltmeden sonra önceden gizli kalan gerçek bulgular
+ortaya çıktı: `crtp_commander_high_level.c:360-362` (`stabilizerTask` `pos`/`vel`/`yaw`'ı `lockTraj` dışında yazar,
+diğer görevler kilit altında okur), `crtp_commander_high_level.c:946` (`isBlocked`) ve `log.c:491` (zamanlayıcı geri
+çağrısı `logBlockTimed`, `logLock`'u bıraktıktan sonra `logReset()` ile `logBlocks`'u siler).
 
 ### B.11 Araçların bulamadığı bir hata
 

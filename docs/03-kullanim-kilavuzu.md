@@ -769,7 +769,13 @@ hepsi geçtiyse **uyumlu**; hiçbir kontrol değerlendirilemediyse **değerlendi
 * İşlev işaretçileri ve dolaylı çağrılar çağrı grafiğinde çözümlenemeyebilir; bu durumda en kötü stack yolu
   *bilinmiyor* olarak işaretlenir ve `stack.options.external_stack` ile elle tanımlanabilir.
 * Eşzamanlılık analizi sezgiseldir (FreeRTOS API'leri ve kesme işleyici adlandırma kuralları); kilitleme sırasını veya
-  bellek modelini tam doğrulamaz.
+  bellek modelini tam doğrulamaz. Bir erişimin kilit altında olup olmadığı fonksiyon içinde kaynak sırasıyla
+  belirlenir: `xSemaphoreTake`/`xSemaphoreTakeFromISR` (tampon argümanı `NULL` olan `xQueueReceiveFromISR`),
+  kritik bölge ve kesme kapatma girişleri bölgeyi açar; `xSemaphoreGive`/`xSemaphoreGiveFromISR` (kilit alan bir
+  fonksiyonda `xQueueGenericSend`/`xQueueGiveFromISR`) kapatır. `return` ile biten bir bloktaki bırakma
+  (`if (!ok) { give(m); return; }`) yalnız o bloğu etkiler. Her çağrısı kilit altında yapılan ve adresi alınmayan
+  bir fonksiyonun erişimleri de korumalı sayılır (çağırana yayılım). Koşula bağlı alma/bırakma yollarını ayrı ayrı
+  izlemez: koşullu bir dalda bırakılan kilit, o bloktan sonrası için bırakılmış kabul edilir.
 * Bağımlılık zafiyet veritabanı esqa ile birlikte gelen seçilmiş bir listedir; güncel tarama için `online: true`
   (OSV.dev) veya kurum veritabanı (`extra_db`) kullanılmalıdır.
 * CPU zamanlaması statik olarak kesin hesaplanmaz (bkz. bölüm 5).
