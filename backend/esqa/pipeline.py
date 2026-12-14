@@ -51,6 +51,9 @@ class RunOptions:
     project_id: str | None = None
     run_id: str | None = None
     progress: ProgressFn | None = None
+    # structured analyzer state changes for live progress views: {"name", "title", "state", ...}
+    # with state pending | running | done | failed | unavailable | skipped
+    on_step: Callable[[dict], None] | None = None
     cancel_event: threading.Event | None = None
     # SARIF files of external tools (CodeQL, ...) given by the operator (CLI --sarif); unlike
     # paths in esqa.yml they may lie outside the project. Not handed to baseline runs.
@@ -148,6 +151,16 @@ class Pipeline:
             except Exception:  # noqa: BLE001 - a broken listener must not stop the analysis
                 pass
 
+    def _step(self, cls_or_name, state: str, **extra) -> None:
+        if not self.opts.on_step:
+            return
+        name = cls_or_name if isinstance(cls_or_name, str) else cls_or_name.name
+        title = name if isinstance(cls_or_name, str) else (cls_or_name.title or name)
+        try:
+            self.opts.on_step({"name": name, "title": title, "state": state, **extra})
+        except Exception:  # noqa: BLE001 - a broken listener must not stop the analysis
+            pass
+
     def _analyzer_progress(self, stage: str, pct: float, msg: str) -> None:
         with self._progress_lock:
             self._stage_pct[stage] = max(self._stage_pct.get(stage, 0.0), min(1.0, pct))
@@ -213,7 +226,8 @@ class Pipeline:
         result.finished_at = datetime.now(timezone.utc)
         result.duration_s = round(time.monotonic() - t0, 2)
         result.log = list(ctx._log)
-        self._emit("done", 1.0, result.status)
+        self._emit("done", 1.0, {"completed": "analiz tamamlandı", "cancelled": "analiz iptal edildi"}.get(
+            result.status, f"analiz başarısız: {result.error}"))
         return result
 
     @staticmethod
@@ -229,6 +243,7 @@ class Pipeline:
             st = tool_status_for(reg[name], enabled=False)
             st.notes.append(reason)
             statuses[name] = st
+            self._step(reg[name], "skipped", reason=reason)
         findings: list[Finding] = []
         metrics: dict = {}
         runnable: list[type[Analyzer]] = []
@@ -238,8 +253,10 @@ class Pipeline:
             if not st.available:
                 st.notes.append(f"{cls.name}: araç bulunamadı, atlandı")
                 ctx.log(f"{cls.name}: {st.error}")
+                self._step(cls, "unavailable", reason=st.error)
             else:
                 runnable.append(cls)
+                self._step(cls, "pending")
         self._total_weight = float(max(1, len(runnable)))
         names = {c.name for c in runnable}
         deps = {c.name: {d for d in (*c.requires, *c.after) if d in names} for c in runnable}
@@ -263,8 +280,10 @@ class Pipeline:
                         statuses[name].error = f"bağımlı analizör başarısız: {', '.join(hard_failed)}"
                         failed.add(name)
                         finished.add(name)
+                        self._step(cls, "failed", error=statuses[name].error)
                         continue
                     self._analyzer_progress(name, 0.0, f"{cls.title or name} başlatıldı")
+                    self._step(cls, "running")
                     running[pool.submit(self._run_one, ctx, cls)] = name
                 if not running:
                     if pending:  # unsatisfiable (should not happen after planning)
@@ -299,6 +318,8 @@ class Pipeline:
                         self._stage_pct.pop(name, None)
                         self._done_weight += 1.0
                     self._analyzer_progress(name, 0.0, f"{name} tamamlandı ({st.findings} bulgu, {st.duration_s}s)")
+                    self._step(reg[name], "failed" if err else "done", findings=st.findings, duration_s=st.duration_s,
+                               error=err)
                     ctx.log(f"{name}: {st.findings} bulgu, {st.duration_s}s")
         # option toggles shown as tool rows for transparency
         for opt, parent in _OPTION_TOGGLES.items():

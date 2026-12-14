@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, subscribeRun, type JobEvent } from "./api";
+import { api, subscribeRun, type JobEvent, type JobMessage, type JobStep } from "./api";
 
 export function useProjectId(): string {
   const { pid } = useParams();
@@ -59,6 +59,14 @@ export interface LiveJob {
   score?: number;
   grade?: string;
   gate?: boolean;
+  /** analyzer states in plan order */
+  steps: JobStep[];
+  /** latest messages, oldest first, with seconds since the start */
+  recent: JobMessage[];
+  /** seconds since the analysis started, as of the last event */
+  elapsed: number;
+  /** local clock time of the last event, to keep the elapsed counter running between events */
+  at: number;
 }
 
 /** Follow an active analysis via SSE and refresh cached queries when it finishes. */
@@ -70,7 +78,7 @@ export function useLiveJob(projectId: string, runId: string | null | undefined):
       setJob(null);
       return;
     }
-    setJob({ runId, progress: 0, stage: "queued", message: "kuyrukta", status: "queued", done: false });
+    setJob({ runId, progress: 0, stage: "queued", message: "kuyrukta", status: "queued", done: false, steps: [], recent: [], elapsed: 0, at: Date.now() });
     const stop = subscribeRun(runId, (ev: JobEvent) => {
       if (ev.type === "error") return;
       setJob((prev) => ({
@@ -80,9 +88,13 @@ export function useLiveJob(projectId: string, runId: string | null | undefined):
         message: (ev.message as string) ?? prev?.message ?? "",
         status: (ev.status as string) ?? prev?.status ?? "running",
         done: ev.type === "done",
-        score: ev.score as number | undefined,
-        grade: ev.grade as string | undefined,
-        gate: ev.gate as boolean | undefined,
+        score: (ev.score as number | undefined) ?? prev?.score,
+        grade: (ev.grade as string | undefined) ?? prev?.grade,
+        gate: (ev.gate as boolean | undefined) ?? prev?.gate,
+        steps: ev.steps ?? prev?.steps ?? [],
+        recent: ev.recent ?? prev?.recent ?? [],
+        elapsed: typeof ev.elapsed_s === "number" ? ev.elapsed_s : prev?.elapsed ?? 0,
+        at: Date.now(),
       }));
       if (ev.type === "done") {
         qc.invalidateQueries({ queryKey: ["project", projectId] });

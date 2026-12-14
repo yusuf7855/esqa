@@ -22,7 +22,7 @@ function ConfigEditor() {
       actions={<button className="btn-primary" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>
         {save.isPending ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}Kaydet</button>}>
       <textarea spellCheck={false} className="input mono min-h-[460px] text-[12.5px] leading-relaxed" value={text} onChange={(e) => setText(e.target.value)}
-        placeholder={"# esqa init komutuyla şablon üretebilirsiniz\nname: AWDTMS\ntarget:\n  mcu: STM32F767ZI\n  cpu: cortex-m7\n"} />
+        placeholder={"# esqa init komutuyla şablon üretebilirsiniz\nname: motor-kontrol\ntarget:\n  mcu: STM32F767ZI\n  cpu: cortex-m7\n"} />
       <div className="mt-2 space-y-2">
         {save.isError && <Notice tone="bad">{save.error instanceof ApiError ? save.error.message : String(save.error)}</Notice>}
         {save.isSuccess && !dirty && <Notice tone="ok">Kaydedildi; bir sonraki analizde kullanılacak.</Notice>}

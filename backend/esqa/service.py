@@ -15,6 +15,7 @@ import tempfile
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Callable
 
 from .config import ProjectConfig, find_config_file, load_config
 from .core.postprocess import apply_triage
@@ -174,15 +175,17 @@ def baseline_from_git(project: Project, ref: str, *, run_build: bool = True, job
 
 
 def analyze(req: AnalysisRequest, store: Store | None = None, progress: ProgressFn | None = None,
-            cancel_event: threading.Event | None = None) -> tuple[RunResult, GateResult]:
+            cancel_event: threading.Event | None = None,
+            on_step: Callable[[dict], None] | None = None) -> tuple[RunResult, GateResult]:
     project = load_project(req.root, req.config_path)
     pid = project_id_for(store, project, req.project_id)
     default_branch = None
     triage = manual = None
     if store is not None:
         existing = store.get_project(pid)
-        store.upsert_project(pid, project.config.name or project.root.name, str(project.root),
-                             description=project.config.description)
+        # a name given when the project was registered (UI/API) wins over esqa.yml's
+        store.upsert_project(pid, existing.name if existing else (project.config.name or project.root.name),
+                             str(project.root), description=project.config.description)
         default_branch = existing.default_branch if existing else None
         triage = store.triage_map(pid)
         manual = store.manual_reviews(pid)
@@ -209,7 +212,7 @@ def analyze(req: AnalysisRequest, store: Store | None = None, progress: Progress
     opts = RunOptions(only=req.only, skip=list(req.skip or []), run_build=req.run_build, baseline=baseline,
                       build_skip_reason=req.build_skip_reason or "build disabled for this run",
                       triage=triage, manual_reviews=manual, project_id=pid, run_id=req.run_id, progress=main_progress,
-                      cancel_event=cancel_event, work_dir=project.root / ".esqa" / "work",
+                      on_step=on_step, cancel_event=cancel_event, work_dir=project.root / ".esqa" / "work",
                       sarif_files=[Path(p).resolve() for p in req.sarif_files])
     if req.jobs:
         opts.jobs = req.jobs

@@ -15,12 +15,20 @@ function AddProject({ onDone }: { onDone: () => void }) {
   const [repo, setRepo] = useState("");
   const [branch, setBranch] = useState("main");
   const [name, setName] = useState("");
+  const [analyse, setAnalyse] = useState(true);
+  const [build, setBuild] = useState(false);
   const m = useMutation({
-    mutationFn: () => api.createProject(mode === "path"
-      ? { path, name: name || undefined }
-      : { repo_url: repo, default_branch: branch || undefined, name: name || undefined }),
+    mutationFn: async () => {
+      const p = await api.createProject(mode === "path"
+        ? { path, name: name || undefined }
+        // with an analysis to follow, the clone runs inside it so that its progress is visible
+        : { repo_url: repo, default_branch: branch || undefined, name: name || undefined, defer_clone: analyse });
+      if (analyse) await api.startRun(p.id, { baseline: "auto", build: mode === "path" ? true : build });
+      return p;
+    },
     onSuccess: (p) => {
       qc.invalidateQueries({ queryKey: ["projects"] });
+      qc.invalidateQueries({ queryKey: ["project", p.id] });
       onDone();
       navigate(`/p/${p.id}/overview`);
     },
@@ -35,13 +43,13 @@ function AddProject({ onDone }: { onDone: () => void }) {
         {mode === "path" ? (
           <div className="md:col-span-2">
             <label className="label">Proje kök dizini (sunucu üzerinde)</label>
-            <input className="input mono" value={path} onChange={(e) => setPath(e.target.value)} placeholder="/home/ci/awdtms-firmware" />
+            <input className="input mono" value={path} onChange={(e) => setPath(e.target.value)} placeholder="/srv/firmware/proje" />
           </div>
         ) : (
           <>
             <div>
               <label className="label">Depo URL'si</label>
-              <input className="input mono" value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="https://gitlab.example.com/fw/awdtms.git" />
+              <input className="input mono" value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="https://github.com/kurum/firmware.git" />
             </div>
             <div>
               <label className="label">Varsayılan dal</label>
@@ -51,17 +59,34 @@ function AddProject({ onDone }: { onDone: () => void }) {
         )}
         <div>
           <label className="label">Görünen ad (isteğe bağlı)</label>
-          <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="AWDTMS" />
+          <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Motor kontrol kartı" />
         </div>
       </div>
+      <div className="mt-3 space-y-1.5 text-[13px] text-ink-2">
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={analyse} onChange={(e) => setAnalyse(e.target.checked)} />
+          Ekledikten sonra analizi başlat (ilerleme proje sayfasında canlı görünür)
+        </label>
+        {mode === "repo" && analyse && (
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={build} onChange={(e) => setBuild(e.target.checked)} />
+            Depodaki derleme komutunu çalıştır (bellek ve stack analizi için; yalnızca güvendiğiniz depolarda)
+          </label>
+        )}
+      </div>
       <p className="mt-3 text-[12px] text-muted">
-        Dizinde <span className="mono">esqa.yml</span> yoksa varsayılan yapılandırma kullanılır; Ayarlar sayfasından ya da
+        {mode === "repo"
+          ? <>Depo adresi ve dal önce <span className="mono">git ls-remote</span> ile denetlenir; klonlama ilk analizin “Hazırlık” adımında yapılır.
+            Özel depolar için sunucunun git kimlik bilgisi (SSH anahtarı ya da kimlik bilgisi yardımcısı) tanımlı olmalıdır; şifre sorulmaz. </>
+          : <>Dizin, sunucunun <span className="mono">ESQA_ALLOWED_ROOTS</span> ile izin verdiği bir klasörün altında olmalıdır. </>}
+        Projede <span className="mono">esqa.yml</span> yoksa varsayılan yapılandırma kullanılır; Ayarlar sayfasından ya da
         <span className="mono"> esqa init</span> komutuyla oluşturabilirsiniz.
       </p>
       {m.isError && <div className="mt-2 text-[12.5px] text-bad">{m.error instanceof ApiError ? m.error.message : String(m.error)}</div>}
       <div className="mt-3 flex gap-2">
         <button className="btn-primary" disabled={m.isPending || (mode === "path" ? !path : !repo)} onClick={() => m.mutate()}>
-          {m.isPending ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} Ekle
+          {m.isPending ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
+          {m.isPending ? (mode === "repo" ? "Depo denetleniyor…" : "Ekleniyor…") : analyse ? "Ekle ve analiz et" : "Ekle"}
         </button>
         <button className="btn" onClick={onDone}>Vazgeç</button>
       </div>

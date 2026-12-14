@@ -45,7 +45,7 @@ from ..pipeline import slugify
 from ..service import AnalysisRequest, refresh_run
 from ..standards.compliance import load_catalog
 from ..storage.db import Store, default_data_dir
-from .jobs import JobManager, checkout_revision, valid_ref
+from .jobs import JobManager, checkout_revision, remote_check, valid_ref
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 SOURCE_EXTS = {".c", ".h", ".cpp", ".hpp", ".cc", ".hh", ".cxx", ".hxx", ".s", ".S", ".ld", ".mk", ".txt", ".yml",
@@ -62,6 +62,9 @@ class ProjectIn(BaseModel):
     repo_url: str | None = None
     default_branch: str | None = None
     description: str | None = None
+    # clone in the first analysis (its progress is shown) instead of during this request; the
+    # repository and branch are still checked with git ls-remote
+    defer_clone: bool = False
 
 
 class ProjectPatch(BaseModel):
@@ -243,6 +246,18 @@ def create_app() -> FastAPI:
                 raise HTTPException(422, "invalid branch name")
             pid = slugify(body.id or body.name or Path(body.repo_url.rstrip("/")).stem)
             root = st.workspace / pid
+            existing = st.store.get_project(pid)
+            if existing is not None and Path(existing.root_path) != root:
+                raise HTTPException(409, f"project id '{pid}' already exists")
+            if body.defer_clone and not (root / ".git").is_dir():
+                try:
+                    remote_check(body.repo_url, body.default_branch)
+                except RuntimeError as exc:
+                    raise HTTPException(422, str(exc)) from exc
+                p = st.store.upsert_project(pid, body.name or Path(body.repo_url.rstrip("/")).stem, str(root),
+                                            description=body.description, repo_url=body.repo_url,
+                                            default_branch=body.default_branch)
+                return _project_out(p)
             try:
                 checkout_revision(root, body.repo_url, body.default_branch)
             except RuntimeError as exc:
@@ -286,6 +301,9 @@ def create_app() -> FastAPI:
     def get_config(pid: str) -> dict:
         p = _get_project(pid)
         root = Path(p.root_path)
+        if not root.is_dir():  # a repository project before its first analysis (clone deferred)
+            return {"path": None, "content": "", "effective": ProjectConfig().model_dump(mode="json"),
+                    "pending_clone": True}
         path = find_config_file(root)
         content = path.read_text(encoding="utf-8") if path else ""
         effective = load_config(root).model_dump(mode="json")

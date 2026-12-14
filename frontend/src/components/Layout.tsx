@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -6,7 +6,8 @@ import {
   History, LayoutDashboard, ListChecks, Loader2, Play, Settings, ShieldAlert, ShieldCheck, Square, X,
 } from "lucide-react";
 import { api, ApiError } from "../lib/api";
-import { useLiveJob, useProject, useProjectId, useRun, useRunLink } from "../lib/hooks";
+import { useLiveJob, useProject, useProjectId, useRun, useRunLink, type LiveJob } from "../lib/hooks";
+import { AnalysisProgress } from "./AnalysisProgress";
 import { RUN_STATUS_TR, gradeColor, relative, shortDate } from "../lib/format";
 
 const NAV: Array<{ to: string; label: string; icon: ReactNode }> = [
@@ -121,6 +122,53 @@ function ReportMenu() {
   );
 }
 
+/** The analysis followed on this project's pages: started here or already running on the server. */
+interface RunJobState {
+  job: LiveJob | null;
+  startedId: string | null;
+  setStartedId: (id: string | null) => void;
+  hidden: boolean;
+  setHidden: (v: boolean) => void;
+}
+
+const RunJobContext = createContext<RunJobState | null>(null);
+
+function useRunJob(): RunJobState {
+  const v = useContext(RunJobContext);
+  if (!v) throw new Error("RunJobContext missing");
+  return v;
+}
+
+function RunJobProvider({ children }: { children: ReactNode }) {
+  const pid = useProjectId();
+  const project = useProject();
+  const activeId = project.data?.current_run?.id ?? null;
+  const [startedId, setStarted] = useState<string | null>(null);
+  // a run found running on the server (started elsewhere, or before a reload) stays followed after it
+  // finishes, so its result is shown until the user closes the panel
+  const [followId, setFollowId] = useState<string | null>(null);
+  const [hidden, setHidden] = useState(false);
+  useEffect(() => { if (activeId) setFollowId(activeId); }, [activeId]);
+  useEffect(() => { setStarted(null); setFollowId(null); }, [pid]);
+  useEffect(() => { setHidden(false); }, [startedId, followId]);
+  const job = useLiveJob(pid, startedId ?? followId);
+  const setStartedId = (id: string | null) => {
+    setStarted(id);
+    if (id === null) setFollowId(null);
+  };
+  return <RunJobContext.Provider value={{ job, startedId, setStartedId, hidden, setHidden }}>{children}</RunJobContext.Provider>;
+}
+
+function RunPanel() {
+  const { job, setStartedId, hidden, setHidden } = useRunJob();
+  const cancel = useMutation({ mutationFn: (id: string) => api.cancelRun(id) });
+  if (!job || hidden) return null;
+  return (
+    <AnalysisProgress job={job} cancelling={cancel.isPending} onCancel={() => cancel.mutate(job.runId)}
+      onClose={() => { setStartedId(null); setHidden(true); }} />
+  );
+}
+
 function RunButton() {
   const pid = useProjectId();
   const project = useProject();
@@ -129,16 +177,16 @@ function RunButton() {
   const location = useLocation();
   const [open, setOpen] = useState(false);
   const [baseline, setBaseline] = useState("auto");
-  const [build, setBuild] = useState(true);
+  const [build, setBuild] = useState<boolean | null>(null);
   const [ref, setRef] = useState("");
   const [err, setErr] = useState<string | null>(null);
-  const activeId = project.data?.current_run?.id ?? null;
-  const [startedId, setStartedId] = useState<string | null>(null);
-  const job = useLiveJob(pid, startedId ?? activeId);
+  const { job, startedId, setStartedId, setHidden } = useRunJob();
   const running = !!job && !job.done;
+  // a cloned repository is downloaded code: its build command runs only when asked for (docs/03 §5)
+  const buildOn = build ?? !project.data?.repo_url;
 
   const start = useMutation({
-    mutationFn: () => api.startRun(pid, { baseline, build, ref: ref || undefined }),
+    mutationFn: () => api.startRun(pid, { baseline, build: buildOn, ref: ref || undefined }),
     onSuccess: (j) => {
       setStartedId(j.run_id);
       setOpen(false);
@@ -163,7 +211,8 @@ function RunButton() {
   return (
     <div className="relative flex items-center gap-2">
       {job && (
-        <div className="flex min-w-[220px] max-w-[340px] flex-col gap-1">
+        <button type="button" className="flex min-w-[220px] max-w-[340px] flex-col gap-1 text-left" title="Ayrıntılı ilerlemeyi göster"
+          onClick={() => setHidden(false)}>
           <div className="flex items-center justify-between gap-2 text-[11.5px]">
             <span className="truncate text-ink-2" title={job.message}>
               {job.done ? (job.status === "completed" ? `Tamamlandı · ${job.score?.toFixed(1) ?? ""} ${job.grade ?? ""}` : RUN_STATUS_TR[job.status] ?? job.status) : job.message || job.stage}
@@ -174,9 +223,9 @@ function RunButton() {
             <div className="h-full rounded-full bg-accent transition-[width] duration-300"
               style={{ width: `${Math.max(2, job.progress * 100)}%`, background: job.done ? (job.status === "completed" ? "#3fb950" : "#dc3c3d") : undefined }} />
           </div>
-        </div>
+        </button>
       )}
-      {job?.done && <button className="btn-ghost" title="Kapat" onClick={() => setStartedId(null)}><X size={14} /></button>}
+      {job?.done && <button className="btn-ghost" title="Kapat" onClick={() => { setStartedId(null); setHidden(true); }}><X size={14} /></button>}
       {running ? (
         <button className="btn" onClick={() => cancel.mutate(job!.runId)} disabled={cancel.isPending}>
           <Square size={14} /> Durdur
@@ -210,9 +259,15 @@ function RunButton() {
             </div>
           )}
           <label className="flex items-center gap-2 text-[13px] text-ink-2">
-            <input type="checkbox" checked={build} onChange={(e) => setBuild(e.target.checked)} />
+            <input type="checkbox" checked={buildOn} onChange={(e) => setBuild(e.target.checked)} />
             Projeyi derle (bellek/yığın analizi için ELF gerekir)
           </label>
+          {project.data?.repo_url && (
+            <p className="text-[11.5px] text-muted">
+              Klonlanan depoda derleme kapalı başlar: derleme komutu depodaki <span className="mono">esqa.yml</span>'den gelir ve sunucuda
+              kod çalıştırır. Depoya güveniyorsanız açın.
+            </p>
+          )}
           {err && <div className="text-[12px] text-bad">{err}</div>}
           <button className="btn-primary w-full justify-center" onClick={() => start.mutate()} disabled={start.isPending}>
             <Play size={15} /> Başlat
@@ -261,14 +316,17 @@ function Topbar() {
 
 export function ProjectLayout() {
   return (
-    <div className="flex min-h-screen">
-      <Sidebar />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <Topbar />
-        <main className="mx-auto w-full max-w-[1600px] flex-1 px-6 py-5">
-          <Outlet />
-        </main>
+    <RunJobProvider>
+      <div className="flex min-h-screen">
+        <Sidebar />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <Topbar />
+          <main className="mx-auto w-full max-w-[1600px] flex-1 px-6 py-5">
+            <RunPanel />
+            <Outlet />
+          </main>
+        </div>
       </div>
-    </div>
+    </RunJobProvider>
   );
 }

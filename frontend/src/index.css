@@ -143,3 +143,18 @@ body {
     display: none !important;
   }
 }
+
+/* moving stripe on the progress bar while the length of the current step is unknown (clone, preparation) */
+.progress-indeterminate {
+  background: linear-gradient(90deg, transparent 0%, rgba(51, 140, 237, 0.55) 50%, transparent 100%);
+  background-size: 40% 100%;
+  background-repeat: no-repeat;
+  animation: progress-slide 1.4s ease-in-out infinite;
+}
+@keyframes progress-slide {
+  from { background-position: -40% 0; }
+  to { background-position: 140% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .progress-indeterminate { animation: none; background-position: 50% 0; }
+}

@@ -325,6 +325,22 @@ export interface CompareResult {
   fixed_count: number;
 }
 
+export interface JobStep {
+  name: string;
+  title: string;
+  state: "pending" | "running" | "done" | "failed" | "unavailable" | "skipped" | string;
+  findings?: number;
+  duration_s?: number;
+  error?: string;
+  reason?: string;
+}
+
+export interface JobMessage {
+  t: number;
+  stage: string;
+  message: string;
+}
+
 export interface JobEvent {
   type: "progress" | "log" | "stage" | "done" | "error" | string;
   run_id: string;
@@ -332,6 +348,9 @@ export interface JobEvent {
   stage?: string;
   message?: string;
   status?: string;
+  elapsed_s?: number;
+  steps?: JobStep[];
+  recent?: JobMessage[];
   [k: string]: unknown;
 }
 
@@ -399,12 +418,12 @@ export const api = {
 
   projects: () => request<Project[]>("GET", "/api/projects"),
   project: (pid: string) => request<Project>("GET", `/api/projects/${pid}`),
-  createProject: (body: { id?: string; name?: string; path?: string; repo_url?: string; default_branch?: string; description?: string }) =>
+  createProject: (body: { id?: string; name?: string; path?: string; repo_url?: string; default_branch?: string; description?: string; defer_clone?: boolean }) =>
     request<Project>("POST", "/api/projects", body),
   updateProject: (pid: string, body: { name?: string; description?: string | null; repo_url?: string | null; default_branch?: string | null }) =>
     request<Project>("PATCH", `/api/projects/${pid}`, body),
   deleteProject: (pid: string) => request<void>("DELETE", `/api/projects/${pid}`),
-  config: (pid: string) => request<{ path: string | null; content: string; effective: Record<string, unknown> }>("GET", `/api/projects/${pid}/config`),
+  config: (pid: string) => request<{ path: string | null; content: string; effective: Record<string, unknown>; pending_clone?: boolean }>("GET", `/api/projects/${pid}/config`),
   saveConfig: (pid: string, content: string) => request<{ path: string; saved: boolean }>("PUT", `/api/projects/${pid}/config`, { content }),
   trend: (pid: string, limit = 30, branch?: string) => request<TrendPoint[]>("GET", `/api/projects/${pid}/trend${qs({ limit, branch })}`),
 

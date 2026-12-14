@@ -343,3 +343,67 @@ def test_config_edit_refused_for_tracked_file_in_managed_clone(client: TestClien
     content = client.get(f"/api/projects/{pid}/config").json()["content"]
     r = client.put(f"/api/projects/{pid}/config", json={"content": content + "thresholds:\n  ccn_error: 15\n"})
     assert r.status_code == 409 and "commit" in r.json()["detail"]
+
+
+def test_repository_project_clones_in_its_first_analysis_with_live_steps(client: TestClient, git_project: Path) -> None:
+    """defer_clone: the request only checks the remote; the clone is a visible step of the first run."""
+    r = client.post("/api/projects", json={"repo_url": str(git_project), "name": "Lazy", "default_branch": "nope",
+                                           "defer_clone": True})
+    assert r.status_code == 422 and "nope" in r.json()["detail"]
+    r = client.post("/api/projects", json={"repo_url": str(git_project.parent / "missing"), "name": "Gone",
+                                           "defer_clone": True})
+    assert r.status_code == 422 and "erişilemedi" in r.json()["detail"]
+
+    r = client.post("/api/projects", json={"repo_url": str(git_project), "name": "Lazy", "default_branch": "main",
+                                           "defer_clone": True})
+    assert r.status_code == 201, r.text
+    p = r.json()
+    assert not Path(p["root_path"]).exists()  # nothing cloned yet
+    assert client.get(f"/api/projects/{p['id']}/config").json()["pending_clone"] is True
+
+    run_id = client.post(f"/api/projects/{p['id']}/runs",
+                         json={"only": FAST_ANALYZERS, "build": False}).json()["run_id"]
+    done = _wait(client, run_id)
+    assert done["row"]["status"] == "completed", done["row"]["error"]
+    assert (Path(p["root_path"]) / ".git").is_dir()
+
+    job = client.app.state.esqa.jobs.jobs[run_id]
+    assert any(e["stage"] == "checkout" and "klonlanıyor" in e["message"] for e in job.events)
+    snap = job.snapshot()
+    states = {s["name"]: s for s in snap["steps"]}
+    assert set(FAST_ANALYZERS) <= set(states)
+    for name in FAST_ANALYZERS:
+        assert states[name]["state"] == "done" and states[name]["findings"] >= 0 and "duration_s" in states[name]
+        assert states[name]["title"]
+
+
+def test_progress_events_carry_steps_and_recent_messages(client: TestClient, project: dict) -> None:
+    run_id = client.post(f"/api/projects/{project['id']}/runs", json={"only": FAST_ANALYZERS, "build": False}).json()["run_id"]
+    _wait(client, run_id)
+    with client.stream("GET", f"/api/runs/{run_id}/events") as resp:
+        events = [json.loads(line[6:]) for line in resp.iter_lines() if line.startswith("data: ")]
+    assert events[-1]["type"] == "done" and events[-1]["progress"] == 1.0
+    first = events[0]
+    assert {"steps", "recent", "elapsed_s"} <= set(first)
+    states = {s["name"]: s["state"] for s in first["steps"]}
+    assert {states[n] for n in FAST_ANALYZERS} == {"done"}
+    assert set(states.values()) <= {"done", "skipped", "unavailable"}  # analyzers outside "only" are listed as skipped
+    assert first["recent"] and all({"t", "stage", "message"} <= set(m) for m in first["recent"])
+
+
+def test_repository_credentials_are_not_shown_in_messages() -> None:
+    from esqa.api.jobs import redact_url
+
+    assert redact_url("https://user:s3cret@gitlab.example.com/fw.git") == "https://gitlab.example.com/fw.git"
+    assert redact_url("https://oauth2:tok@host/x") == "https://host/x"
+    assert redact_url("git@github.com:a/b.git") == "git@github.com:a/b.git"
+    assert redact_url("/srv/repos/fw.git") == "/srv/repos/fw.git"
+
+
+def test_registered_name_survives_an_analysis(client: TestClient, tiny_project: Path) -> None:
+    """esqa.yml's name must not overwrite the name the project was registered with."""
+    (tiny_project / "esqa.yml").write_text("project:\n  name: from-config\n", encoding="utf-8")
+    p = client.post("/api/projects", json={"path": str(tiny_project), "name": "Motor kartı"}).json()
+    assert p["name"] == "Motor kartı"
+    _analyse(client, p["id"])
+    assert client.get(f"/api/projects/{p['id']}").json()["name"] == "Motor kartı"
