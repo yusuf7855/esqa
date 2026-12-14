@@ -122,6 +122,7 @@ analiz edilmemiştir; analizin AWDTMS üzerinde nasıl yapılacağı adım adım
 | [04 – Teknik mimari](docs/04-teknik-mimari.md) | Bileşenler, analiz hattı, veri modeli, skor modeli, güvenlik/tehdit modeli, test stratejisi |
 | [05 – CI/CD entegrasyonu](docs/05-ci-cd-entegrasyonu.md) | GitHub Actions, GitLab CI, Jenkins, Azure, Bitbucket; merge engelleme ve karşılaştırma |
 | [06 – Gerçek proje değerlendirmesi](docs/06-gercek-proje-degerlendirmesi.md) | AWDTMS analiz rehberi (girdiler, yapılandırma, triage, hedefte doğrulama, kontrol listesi), Crazyflie 2.x (FreeRTOS) ve Klipper (RTOS'suz, 12 mimarili) vaka çalışmaları |
+| [07 – Sunum ve doğrulama rehberi](docs/07-sunum-rehberi.md) | Sayfa sayfa gösterim, bir bulgunun kanıtlanması (komutla yeniden üretme, yürütme yolu), örnek hatalar, yanlış alarm itirazı |
 | [Doğruluk raporu](docs/accuracy-report.md) | Örnek projede tespit edilen / edilemeyen hatalar ve nedenleri |
 
 ## Depo yapısı

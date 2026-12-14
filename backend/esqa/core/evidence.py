@@ -443,6 +443,13 @@ def explain(f: dict, commands: list[list[str]] | None = None) -> dict:
         reasons.append("MISRA denetimi sözdizimseldir: kural ihlali kodun biçiminden kesin olarak çıkar, ancak "
                        "projede bu kural için kayıtlı bir sapma (deviation) olup olmadığı ayrıca kontrol "
                        "edilmelidir.")
+    if kind == "vulnerable-dependency":
+        if extra.get("applicable") is False:
+            reasons.append("Açığın koşulu bu derlemede sağlanmıyor (ör. kullanılmayan port veya özellik); bulgu bilgi "
+                           "amaçlıdır.")
+        else:
+            reasons.append("Sürüm dosyadan okunur ve açık kaydının etkilenen sürüm aralığıyla karşılaştırılır; "
+                           "açığın kullanılan kod yolunda tetiklenip tetiklenmediği ayrıca incelenmelidir.")
     if tool in ("semgrep", "insecure_api", "gitleaks"):
         reasons.append("Desen tabanlı denetim: eşleşme kesindir; bağlamın (ör. girdinin önceden doğrulanmış olması) "
                        "gerçekten riskli olup olmadığına mühendis karar verir.")
@@ -482,7 +489,14 @@ def explain(f: dict, commands: list[list[str]] | None = None) -> dict:
     add_repro(tool, extra.get("repro"), "Bulguyu üreten komut", rule)
     for m in merged:
         add_repro(m.get("tool") or "?", m.get("repro"), "Doğrulayan aracın komutu", m.get("rule_id") or "")
-    if not repro:
+    loc = f.get("location") or {}
+    if kind == "vulnerable-dependency" and loc.get("file"):
+        # the version the advisory is matched against is read from this file: show that line
+        repro.append({"tool": "grep", "label": "Bileşen sürümünün okunduğu satır",
+                      "command": shlex.join(["grep", "-n", "-i", "-E", "version", loc["file"]]), "via": None,
+                      "expect": f"Çıktıdaki sürüm numarası bulgudaki sürümle aynıdır ({extra.get('component') or 'bileşen'}). "
+                                f"{extra.get('vuln_id') or 'Açık'} kaydındaki etkilenen sürüm aralığı bu sürümü kapsar."})
+    if not any(r["tool"] == analyzer or r["tool"] == tool for r in repro):
         repro.append({"tool": analyzer, "label": "esqa analizini yeniden çalıştırın",
                       "command": _reproduce_internal(analyzer), "via": None,
                       "expect": _expect_internal(rule, f)})

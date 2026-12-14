@@ -116,3 +116,12 @@ def test_internal_analyzer_command_runs_what_the_finding_needs() -> None:
     f = _finding("freertos", "esqa:rtos.task-stack-overflow", "src/a.c", kind="task-stack-overflow")
     cmd = explain(f.model_dump(mode="json"))["reproduce"][0]["command"]
     assert cmd.startswith("esqa analyze . --only freertos,") and "stack" in cmd and "--no-store" in cmd
+
+
+def test_dependency_vulnerability_points_at_the_version_line() -> None:
+    f = _finding("dependency_vulns", "esqa:vuln.CVE-2021-31571", "inc/task.h", line=1, kind="vulnerable-dependency",
+                 extra={"vuln_id": "CVE-2021-31571", "component": "freertos-kernel", "applicable": True})
+    ev = explain(f.model_dump(mode="json"))
+    assert [r["tool"] for r in ev["reproduce"]] == ["grep", "dependency_vulns"]
+    assert ev["reproduce"][0]["command"] == "grep -n -i -E version inc/task.h"
+    assert "sbom" in ev["reproduce"][1]["command"]
