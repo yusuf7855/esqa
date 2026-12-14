@@ -595,6 +595,17 @@ Kod içinde uygulanan iki kalıp daha vardır:
   başlıklarıyla ayrıştırır: birim hatasız ayrıştırılıyor ve o satırda örtük bildirim tanılaması yoksa bulgu atlanır,
   konumu aracın notunda listelenir. Gerçek örtük bildirimler ve clang'ın hatasız ayrıştıramadığı birimler (ör. eksik
   başlık) raporda kalır. Başlık dosyalarındaki 17.3 raporları bu denetime girmez.
+* **MISRA 17.3 ve `asm`.** cppcheck `__asm volatile ( ... )` deyimini (FreeRTOS `portmacro.h`) ve CMSIS'in bu
+  anahtar sözcüğe açılan makrolarını (`#define __ASM __asm`, `#define __NOP() __ASM volatile ("nop")`) bildirimsiz
+  fonksiyon çağrısı sayar; GCC yerleşiklerini (`__builtin_bswap32`) de tanımaz. Raporun gösterdiği tanımlayıcı
+  `asm`/`__asm`/`__asm__`, bu sözcüğe açılan bir proje ya da include dizini makrosu veya `__builtin_` ile başlayan
+  bir ad ise bulgu atlanır. Makro için herhangi bir derleyici dalındaki tanım yeterli sayılır (CMSIS GCC, ARMCC ve
+  IAR tanımlarını `#if` dallarında tutar). Crazyflie'de 104 bulgu bu kalıptandı.
+* **cppcheck `shiftTooManyBitsSigned` ve sağa kaydırma.** cppcheck işaretli bir değerin genişliğinin bir eksiği
+  kadar kaydırılmasını sola da sağa da "tanımsız davranış" olarak raporlar (CMSIS `arm_math.h`:
+  `(q31_t) x >> 31`). C11 6.5.7'ye göre sola kaydırmada işaret bitine taşma tanımsızdır, sağa kaydırma ise miktar
+  genişlikten küçükse tanımlıdır (negatif değerde sonuç derleyiciye bağlıdır). Raporun gösterdiği operatör `>>` ve
+  mesajdaki miktar genişlikten küçükse bulgu atlanır, konumu aracın notunda listelenir; sola kaydırma raporları kalır.
 * **clang `-Wconditional-uninitialized`.** clang'da varsayılan olarak kapalı olan bu uyarı döngü sayısını hesaba
   katmaz. Sabit sınırlı bir döngüde (`for (i = 0; i < 3; ++i)`) tamamen doldurulan ya da her zaman çalışan bir
   yeniden deneme döngüsünde atanan değişkenler için "başlatılmamış olabilir" der. Bu uyarı **orta** önem ve

@@ -75,3 +75,28 @@ def test_cppcheck_misra_17_3_disproved_by_the_compiler_is_dropped(tmp_path: Path
     assert _BZERO_LINE not in checked
     if _BZERO_LINE in reference:
         assert any("MISRA 17.3" in n and f"src/pkt.c:{_BZERO_LINE}" in n for n in notes), notes
+
+
+def test_asm_keyword_aliases_and_builtins_are_not_implicit_declarations(tmp_path: Path) -> None:
+    """Crazyflie 2231bbf: cppcheck reads ``__asm volatile ( ... )`` (FreeRTOS portmacro.h) and CMSIS's ``__ASM``,
+    ``__NOP()`` and ``__COMPILER_BARRIER()`` as calls of undeclared functions, and does not know GCC builtins.
+    Headers are outside the clang cross-check, so the reported identifier itself is checked."""
+    from esqa.analyzers.cppcheck import _not_a_call, asm_aliases
+
+    aliases = asm_aliases([
+        "#if defined(__GNUC__)\n  #define __ASM  __asm\n#elif defined(__ICCARM__)\n  #define __ASM __asm\n#endif\n"
+        "#define __NOP()  __ASM volatile (\"nop\")\n#define __COMPILER_BARRIER() __ASM volatile(\"\":::\"memory\")\n"
+        "#define __WFI    __wfi\n#define REG_READ(x)  (*(volatile unsigned *)(x))\n",
+    ])
+    assert aliases == {"__ASM", "__NOP", "__COMPILER_BARRIER"}
+    f = tmp_path / "portmacro.h"
+    f.write_text("static inline unsigned ipsr(void)\n{\n    unsigned r;\n"
+                 "    __asm volatile ( \"mrs %0, ipsr\" : \"=r\" ( r ) );\n"
+                 "    __ASM volatile (\"dsb\");\n    __NOP();\n    r = __builtin_bswap32(r);\n"
+                 "    asm_helper(r);\n    __WFI();\n    return r;\n}\n", encoding="utf-8")
+    assert all(_not_a_call(str(f), ln, 5, aliases) for ln in (4, 5, 6))
+    assert _not_a_call(str(f), 7, 9, aliases)                          # __builtin_bswap32
+    assert not _not_a_call(str(f), 8, 5, aliases)                      # asm_helper(): a real call
+    assert not _not_a_call(str(f), 9, 5, aliases)                      # __WFI is __wfi, a function here
+    assert not _not_a_call(str(f), 3, 5, aliases) and not _not_a_call(str(f), 99, 1, aliases)
+

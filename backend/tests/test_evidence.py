@@ -125,3 +125,51 @@ def test_dependency_vulnerability_points_at_the_version_line() -> None:
     assert [r["tool"] for r in ev["reproduce"]] == ["grep", "dependency_vulns"]
     assert ev["reproduce"][0]["command"] == "grep -n -i -E version inc/task.h"
     assert "sbom" in ev["reproduce"][1]["command"]
+
+
+def test_cppcheck_command_regenerates_the_compiler_macros_it_was_given(tmp_path: Path) -> None:
+    """cppcheck reads the toolchain's predefined macros from a scratch header (--include); the shown command writes
+    them first with the same compiler command, so it runs outside the analysis."""
+    from esqa.core.evidence import PREDEF_FILE
+
+    p = _project(tmp_path)
+    root = str(p.root)
+    work = f"{root}/.esqa/work"
+    with record_commands(root, work) as log:
+        log.add(["arm-none-eabi-gcc", "-mcpu=cortex-m4", "-mthumb", "-dM", "-E", "-x", "c", "/dev/null"], root)
+        log.add(["cppcheck", f"--include={work}/cppcheck/compiler_predefs.h", f"-I{root}/inc", f"{root}/src/a.c"],
+                root)
+    f = _finding("cppcheck", "cppcheck:nullPointer", "src/a.c")
+    table = attach_repro(p, [f], log)
+    r = f.extra["repro"]
+    assert table[r["cmd"]] == ["cppcheck", f"--include={PREDEF_FILE}", "-Iinc", "src/a.c"]
+    cmd = explain(f.model_dump(mode="json"), table)["reproduce"][0]["command"]
+    assert cmd == (f"mkdir -p /tmp/esqa-kanit && arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -dM -E -x c /dev/null > "
+                   f"{PREDEF_FILE}.$$ && mv {PREDEF_FILE}.$$ {PREDEF_FILE} && cppcheck --include={PREDEF_FILE} -Iinc src/a.c")
+
+
+def test_header_finding_is_reproduced_through_the_source_in_its_trace(tmp_path: Path) -> None:
+    """Crazyflie estimator.h:160 (cppcheck uninitvar): the uninitialised value comes from a caller in
+    lighthouse_position_est.c; analysing the first includer of the header does not show it."""
+    p = _project(tmp_path)
+    root = str(p.root)
+    with record_commands(root) as log:
+        for src in ("src/a.c", "src/c.c"):
+            log.add(["cppcheck", f"-I{root}/inc", f"{root}/{src}"], root)
+    f = _finding("cppcheck", "cppcheck:uninitvar", "inc/d.h",
+                 related=[Location(file="src/c.c", line=1, note="Calling function 'x'")])
+    table = attach_repro(p, [f], log)
+    assert f.extra["repro"]["via"] == "src/c.c" and table[f.extra["repro"]["cmd"]][-1] == "src/c.c"
+
+
+def test_compiler_warning_is_not_reproduced_by_a_build_that_silences_warnings(tmp_path: Path) -> None:
+    """Crazyflie mpu6500.h -Wstrict-prototypes: the stack-usage build (-w) also compiles mpu6500.c and was chosen."""
+    p = _project(tmp_path)
+    root = str(p.root)
+    with record_commands(root) as log:
+        log.add(["arm-none-eabi-gcc", "-c", "-Os", "-fstack-usage", "-w", "-o", "x.o", f"{root}/src/a.c"], root)
+        log.add(["arm-none-eabi-gcc", "-c", "-o", "/dev/null", "-fdiagnostics-format=json", "-Wall",
+                 f"{root}/src/a.c"], root)
+    f = _finding("gcc", "gcc:-Wstrict-prototypes", "inc/b.h")
+    table = attach_repro(p, [f], log)
+    assert "-w" not in table[f.extra["repro"]["cmd"]] and "-Wall" in table[f.extra["repro"]["cmd"]]

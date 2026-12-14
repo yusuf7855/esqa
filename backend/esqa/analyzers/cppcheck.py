@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import os
 import hashlib
 import json
 import re
@@ -63,6 +64,99 @@ def _find_addon_dir() -> Path | None:
         if (c / "misra.py").is_file():
             return c
     return None
+
+
+# cppcheck defines these itself (from --std, per file) or they are not predefined constants
+_PREDEF_SKIP = re.compile(r"__STDC|__FILE__|__LINE__|__DATE__|__TIME__|__TIMESTAMP__|__COUNTER__|__BASE_FILE__"
+                          r"|__INCLUDE_LEVEL__|__cplusplus")
+PREDEF_HEADER = "compiler_predefs.h"
+
+
+def compiler_predefines(project, work: Path) -> Path | None:
+    """The toolchain's predefined macros for the target (``cc -dM -E`` with the target flags) as a header for
+    cppcheck's ``--include``. cppcheck predefines no compiler macros: CMSIS stops at ``#error Unknown compiler``
+    without __GNUC__ (cmsis_compiler.h, arm_math.h) and cppcheck drops the whole translation unit
+    (Crazyflie 2231bbf: 441 of 550 units were never checked). None when the compiler cannot be run."""
+    tc = project.toolchain
+    if not tc.cc:
+        return None
+    res = run_cmd([tc.cc, *tc.target_flags, "-dM", "-E", "-x", "c", os.devnull], cwd=project.root, timeout=60)
+    if res.returncode != 0:
+        return None
+    lines = [ln for ln in res.stdout.splitlines() if ln.startswith("#define ") and not _PREDEF_SKIP.match(ln[8:])]
+    if not lines:
+        return None
+    path = work / PREDEF_HEADER
+    path.write_text("\n".join(sorted(lines)) + "\n", encoding="utf-8")
+    return path
+
+
+_ASM_KEYWORDS = {"__asm__", "__asm", "asm"}
+_IDENT_RE = re.compile(r"[A-Za-z_]\w*")
+_DEFINE_RE = re.compile(r"^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)(?:\([^)]*\))?[ \t]+([A-Za-z_]\w*)", re.M)
+
+
+_SHIFT_MSG = re.compile(r"signed (\d+)-bit value by (\d+) bits")
+
+
+def _shift_below_width(msg: str) -> bool:
+    """'Shifting signed 32-bit value by 31 bits ...': the count is below the width (a count >= width is UB)."""
+    m = _SHIFT_MSG.search(msg)
+    return bool(m) and int(m.group(2)) < int(m.group(1))
+
+
+def _is_right_shift(file: str, line: int, col: int) -> bool:
+    """cppcheck's shiftTooManyBitsSigned points at the shift operator; it also reports right shifts by width-1
+    (CMSIS arm_math.h ``(q31_t) x >> 31``), which C defines (implementation-defined for a negative value)."""
+    if line <= 0 or col <= 0:
+        return False
+    try:
+        with open(file, encoding="utf-8", errors="replace") as fh:
+            for i, text in enumerate(fh, 1):
+                if i == line:
+                    return text.startswith(">>", col - 1)
+    except OSError:
+        return False
+    return False
+
+
+def asm_aliases(texts) -> set[str]:
+    """Macros whose replacement starts with the asm keyword or another such macro (CMSIS: ``#define __ASM __asm``,
+    ``#define __NOP() __ASM volatile ("nop")``). A name counts when any of its definitions does: the definitions
+    for other compilers sit behind #if branches that are not resolved here."""
+    first: dict[str, set[str]] = {}
+    for text in texts:
+        for m in _DEFINE_RE.finditer(text):
+            first.setdefault(m.group(1), set()).add(m.group(2))
+    out: set[str] = set()
+    changed = True
+    while changed:
+        changed = False
+        for name, heads in first.items():
+            if name not in out and heads & (_ASM_KEYWORDS | out):
+                out.add(name)
+                changed = True
+    return out
+
+
+def _not_a_call(file: str, line: int, col: int, aliases: set[str] = frozenset()) -> bool:
+    """The identifier cppcheck's Rule 17.3 report points at is no function: the GNU ``asm`` keyword
+    (``__asm volatile ( ... )``, FreeRTOS portmacro.h), a macro standing for it (CMSIS ``__ASM``, ``__NOP()``), or a
+    compiler builtin (``__builtin_bswap32``), which the compiler always declares."""
+    if line <= 0 or col <= 0:
+        return False
+    try:
+        with open(file, encoding="utf-8", errors="replace") as fh:
+            for i, text in enumerate(fh, 1):
+                if i == line:
+                    m = _IDENT_RE.match(text, col - 1)
+                    if m is None:
+                        return False
+                    name = m.group(0)
+                    return name in _ASM_KEYWORDS or name in aliases or name.startswith("__builtin_")
+    except OSError:
+        return False
+    return False
 
 
 @register
@@ -140,6 +234,23 @@ class CppcheckAnalyzer(Analyzer):
             return False
         return self._layout.copy_fits(rel, line, m.group(1))
 
+    def _asm_aliases(self) -> set[str]:
+        if getattr(self, "_asm_alias_cache", None) is None:
+            paths = {self.project.root / sf.rel for sf in self.project.files if sf.is_header}
+            # headers cppcheck reads through -I even when the project excludes them (Crazyflie: vendor/CMSIS)
+            for d in self.project.all_include_dirs:
+                dp = Path(d) if os.path.isabs(d) else self.project.root / d
+                if dp.is_dir():
+                    paths.update(x for x in dp.iterdir() if x.suffix in (".h", ".hpp", ".hh") and x.is_file())
+            texts = []
+            for path in paths:
+                try:
+                    texts.append(path.read_text(encoding="utf-8", errors="replace"))
+                except OSError:
+                    pass
+            self._asm_alias_cache = asm_aliases(texts)
+        return self._asm_alias_cache
+
     def _declared_for_compiler(self, file: str, line: int) -> bool:
         """The compiler sees a declaration for the call cppcheck's MISRA add-on reports under Rule 17.3."""
         rel = self.project.rel(file)
@@ -200,6 +311,9 @@ class CppcheckAnalyzer(Analyzer):
             return "/" + path[len(ov_prefix):] if path.startswith(ov_prefix) else path
 
         max_load, heavy_unit = max_unit_load(sources, include_dirs)
+        predefs = compiler_predefines(p, work) if self.options.get("compiler_macros", True) else None
+        if predefs is not None:
+            cmd.append(f"--include={predefs}")
         for d in include_dirs:
             cmd.append(f"-I{d}")
         for d in defines:
@@ -254,14 +368,23 @@ class CppcheckAnalyzer(Analyzer):
         linker_skipped: dict[str, int] = {}
         layout_disproved: list[str] = []
         implicit_disproved: list[str] = []
+        stopped: dict[str, str] = {}
+        right_shifts: list[str] = []
         for err in root.iter("error"):
             cid = err.get("id", "")
+            if cid == "preprocessorErrorDirective":
+                l0 = err.find("location")
+                if l0 is not None:
+                    stopped[f"{p.rel(unmap(l0.get('file', '')))}:{l0.get('line', '')}"] = err.get("msg", "")
             if cid in _IGNORED_IDS:
                 continue
             if cid == "misra-config":
                 out.notes.append("MISRA add-on configuration warning: " + err.get("msg", ""))
                 continue
             locs = err.findall("location")
+            if predefs is not None and locs and os.path.basename(locs[0].get("file", "")) == PREDEF_HEADER \
+                    and (p.root / unmap(locs[0].get("file", ""))).resolve() == predefs.resolve():
+                continue  # esqa's own header of compiler macros (MISRA 21.1: #define of reserved names)
             if not locs:
                 continue
             l0 = locs[0]
@@ -287,7 +410,8 @@ class CppcheckAnalyzer(Analyzer):
             standards: dict[str, list[str]] = {}
             if m:
                 rule = m.group(1).replace("dir-", "Dir ")
-                if rule == "17.3" and self._declared_for_compiler(file, line):
+                if rule == "17.3" and (_not_a_call(str(p.root / p.rel(file)), line, col, self._asm_aliases())
+                                       or self._declared_for_compiler(file, line)):
                     implicit_disproved.append(f"{p.rel(file)}:{line}")
                     continue
                 rinfo = MISRA_RULES.get(rule, {"summary": "MISRA C:2012 rule", "category": "Required"})
@@ -306,6 +430,10 @@ class CppcheckAnalyzer(Analyzer):
                 continue
             if cid in _LINKER_SYMBOL_IDS and self._about_linker_symbols(cid, err, locs, unmap):
                 linker_skipped[cid] = linker_skipped.get(cid, 0) + 1
+                continue
+            if cid == "shiftTooManyBitsSigned" and _shift_below_width(err.get("msg", "")) \
+                    and _is_right_shift(str(p.root / p.rel(file)), line, col):
+                right_shifts.append(f"{p.rel(file)}:{line}")
                 continue
             if cid == "bufferAccessOutOfBounds" and self._disproved_by_layout(err, file, line):
                 layout_disproved.append(f"{p.rel(file)}:{line}")
@@ -331,6 +459,19 @@ class CppcheckAnalyzer(Analyzer):
                     extra={"cppcheck_id": cid, "cppcheck_severity": err.get("severity")},
                 )
             )
+        if right_shifts:
+            out.notes.append(
+                f"{len(right_shifts)} cppcheck shiftTooManyBitsSigned bulgusu atlandı: işaretli değerin genişliğinden "
+                "küçük bir miktar kadar sağa kaydırılması (x >> 31) tanımsız davranış değildir (C11 6.5.7p5: negatif "
+                f"değerde sonuç derleyiciye bağlıdır); sola kaydırma raporları korunur: {', '.join(right_shifts[:5])}"
+            )
+        if stopped:
+            where = ", ".join(f"{k} ({v.removeprefix('#error ').strip()[:60]})" for k, v in sorted(stopped.items())[:5])
+            out.notes.append(
+                f"cppcheck: {len(stopped)} farklı #error yönergesinde çeviri birimi durdu; bu yönergeye ulaşan "
+                f"birimler cppcheck ile analiz edilmedi: {where}. Eksik bir tanım (-D) ya da derleyici makrosu "
+                "olabilir; build.defines / cppcheck.options.extra_args ile verin."
+            )
         if implicit_disproved:
             out.notes.append(
                 f"{len(implicit_disproved)} MISRA 17.3 (örtük fonksiyon bildirimi) bulgusu atlandı: clang, projenin "
@@ -354,6 +495,7 @@ class CppcheckAnalyzer(Analyzer):
         out.metrics = {
             "linker_symbol_findings_skipped": linker_skipped,
             "misra_by_rule": misra_by_rule, "files_analyzed": len(files), "misra_enabled": misra,
+            "compiler_macros": predefs is not None, "error_directives": sorted(stopped),
             "include_dirs": len(include_dirs), "include_dirs_configured": len(p.all_include_dirs), "jobs": jobs,
             "max_unit_load_bytes": max_load,
         }

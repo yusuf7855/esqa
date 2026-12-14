@@ -490,6 +490,9 @@ Aşağıdaki bulgular kaynak kod okunarak doğrulanmıştır. Satır numaraları
 | `src/modules/src/crtp_localization_service.c:241` | gcc `-Wstringop-overflow` | yüksek | `quatdecompress(item->quat, (float *)&ext_pose.quat.q0)` 16 bayt yazar; hedef 4 baytlık `q0` alanıdır. Yapı yerleşimi nedeniyle pratikte `q0..q3`'e yazar ama C açısından tanımsız davranıştır | Kuaterniyonun dizi üyesine (`ext_pose.quat.q`) veya dört ayrı argümana yazılması |
 | `src/modules/src/p2pDTR/queueing.c:85` | gcc `-Wanalyzer-null-dereference` | yüksek → düşük risk | Geçersiz kuyruk adında `getQueueHandler()` `ASSERT(0)` sonrası `NULL` döner; `ASSERT` geri dönerse `NULL` çözümlenir | `assertFail` `noreturn` olarak işaretlenmeli veya çağıran `NULL` denetlemeli |
 | `src/modules/src/param_logic.c:694` | clang `insecureAPI.strcpy` | yüksek → orta risk | Sınırı denetlenmeyen `strcpy`/`strcat` zinciri (B.5) | `snprintf(key, KEY_LEN, ...)` ve uzunluk denetimi |
+| `src/deck/drivers/src/lpsTdoa3Tag.c:215` | clang `security.ArrayBound` | yüksek | Döngü sayısı telsizden gelen `packet->header.remoteCount`'tan okunur, paket tamponunun boyutuyla karşılaştırılmaz; bozuk veya kötü niyetli bir UWB paketi tamponun dışını okutur | `remoteCount` paket uzunluğuna göre sınırlanmalı |
+| `src/drivers/src/ws2812_cf2.c:237` | clang `UndefinedBinaryOperatorResult` | yüksek → düşük risk | DMA kesmesinde ne `HTIF` ne `TCIF` setse `buffer` başlatılmadan kullanılır (uyarı `#pragma` ile kapatılmış) | Bayrak yoksa erken dönüş |
+| `src/drivers/src/lh_bootloader.c:145` | clang `UndefinedBinaryOperatorResult` | yüksek → orta risk | `lhblFlashReadStatus()` başarısız olursa `flashStatus` yazılmadan döngü koşulunda okunur; dönüş değeri denetlenmez | `status` denetimi, `flashStatus` başlangıç değeri |
 
 **Yanlış pozitifler ve alınan aksiyon**
 
@@ -632,6 +635,27 @@ Kconfig seçeneğinin değerini kullanır). Derlemede olmayan dosyalar artık ay
 bulgular çıktı (ör. `sensors_bosch.c` başlatılmamış değer uyarıları). Bunlar CF2 yapılandırmasının derlemediği koda
 aittir; esqa bu bulguları *derlemede yok* olarak işaretler (12 565 aktif bulgunun 1 028'i, bunların 12'si yüksek
 önemli).
+
+**cppcheck kapsamı.** Kanıt komutlarını Crazyflie'de çalıştırırken bir başlık bulgusunun komutu
+`#error Unknown compiler` verdi. Ölçünce cppcheck'in 550 çeviri biriminden 441'ini hiç denetlemediği görüldü:
+CMSIS (`cmsis_compiler.h`: 128 birim, `arm_math.h`: 300 birim) `__GNUC__` göremeyince durur, cppcheck da
+birimi sessizce bırakır; esqa bu hatayı yok sayıyordu. Düzeltmeden sonra cppcheck araç zincirinin hedef
+makrolarıyla çalışır (`docs/04` §3.3) ve `#error`'da duran birimleri notla bildirir. Yalnız VL53L1 (12 birim,
+`vl53l1_types.h:53`, `NULL` tanımı beklenir) durmaya devam eder.
+
+| | Önce | Sonra |
+|---|---|---|
+| cppcheck bulgusu | 6 229 | 29 508 |
+| Aktif bulgu (tüm araçlar) | 12 557 | 36 572 |
+| Kritik / yüksek (kalite kapısı) | 3 / 89 | 7 / 112 |
+| cppcheck süresi | 18 sn | yaklaşık 70 sn |
+
+Yeni görünen kodda iki yanlış pozitif kalıbı çıktı ve esqa'da düzeltildi (`docs/03` §8.5): 104 MISRA 17.3
+raporu (`__ASM`, `__NOP()` ve `__asm` deyimleri, `__builtin_bswap*`) ve 6 `shiftTooManyBitsSigned`
+(`arm_math.h`'de genişlikten küçük sağa kaydırma). 4 yeni kritik bulgu (`lh_bootloader.c:167`,
+`syslink.c:152`, `usblink.c:86`, `cpx_uart_transport.c:134`) cppcheck'in `ASSERT(n <= MTU)` koşulunun yanlış
+dalında `n = MTU + 1` varsaymasından gelir. `assertFail` hata ayıklayıcı bağlıyken döndüğü için bu yol gerçekten
+vardır. Bunlar `queueing.c:85` ile aynı sınıftadır: doğru bulgu, düşük risk.
 
 ### B.13 Sınırlamalar
 

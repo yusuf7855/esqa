@@ -221,6 +221,15 @@ Analiz edilen kod değişmez. Klipper STM32F407'de cppcheck bulguları budamalı
 (2236 = 2236) ve süre 22 saniyeden 8 saniyeye iner; Crazyflie'de bulgular yine aynıdır (3536 = 3536). `-D`
 verilmeyen projelerde cppcheck tek yapılandırmayla çalışır (`--max-configs=1`); budamanın varsaydığı da budur.
 
+**Derleyici makroları.** cppcheck hiçbir derleyici makrosunu önceden tanımlamaz. CMSIS `__GNUC__` göremeyince
+`#error Unknown compiler` ile durur (`cmsis_compiler.h`, `arm_math.h`) ve cppcheck o çeviri birimini sessizce
+bırakır: Crazyflie'nin 550 biriminden 441'i hiç denetlenmiyordu. esqa araç zincirinin hedef makrolarını
+(`cc <hedef bayrakları> -dM -E -x c /dev/null`; `__STDC*`, `__FILE__` gibi cppcheck'in kendi tanımladıkları hariç)
+çalışma dizinine bir başlık olarak yazar ve `--include` ile verir. esqa'nın bu başlıktaki MISRA raporları (Kural 21.1)
+atılır. Yine de `#error`'da duran birimler varsa yönerge konumlarıyla bir notta bildirilir. Bulgunun kanıt komutu
+başlığı aynı derleyici komutuyla yeniden üretir. `cppcheck.options.compiler_macros: false` eski davranışa döner.
+Crazyflie'de cppcheck süresi 18 sn'den yaklaşık 70 sn'ye çıkar, toplam analiz 66 sn'den 80-110 sn'ye.
+
 Paralel iş sayısı ölçülen bellekle sınırlanır. Kullanılabilir bellek `MemAvailable` ve cgroup sınırından okunur.
 İşçi başına bellek, en büyük birimin yüklediği metnin cppcheck için yaklaşık 16, MISRA eklentisiyle yaklaşık 26 katı
 artı sabit pay olarak tahmin edilir. İş sayısı düşürülürse bu bir notla bildirilir.
