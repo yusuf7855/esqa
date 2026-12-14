@@ -608,6 +608,16 @@ Kod içinde uygulanan iki kalıp daha vardır:
   * başlangıç bölümüne konan veya `constructor`, `used`, `externally_visible` özniteliği taşıyan fonksiyonlar.
 
   Bildirimler, yorumlar ve dizgeler kullanım sayılmaz.
+* **Kesme yolunda sabit argümanla kapanan dal.** Çağrı grafiği bağlamdan bağımsızdır: `ledSet(led, …)` hangi LED ile
+  çağrılırsa çağrılsın içindeki her çağrı ulaşılabilir sayılır. Crazyflie'nin hata işleyicileri ve `assertFail`
+  `ledShowFaultPattern()` üzerinden `ledSet`'i yalnız `LED_GREEN_L/R`, `LED_RED_L/R`, `LED_BLUE_L` sabitleriyle
+  çağırır; `ledSetForce` içindeki `syslinkSendPacket` (semafor alan, bloklayan) dalı ise yalnız
+  `led == LED_BLUE_NRF` iken çalışır. esqa, kesme işleyicilerinden başlayan ulaşılabilirlikte çağrı noktalarındaki
+  sabit argümanları (enum sabiti, tamsayı sabit ifadesi) ve aynen aktarılan parametreleri izler; çağrıyı saran
+  `if (param == C)` / `if (param != C)` koşulu (ve `&&` bağlaçları; tek karşılaştırmada `else` dalı) bilinen değerle
+  çelişiyorsa o yoldan çağrı alınmaz. Koşul başka biçimdeyse, parametre fonksiyonda değiştiriliyor ya da adresi
+  alınıyorsa, değer işlev işaretçisiyle geçiyorsa ya da bir fonksiyona 16'dan fazla farklı değer bağlamıyla
+  ulaşılıyorsa değer bilinmez sayılır ve çağrı alınır. Görev bağlamları eskisi gibi hesaplanır.
 
 ### 8.6 MISRA kural yeniden kategorilendirme planı (GRP)
 

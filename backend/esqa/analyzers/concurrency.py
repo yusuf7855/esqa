@@ -76,7 +76,15 @@ class ConcurrencyAnalyzer(Analyzer):
             k = model.resolve("", extra)
             if k:
                 roots[f"task:{extra}"] = k
-        reach: dict[str, set[str]] = {ctx: reachable(k, adj) for ctx, k in roots.items()}
+        # an ISR's reach follows constant arguments: a call guarded by `if (param == C)` is not taken when every
+        # chain from the ISR passes another constant for param (call sites without such guards behave as before)
+        isr_parent: dict[str, dict[str, str | None]] = {}
+        pruned_calls: dict[str, set[tuple[str, int, int]]] = {}
+        for ctx, k in roots.items():
+            if ctx.startswith("isr:"):
+                isr_parent[ctx], pruned_calls[ctx] = _feasible_parents(k, model)
+        reach: dict[str, set[str]] = {ctx: set(isr_parent[ctx]) if ctx in isr_parent else reachable(k, adj)
+                                      for ctx, k in roots.items()}
         timer_reach: set[str] = set()
         for k in timer_keys:
             if k:
@@ -95,10 +103,10 @@ class ConcurrencyAnalyzer(Analyzer):
         for ctx, root in roots.items():
             if not ctx.startswith("isr:"):
                 continue
-            parent = _bfs_parents(root, adj)
+            parent = isr_parent[ctx]
             for fk in parent:
                 for c in funcs[fk].calls:
-                    if c.callee not in NON_ISR_SAFE:
+                    if c.callee not in NON_ISR_SAFE or (fk, c.line, c.column) in pruned_calls.get(ctx, ()):
                         continue
                     chain = _chain(parent, fk)
                     e = sites.setdefault((c.file, c.line, c.callee),
@@ -313,17 +321,63 @@ class ConcurrencyAnalyzer(Analyzer):
         return out
 
 
-def _bfs_parents(start: str, adj: dict[str, list[str]]) -> dict[str, str | None]:
-    """Breadth-first search; parent links give a shortest call chain to every reachable function."""
+_MAX_STATES = 16  # distinct constant-argument bindings followed per function before falling back to "unknown"
+
+
+def _guards_hold(site, bound: dict[int, int]) -> bool:
+    """False when a guard of the call contradicts a known constant value of the caller's parameter."""
+    for i, op, v in site.guards:
+        if i in bound and ((op == "==" and bound[i] != v) or (op == "!=" and bound[i] == v)):
+            return False
+    return True
+
+
+def _feasible_parents(start: str, model) -> tuple[dict[str, str | None], set[tuple[str, int, int]]]:
+    """Breadth-first search over (function, known constant parameters) states. Parent links give a shortest
+    feasible call chain to every reachable function; the second result is the calls (caller, line, column) that
+    are never feasible from *start* because every state reaching the caller contradicts their guard.
+
+    A function reached in more than _MAX_STATES bindings continues with no known parameters (every guard holds),
+    so the search never drops a call it cannot decide."""
+    funcs = model.functions
     parent: dict[str, str | None] = {start: None}
-    queue = deque([start])
+    states: dict[str, set[frozenset]] = defaultdict(set)
+    taken: set[tuple[str, int, int]] = set()
+    seen_calls: set[tuple[str, int, int]] = set()
+    first = (start, frozenset())
+    states[start].add(first[1])
+    queue = deque([first])
     while queue:
-        n = queue.popleft()
-        for m in adj.get(n, ()):
-            if m not in parent:
-                parent[m] = n
-                queue.append(m)
-    return parent
+        fk, binding = queue.popleft()
+        bound = dict(binding)
+        f = funcs[fk]
+        for c in f.calls:
+            pos = (fk, c.line, c.column)
+            seen_calls.add(pos)
+            if not _guards_hold(c, bound):
+                continue
+            taken.add(pos)
+            targets = [model.resolve(f.file, t) for t in c.targets] if c.indirect else [model.resolve(f.file, c.callee)]
+            nb = {i: v for i, v in c.const_args.items()}
+            for i, j in c.param_args.items():
+                if j in bound:
+                    nb[i] = bound[j]
+            for t in targets:
+                if t is None or t not in funcs:
+                    continue
+                b = frozenset(nb.items()) if not c.indirect else frozenset()
+                st = states[t]
+                if b in st:
+                    continue
+                if len(st) >= _MAX_STATES:
+                    b = frozenset()
+                    if b in st:
+                        continue
+                st.add(b)
+                if t not in parent:
+                    parent[t] = fk
+                queue.append((t, b))
+    return parent, seen_calls - taken
 
 
 def _chain(parent: dict[str, str | None], node: str) -> list[str]:

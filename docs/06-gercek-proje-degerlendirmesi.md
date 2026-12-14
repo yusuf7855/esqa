@@ -500,7 +500,7 @@ Aşağıdaki bulgular kaynak kod okunarak doğrulanmıştır. Satır numaraları
 | `src/drivers/src/eeprom.c:218` | clang `conditional-uninitialized` | `status`, en az bir kez dönen `for (retry = 0; retry < 10; ...)` döngüsünde atanır | Triage önerisi: yanlış pozitif (döngüyü `do/while`'a çevirmek uyarıyı da kaldırır) |
 | `src/deck/drivers/src/bccam_uart_link.c:506-550` | semgrep `esqa-protocol-tainted-index` (5) | İndeks `uint8_t handle`; dizi 256 elemanlı olduğundan her değer geçerlidir | Triage önerisi: yanlış pozitif |
 | Kriptografik yazmaç kodu (25 eşleşme) | gitleaks `generic-api-key` | `CRYP_KeyInitStruct->CRYP_Key1Left` gibi C tanımlayıcıları "anahtar" olarak eşleşiyordu | esqa'da kalıcı düzeltme: C tanımlayıcısına/üye erişimine işaret eden genel eşleşmeler elenir (raporda sayısıyla not edilir) |
-| `ledShowFaultPattern` → `ledSetForce` → `syslinkSendPacket` ISR zinciri | `esqa:conc.isr-unsafe-call` | `ledShowFaultPattern` yalnız `LED_GREEN_L/R`, `LED_RED_L/R` ve `LED_BLUE_L`'yi kullanır; `ledSetForce` içindeki `syslinkSendPacket` dalı yalnız `LED_BLUE_NRF` için alınır | Triage önerisi: yanlış pozitif |
+| `ledShowFaultPattern` → `ledSetForce` → `syslinkSendPacket` ISR zinciri | `esqa:conc.isr-unsafe-call` | `ledShowFaultPattern` yalnız `LED_GREEN_L/R`, `LED_RED_L/R` ve `LED_BLUE_L`'yi kullanır; `ledSetForce` içindeki `syslinkSendPacket` dalı yalnız `LED_BLUE_NRF` için alınır | esqa'da kalıcı düzeltme: kesme yolunda sabit argümanlar `if (param == C)` koşullarına taşınır (`docs/03` §8.5); 7 ISR bulgusu ve aynı yoldan gelen 5 orta önemli eşzamanlılık bulgusu kalktı, yüksek önemli bulgu 104 → 97 |
 
 ### B.11 Araçların bulamadığı bir hata
 

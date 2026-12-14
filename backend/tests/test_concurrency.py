@@ -136,3 +136,51 @@ def test_init_write_inside_a_running_task_races_with_tasks_it_did_not_create(tmp
     assert "limit_init" in races["s_limit"].message and "ownerTask" in races["s_limit"].message
     assert "s_limit" not in run.metrics["concurrency"]["init_only_shared"]
     # s_mode is read by both tasks but written only in main() before the scheduler starts: no race
+
+
+_GUARDED = {
+    "Inc/rtos.h": _SRC["Inc/rtos.h"],
+    "Src/led.c": """
+#include "../Inc/rtos.h"
+typedef enum { LED_RED = 0, LED_GREEN, LED_RADIO } led_t;
+static SemaphoreHandle_t s_lock;
+static void radio_send(void) { (void)xQueueSemaphoreTake(s_lock, 10U); }
+static void led_force(led_t led) {
+    if (led == LED_RADIO && s_lock != 0) { radio_send(); }
+}
+void led_set(led_t led) { led_force(led); }
+void show_fault(void) { led_set(LED_RED); led_set(LED_GREEN); }
+void show_radio(void) { led_set(LED_RADIO); }
+void show_moved(led_t led) { led = LED_RADIO; led_force(led); }
+static void radio_maybe(int ch) { if (ch != 3) { radio_send(); } }
+void ping(void) { radio_maybe(2); }
+""",
+    "Src/it.c": """
+void show_fault(void);
+void show_radio(void);
+void show_moved(int led);
+void ping(void);
+void HardFault_Handler(void) { show_fault(); }
+""",
+}
+
+
+@pytest.mark.parametrize("isr_body, reported", [
+    # Crazyflie's fault handlers: ledShowFaultPattern() passes LED constants whose syslink branch never runs
+    ("show_fault();", False),
+    # the guarded branch does run for this constant
+    ("show_radio();", True),
+    # the parameter is reassigned before the guard: the caller's constant says nothing about it
+    ("show_moved(0);", True),
+    # an inequality guard holds for the constant passed
+    ("ping();", True),
+])
+def test_isr_reach_follows_constant_arguments_into_guards(tmp_path: Path, isr_body: str, reported: bool) -> None:
+    src = dict(_GUARDED)
+    src["Src/it.c"] = _GUARDED["Src/it.c"].replace("show_fault();", isr_body)
+    root = write_tree(tmp_path / "fw", src)
+    (root / "esqa.yml").write_text("sources:\n  include_dirs: [Inc]\n", encoding="utf-8")
+    run, _ = analyze(AnalysisRequest(root=root, baseline="none", run_build=False,
+                                     only=["architecture", "concurrency"]), store=None)
+    hits = [f for f in run.findings if f.rule_id == "esqa:conc.isr-unsafe-call"]
+    assert bool(hits) == reported, [f.message for f in hits]

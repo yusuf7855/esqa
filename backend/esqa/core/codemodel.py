@@ -88,6 +88,13 @@ class CallSite:
     arg_texts: list[str] = field(default_factory=list)
     targets: list[str] = field(default_factory=list)  # resolved indirect targets
     table_usr: str | None = None  # function pointer table used by an indirect call
+    #: argument index -> integer value, for arguments that are integer constant expressions (enum constants, literals)
+    const_args: dict[int, int] = field(default_factory=dict)
+    #: argument index -> index of the caller's parameter passed unchanged as that argument
+    param_args: dict[int, int] = field(default_factory=dict)
+    #: conditions on the caller's parameters under which the call runs: (parameter index, "==" | "!=", value),
+    #: from enclosing ``if (param == CONST && ...)`` statements
+    guards: list[tuple[int, str, int]] = field(default_factory=list)
 
 
 @dataclass
@@ -267,6 +274,103 @@ def _is_local_var(ref) -> bool:
             and ref.storage_class != ci.StorageClass.STATIC)
 
 
+_CAPI: dict | None = None
+
+
+def _capi() -> dict:
+    """libclang entry points the Python bindings do not wrap (binary operator kind, constant evaluation).
+    Empty when this libclang lacks them: then no constants or guards are recorded."""
+    global _CAPI
+    if _CAPI is None:
+        import ctypes
+
+        lib = ci.conf.lib
+        try:
+            api = {"binop": lib.clang_getCursorBinaryOperatorKind, "binop_name": lib.clang_getBinaryOperatorKindSpelling,
+                   "eval": lib.clang_Cursor_Evaluate, "kind": lib.clang_EvalResult_getKind,
+                   "is_unsigned": lib.clang_EvalResult_isUnsignedInt,
+                   "as_unsigned": lib.clang_EvalResult_getAsUnsigned, "as_signed": lib.clang_EvalResult_getAsLongLong,
+                   "dispose": lib.clang_EvalResult_dispose}
+            api["binop"].argtypes, api["binop"].restype = [ci.Cursor], ctypes.c_int
+            api["binop_name"].argtypes, api["binop_name"].restype = [ctypes.c_int], ci._CXString
+            api["binop_name"].errcheck = ci._CXString.from_result
+            api["eval"].argtypes, api["eval"].restype = [ci.Cursor], ctypes.c_void_p
+            for n, r in (("kind", ctypes.c_int), ("is_unsigned", ctypes.c_uint), ("as_unsigned", ctypes.c_ulonglong),
+                         ("as_signed", ctypes.c_longlong)):
+                api[n].argtypes, api[n].restype = [ctypes.c_void_p], r
+            api["dispose"].argtypes, api["dispose"].restype = [ctypes.c_void_p], None
+            api["ops"] = {i: api["binop_name"](i) for i in range(1, 40)}
+        except (AttributeError, TypeError):
+            api = {}
+        _CAPI = api
+    return _CAPI
+
+
+def _int_constant(cur) -> int | None:
+    """Value of an integer constant expression (enum constant, literal, constant arithmetic), else None."""
+    cur = _strip(cur)
+    if cur is None:
+        return None
+    if cur.kind == _CK.DECL_REF_EXPR:
+        ref = cur.referenced
+        if ref is not None and ref.kind == _CK.ENUM_CONSTANT_DECL:
+            return ref.enum_value
+        return None
+    if cur.kind not in (_CK.INTEGER_LITERAL, _CK.BINARY_OPERATOR, _CK.UNARY_OPERATOR, _CK.CHARACTER_LITERAL):
+        return None
+    api = _capi()
+    if not api:
+        return None
+    res = api["eval"](cur)
+    if not res:
+        return None
+    try:
+        if api["kind"](res) != 1:  # CXEval_Int
+            return None
+        return int(api["as_unsigned"](res)) if api["is_unsigned"](res) else int(api["as_signed"](res))
+    finally:
+        api["dispose"](res)
+
+
+def _binop(cur) -> str | None:
+    api = _capi()
+    return api["ops"].get(api["binop"](cur)) if api else None
+
+
+def _param_index(cur, params: dict[str, int]) -> int | None:
+    cur = _strip(cur)
+    if cur is not None and cur.kind == _CK.DECL_REF_EXPR and cur.referenced is not None \
+            and cur.referenced.kind == _CK.PARM_DECL:
+        return params.get(cur.referenced.get_usr() or cur.referenced.spelling)
+    return None
+
+
+def _param_conditions(cond, params: dict[str, int]) -> list[tuple[int, str, int]] | None:
+    """``p == C``, ``p != C`` and their ``&&`` conjunctions over parameters; None when the condition has another
+    form (a disjunction, a call, ...). Conjuncts about anything else are left out: they only narrow the branch."""
+    cond = _strip(cond)
+    if cond is None or cond.kind != _CK.BINARY_OPERATOR:
+        return []
+    op = _binop(cond)
+    ch = list(cond.get_children())
+    if len(ch) != 2:
+        return []
+    if op == "&&":
+        out = []
+        for c in ch:
+            sub = _param_conditions(c, params)
+            out += sub or []
+        return out
+    if op in ("==", "!="):
+        for a, b in ((ch[0], ch[1]), (ch[1], ch[0])):
+            i = _param_index(a, params)
+            if i is not None:
+                v = _int_constant(b)
+                if v is not None:
+                    return [(i, op, v)]
+    return []
+
+
 def _split_call_args(call) -> list[str] | None:
     """Arguments of a call exactly as written in the source (macro names preserved)."""
     toks = [t.spelling for t in call.get_tokens()]
@@ -425,8 +529,63 @@ class _TUWalker:
             is_static=is_static, module=self.p.module_of(rel), third_party=self.p.is_third_party(rel),
         )
         local_funcs[key] = fi
+        self._params = {(a.get_usr() or a.spelling): i for i, a in enumerate(cur.get_arguments())}
         self._walk_body(cur, fi, rel, main_rel, used, local_globals, "read")
+        if self._params and fi.calls:
+            written = self._written_params(cur)
+            for c in fi.calls:
+                for i in [i for i, j in c.param_args.items() if j in written]:
+                    del c.param_args[i]
+            self._guard_calls(cur, fi, written)
         self._compute_protection(fi)
+
+    def _written_params(self, cur) -> set[int]:
+        """Parameters the function assigns, increments or takes the address of: their value inside the body is not
+        the caller's argument."""
+        out: set[int] = set()
+        for c in cur.walk_preorder():
+            k = c.kind
+            if k in (_CK.BINARY_OPERATOR, _CK.COMPOUND_ASSIGNMENT_OPERATOR):
+                ch = list(c.get_children())
+                if len(ch) == 2 and (k == _CK.COMPOUND_ASSIGNMENT_OPERATOR or _binop(c) == "="):
+                    i = _param_index(ch[0], self._params)
+                    if i is not None:
+                        out.add(i)
+            elif k == _CK.UNARY_OPERATOR:
+                toks = [t.spelling for t in c.get_tokens()]
+                if toks and (toks[0] in ("++", "--", "&") or toks[-1] in ("++", "--")):
+                    for ch in c.get_children():
+                        i = _param_index(ch, self._params)
+                        if i is not None:
+                            out.add(i)
+        return out
+
+    def _guard_calls(self, cur, fi: FunctionInfo, written: set[int]) -> None:
+        """Record the ``if (param == CONST)`` conditions each call of *fi* runs under (then branch only; an else
+        branch only for a single comparison, negated). The call graph uses them to drop a call that cannot run for
+        the constant arguments a caller passes (Crazyflie: fault handlers reach ledSetForce(LED_GREEN_L, ...), whose
+        syslink branch only runs for LED_BLUE_NRF)."""
+        by_pos = {(c.line, c.column): c for c in fi.calls}
+        for st in cur.walk_preorder():
+            if st.kind != _CK.IF_STMT:
+                continue
+            ch = list(st.get_children())
+            if len(ch) < 2:
+                continue
+            conds = [g for g in _param_conditions(ch[0], self._params) if g[0] not in written]
+            if not conds:
+                continue
+            branches = [(ch[1], conds)]
+            if len(ch) >= 3 and len(conds) == 1 and _strip(ch[0]).kind == _CK.BINARY_OPERATOR \
+                    and _binop(_strip(ch[0])) in ("==", "!="):
+                i, op, v = conds[0]
+                branches.append((ch[2], [(i, "!=" if op == "==" else "==", v)]))
+            for body, gs in branches:
+                for c in body.walk_preorder():
+                    if c.kind == _CK.CALL_EXPR:
+                        site = by_pos.get((c.location.line, c.location.column))
+                        if site is not None:
+                            site.guards.extend(g for g in gs if g not in site.guards)
 
     def _walk_body(self, root, fi: FunctionInfo, rel, main_rel, used, local_globals, mode) -> None:
         # explicit stack: (cursor, mode, parent_kind)
@@ -582,6 +741,15 @@ class _TUWalker:
                     arg_funcs.append(ch.referenced.spelling)
             stack.append((a, "write" if (i == 0 and not indirect and callee in DEST_WRITERS) else "arg"))
         site = CallSite(fi.key, callee, site_file, line, col, indirect, arg_funcs, arg_texts)
+        params = getattr(self, "_params", {})
+        for i, a in enumerate(args):
+            v = _int_constant(a)
+            if v is not None:
+                site.const_args[i] = v
+            elif params:
+                j = _param_index(a, params)
+                if j is not None:
+                    site.param_args[i] = j
         if indirect and children:
             # resolve calls through constant function pointer tables
             for ch in children[0].walk_preorder():
