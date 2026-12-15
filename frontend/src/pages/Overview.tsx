@@ -156,7 +156,7 @@ export default function Overview() {
                   {num(run.metrics.freertos?.tasks?.length ?? 0)}
                   {(() => {
                     const n = (run.metrics.freertos?.tasks ?? []).filter((t: { status: string }) => t.status === "overflow").length;
-                    return n > 0 && <span className="ml-2 text-[12px] font-medium text-bad">{num(n)} görevde taşma riski</span>;
+                    return n > 0 && <span className="ml-1 text-[12px] font-medium text-bad">· {num(n)} görevde taşma riski</span>;
                   })()}
                 </div></div>
               </div>
