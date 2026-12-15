@@ -154,8 +154,10 @@ export default function Overview() {
                 <div><div className="text-muted">En kötü yığın (fonksiyon)</div><div className="font-semibold text-ink">{bytes(s.max_stack_bytes)}</div></div>
                 <div><div className="text-muted">FreeRTOS görevleri</div><div className="font-semibold text-ink">
                   {num(run.metrics.freertos?.tasks?.length ?? 0)}
-                  {run.metrics.freertos?.tasks?.some((t: { status: string }) => t.status === "overflow") &&
-                    <span className="ml-2 text-[12px] font-medium text-bad">taşma riski</span>}
+                  {(() => {
+                    const n = (run.metrics.freertos?.tasks ?? []).filter((t: { status: string }) => t.status === "overflow").length;
+                    return n > 0 && <span className="ml-2 text-[12px] font-medium text-bad">{num(n)} görevde taşma riski</span>;
+                  })()}
                 </div></div>
               </div>
             </div>
