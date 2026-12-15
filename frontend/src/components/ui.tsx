@@ -22,9 +22,9 @@ export function Card({ title, actions, children, className = "", bodyClass = "p-
 }
 
 /** Stat tile: one headline number with a label and optional context line. */
-export function Kpi({ label, value, sub, icon, tone, delta, deltaGoodWhenDown = true, onClick }: {
+export function Kpi({ label, value, sub, icon, tone, delta, deltaGoodWhenDown = true, deltaFormat, onClick }: {
   label: string; value: ReactNode; sub?: ReactNode; icon?: ReactNode; tone?: string;
-  delta?: number | null; deltaGoodWhenDown?: boolean; onClick?: () => void;
+  delta?: number | null; deltaGoodWhenDown?: boolean; deltaFormat?: (v: number) => string; onClick?: () => void;
 }) {
   const Tag = onClick ? "button" : "div";
   return (
@@ -35,20 +35,25 @@ export function Kpi({ label, value, sub, icon, tone, delta, deltaGoodWhenDown = 
       </div>
       <div className="flex items-baseline gap-2">
         <span className="text-[26px] font-semibold leading-tight text-ink">{value}</span>
-        {delta !== undefined && delta !== null && delta !== 0 && <Delta value={delta} goodWhenDown={deltaGoodWhenDown} />}
+        {delta !== undefined && delta !== null && delta !== 0 && <Delta value={delta} goodWhenDown={deltaGoodWhenDown} format={deltaFormat} />}
       </div>
       {sub && <div className="truncate text-[12px] text-muted" title={typeof sub === "string" ? sub : undefined}>{sub}</div>}
     </Tag>
   );
 }
 
-export function Delta({ value, goodWhenDown = true, suffix = "" }: { value: number; goodWhenDown?: boolean; suffix?: string }) {
-  if (!value) return <span className="text-[12px] text-muted">±0{suffix}</span>;
+/** Change against the previous run. `format` renders the magnitude with its unit (e.g. bytes); without it the
+ *  number is rounded and `suffix` appended. */
+export function Delta({ value, goodWhenDown = true, suffix = "", format }: {
+  value: number; goodWhenDown?: boolean; suffix?: string; format?: (v: number) => string;
+}) {
+  if (!value) return <span className="text-[12px] text-muted">±0{format ? "" : suffix}</span>;
   const good = goodWhenDown ? value < 0 : value > 0;
   const rounded = Math.abs(value) >= 10 || Number.isInteger(value) ? Math.round(value) : Math.round(value * 10) / 10;
+  const text = format ? `${value > 0 ? "+" : "−"}${format(Math.abs(value))}` : `${value > 0 ? "+" : ""}${num(rounded)}${suffix}`;
   return (
     <span className={`text-[12px] font-semibold ${good ? "text-ok" : "text-bad"}`} title="Önceki analize göre değişim">
-      {value > 0 ? "▲" : "▼"} {value > 0 ? "+" : ""}{num(rounded)}{suffix}
+      {value > 0 ? "▲" : "▼"} {text}
     </span>
   );
 }

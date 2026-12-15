@@ -362,6 +362,27 @@ def _relative_notes(notes: list[str], root) -> list[str]:
     return out
 
 
+def _active_misra_by_rule(run: RunResult, act: list[Finding]) -> None:
+    """Replace cppcheck's raw per-rule MISRA counter with the count of active first-party violations.
+
+    The raw counter is incremented for every report cppcheck prints, including third-party code, repeats of the
+    same header line from several translation units and findings post-processing later drops; shown next to the
+    MISRA KPI it would not add up. The raw value is kept as ``misra_by_rule_raw``. Recomputed on every summary
+    so a triage change updates the chart too."""
+    cp = run.metrics.get("cppcheck")
+    if not isinstance(cp, dict) or "misra_by_rule" not in cp:
+        return
+    cp.setdefault("misra_by_rule_raw", dict(cp["misra_by_rule"]))
+    by_rule: dict[str, int] = {}
+    for f in act:
+        if f.kind != "misra":
+            continue
+        for ref in f.standards.get("MISRA C:2012", []):
+            rule = ref[5:] if ref.startswith("Rule ") else ref
+            by_rule[rule] = by_rule.get(rule, 0) + 1
+    cp["misra_by_rule"] = by_rule
+
+
 def build_summary(run: RunResult) -> RunSummary:
     act = run.active_findings()
     s = RunSummary()
@@ -377,6 +398,7 @@ def build_summary(run: RunResult) -> RunSummary:
     s.security_vulnerabilities = len(sec)
     s.critical_security = sum(1 for f in sec if f.severity == Severity.CRITICAL)
     s.misra_violations = sum(1 for f in act if f.kind == "misra")
+    _active_misra_by_rule(run, act)
     s.compiler_warnings = sum(1 for f in act if f.tool in ("gcc", "gcc-analyzer"))
     for f in act:
         if f.kind in _DEAD_CODE_KINDS:

@@ -48,7 +48,7 @@ function Compare({ base, head }: { base: string; head: string }) {
                   <td className="text-ink-2">{label}</td>
                   <td className="text-right">{fmt(d.base)}</td>
                   <td className="text-right font-semibold">{fmt(d.head)}</td>
-                  <td className="text-right">{d.delta !== null ? <Delta value={k === "ram_used" || k === "flash_used" || k === "max_stack_bytes" ? Math.round(d.delta) : d.delta} goodWhenDown={goodDown} /> : "–"}</td>
+                  <td className="text-right">{d.delta !== null ? <Delta value={d.delta} goodWhenDown={goodDown} format={k === "ram_used" || k === "flash_used" || k === "max_stack_bytes" ? bytes : undefined} /> : "–"}</td>
                 </tr>
               );
             })}

@@ -148,3 +148,25 @@ def test_summary_breaks_dead_code_down_by_kind() -> None:
     s = build_summary(run)
     assert s.dead_code_by_kind == {"unused-function": 2, "unused-parameter": 1}
     assert s.dead_code == 3
+
+
+def test_misra_by_rule_counts_only_active_first_party_findings() -> None:
+    """The per-rule MISRA chart must add up to the MISRA KPI: cppcheck's raw per-rule counter also includes
+    third-party code, duplicates and findings that post-processing drops, so it is replaced by the active count."""
+    from esqa.pipeline import build_summary
+
+    rule = {"MISRA C:2012": ["Rule 2.5"]}
+    run = RunResult(run_id="r", project_id="p", project_name="p", project_root="/p", findings=[
+        mk("misra-c2012-2.5", tool="cppcheck-misra", kind="misra", standards=rule),
+        mk("misra-c2012-2.5", tool="cppcheck-misra", kind="misra", standards=rule, line=2),
+        mk("misra-c2012-2.5", tool="cppcheck-misra", kind="misra", standards=rule, line=3, third_party=True),
+        mk("misra-c2012-2.5", tool="cppcheck-misra", kind="misra", standards=rule, line=4, suppressed=True),
+        mk("misra-c2012-dir-4.1", tool="cppcheck-misra", kind="misra", standards={"MISRA C:2012": ["Dir 4.1"]}, line=5),
+        # a non-MISRA finding that merely maps to a MISRA rule is not a MISRA-checker violation
+        mk("gcc:-Warray-bounds", tool="gcc", standards={"MISRA C:2012": ["Rule 18.1"]}, line=6),
+    ], metrics={"cppcheck": {"misra_by_rule": {"2.5": 315, "Dir 4.1": 3, "18.1": 1}}})
+    s = build_summary(run)
+    by_rule = run.metrics["cppcheck"]["misra_by_rule"]
+    assert by_rule == {"2.5": 2, "Dir 4.1": 1}
+    assert sum(by_rule.values()) == s.misra_violations
+    assert run.metrics["cppcheck"]["misra_by_rule_raw"] == {"2.5": 315, "Dir 4.1": 3, "18.1": 1}

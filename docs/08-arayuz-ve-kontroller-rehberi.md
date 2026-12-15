@@ -165,7 +165,7 @@ Projenin tek sayfalık özetidir. Bir yöneticinin ya da denetçinin ilk bakaca�
 | Gösterge / sekme | Ne gösterir | Neden var |
 |---|---|---|
 | **Kalite alt skoru, kod satırı, fonksiyon** | Kalite kategorisinin skoru ve ölçek bilgisi (yorum ve boş satır hariç kod satırı). | Skorun hangi kod boyutuna göre hesaplandığını gösterir. |
-| **MISRA ihlali** | Kural bazında MISRA C:2012 ihlalleri. Kategori (*Mandatory / Required / Advisory*) ve sayıyla. | Hangi kuralın çok ihlal edildiğini görmek, ekip içi kodlama eğitimini ya da GRP kararını yönlendirir. |
+| **MISRA ihlali** | Kural bazında MISRA C:2012 ihlalleri. Kategori (*Mandatory / Required / Advisory*) ve sayıyla. Yalnız aktif, birinci taraf bulgular sayılır; bu yüzden kural sayılarının toplamı üstteki MISRA ihlali sayısına eşittir. Üçüncü taraf koddaki ya da bastırılmış ihlaller bu grafiğe girmez. | Hangi kuralın çok ihlal edildiğini görmek, ekip içi kodlama eğitimini ya da GRP kararını yönlendirir. |
 | **Derleyici uyarısı** | GCC uyarıları, seçenek bazında (`-Wconversion`, `-Wshadow` …). Her uyarının seviyesi gösterilir: `-Wall`, `-Wextra` ya da katı set. | Derleyici kodu en doğru anlayan araçtır; uyarıların çoğu tanımsız davranış ya da mantık hatasıdır. Kendi derlemenizde görmediğiniz uyarılar, esqa'nın geniş uyarı setinden gelir. |
 | **clang-tidy denetimleri** | bugprone, CERT, clang-analyzer ve misc denetimleri. | Clang Static Analyzer kodu sembolik yürütür ve hatanın yolunu adım adım gösterir. |
 | **Ort. karmaşıklık / Karmaşıklık sekmesi** | Fonksiyon başına döngüsel karmaşıklık (CCN) dağılımı ve en karmaşık fonksiyonlar. Eşikler `thresholds.ccn_warning` / `ccn_error`; varsayılan 10 / 20. | CCN, bir fonksiyonun bağımsız yol sayısıdır: tam dal kapsamı için en az o kadar test gerekir. Yüksek CCN hata olasılığını artırır; IEC 61508 ve ISO 26262 karmaşıklık sınırı ister. |
@@ -296,7 +296,8 @@ verir.
 
 * Her analizin commit, dal, tetikleyici (elle, CI, webhook), skor ve kapı sonucu listelenir.
 * İki analiz seçilince **yeni** ve **düzeltilen** bulgular ile metrik farkları gösterilir: skor, bulgu sayıları,
-  RAM/Flash, en kötü stack.
+  RAM/Flash, en kötü stack. Bellek farkları birimiyle yazılır (ör. `▼ −16 B`); Genel Bakış'taki RAM ve Flash
+  kartlarındaki fark da bayt cinsindendir.
 * Neden var: "bu sürümde ne bozuldu?" sorusunun cevabı budur. Bir birleştirme isteğinin etkisi tek tıkla görülür.
 
 ### 10.3 Raporlar

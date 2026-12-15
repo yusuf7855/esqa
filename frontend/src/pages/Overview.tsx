@@ -77,11 +77,11 @@ export default function Overview() {
         <Kpi label="MISRA ihlali" value={num(s.misra_violations)} icon={<ShieldCheck size={16} />} tone="#8b949e"
           sub={`Standart uyumu ${pct(s.compliance_pct)}`} delta={d("misra_violations")} onClick={() => go("standards")} />
         <Kpi label="RAM kullanımı" value={ramPct !== null ? pct(ramPct) : "–"} icon={<Cpu size={16} />} tone={usageColor(ramPct, th.ram_warning_pct, th.ram_error_pct)}
-          sub={s.ram_total ? `${bytes(s.ram_used)} / ${bytes(s.ram_total)}` : "ELF bulunamadı"} delta={d("ram_used") !== null && s.ram_total ? (100 * d("ram_used")!) / s.ram_total : null}
+          sub={s.ram_total ? `${bytes(s.ram_used)} / ${bytes(s.ram_total)}` : "ELF bulunamadı"} delta={s.ram_total ? d("ram_used") : null} deltaFormat={bytes}
           onClick={() => go("memory")} />
         <Kpi label="Flash kullanımı" value={flashPct !== null ? pct(flashPct) : "–"} icon={<HardDrive size={16} />} tone={usageColor(flashPct, th.flash_warning_pct, th.flash_error_pct)}
           sub={s.flash_total ? `${bytes(s.flash_used)} / ${bytes(s.flash_total)}` : "ELF bulunamadı"}
-          delta={d("flash_used") !== null && s.flash_total ? (100 * d("flash_used")!) / s.flash_total : null} onClick={() => go("memory")} />
+          delta={s.flash_total ? d("flash_used") : null} deltaFormat={bytes} onClick={() => go("memory")} />
       </div>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
