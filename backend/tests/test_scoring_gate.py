@@ -170,3 +170,35 @@ def test_misra_by_rule_counts_only_active_first_party_findings() -> None:
     assert by_rule == {"2.5": 2, "Dir 4.1": 1}
     assert sum(by_rule.values()) == s.misra_violations
     assert run.metrics["cppcheck"]["misra_by_rule_raw"] == {"2.5": 315, "Dir 4.1": 3, "18.1": 1}
+
+
+def test_gcc_by_option_counts_only_active_findings() -> None:
+    """The compiler-warning chart must add up to the compiler-warning KPI."""
+    from esqa.pipeline import build_summary
+
+    run = RunResult(run_id="r", project_id="p", project_name="p", project_root="/p", findings=[
+        mk("gcc:-Wmissing-prototypes", tool="gcc"),
+        mk("gcc:-Wmissing-prototypes", tool="gcc", line=2),
+        mk("gcc:-Wanalyzer-out-of-bounds", tool="gcc-analyzer", line=3),
+        mk("gcc:-Wconversion", tool="gcc", line=4, suppressed=True),
+        mk("gcc:-Wvla", tool="gcc", line=5, third_party=True),
+        mk("arrayIndexOutOfBounds", tool="cppcheck", line=6),
+    ], metrics={"gcc": {"warnings_by_option": {"-Wmissing-prototypes": 9, "-Wconversion": 4, "-Wvla": 1}}})
+    s = build_summary(run)
+    by_option = run.metrics["gcc"]["warnings_by_option"]
+    assert by_option == {"-Wmissing-prototypes": 2, "-Wanalyzer-out-of-bounds": 1}
+    assert sum(by_option.values()) == s.compiler_warnings
+    assert run.metrics["gcc"]["warnings_by_option_raw"]["-Wconversion"] == 4
+
+
+def test_tidy_by_check_counts_only_active_findings() -> None:
+    from esqa.pipeline import build_summary
+
+    run = RunResult(run_id="r", project_id="p", project_name="p", project_root="/p", findings=[
+        mk("clang-tidy:bugprone-branch-clone", tool="clang-tidy"),
+        mk("clang-tidy:bugprone-branch-clone", tool="clang-tidy", line=2, third_party=True),
+        mk("clang-tidy:cert-msc30-c", tool="clang-tidy", line=3),
+    ], metrics={"clang_tidy": {"by_check": {"bugprone-branch-clone": 7, "cert-msc30-c": 1}}})
+    build_summary(run)
+    assert run.metrics["clang_tidy"]["by_check"] == {"bugprone-branch-clone": 1, "cert-msc30-c": 1}
+    assert run.metrics["clang_tidy"]["by_check_raw"]["bugprone-branch-clone"] == 7

@@ -383,6 +383,37 @@ def _active_misra_by_rule(run: RunResult, act: list[Finding]) -> None:
     cp["misra_by_rule"] = by_rule
 
 
+def _active_gcc_by_option(run: RunResult, act: list[Finding]) -> None:
+    """Same as :func:`_active_misra_by_rule` for the compiler warning chart: the GCC analyzer counts every
+    diagnostic it parses, but the "Derleyici uyarısı" KPI counts active GCC findings after duplicates were merged
+    into other tools' findings and suppressions applied. The chart is recomputed from those findings and the raw
+    counter kept as ``warnings_by_option_raw``."""
+    g = run.metrics.get("gcc")
+    if not isinstance(g, dict) or "warnings_by_option" not in g:
+        return
+    g.setdefault("warnings_by_option_raw", dict(g["warnings_by_option"]))
+    by_option: dict[str, int] = {}
+    for f in act:
+        if f.tool in ("gcc", "gcc-analyzer"):
+            opt = f.rule_id[4:] if f.rule_id.startswith("gcc:") else f.rule_id
+            by_option[opt] = by_option.get(opt, 0) + 1
+    g["warnings_by_option"] = dict(sorted(by_option.items(), key=lambda kv: -kv[1]))
+
+
+def _active_tidy_by_check(run: RunResult, act: list[Finding]) -> None:
+    """Same as :func:`_active_gcc_by_option` for the clang-tidy chart (raw counter kept as ``by_check_raw``)."""
+    c = run.metrics.get("clang_tidy")
+    if not isinstance(c, dict) or "by_check" not in c:
+        return
+    c.setdefault("by_check_raw", dict(c["by_check"]))
+    by_check: dict[str, int] = {}
+    for f in act:
+        if f.tool == "clang-tidy":
+            chk = f.rule_id.split(":", 1)[1] if f.rule_id.startswith("clang-tidy:") else f.rule_id
+            by_check[chk] = by_check.get(chk, 0) + 1
+    c["by_check"] = dict(sorted(by_check.items(), key=lambda kv: -kv[1]))
+
+
 def build_summary(run: RunResult) -> RunSummary:
     act = run.active_findings()
     s = RunSummary()
@@ -399,6 +430,8 @@ def build_summary(run: RunResult) -> RunSummary:
     s.critical_security = sum(1 for f in sec if f.severity == Severity.CRITICAL)
     s.misra_violations = sum(1 for f in act if f.kind == "misra")
     _active_misra_by_rule(run, act)
+    _active_gcc_by_option(run, act)
+    _active_tidy_by_check(run, act)
     s.compiler_warnings = sum(1 for f in act if f.tool in ("gcc", "gcc-analyzer"))
     for f in act:
         if f.kind in _DEAD_CODE_KINDS:
