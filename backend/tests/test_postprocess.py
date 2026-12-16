@@ -202,6 +202,38 @@ def test_suppression_matches_misra_and_cwe_aliases() -> None:
     assert f.suppressed
 
 
+def test_suppression_suffix_matches_only_at_a_separator(tmp_path: Path) -> None:
+    """'1.4' names Rule 1.4, not Rule 11.4 / 21.4; '87' is not CWE-787 (a suffix must start at a separator)."""
+    def rule(n: str):
+        return mk(f"misra-c2012-{n}", tool="cppcheck-misra", kind="misra", standards={"MISRA C:2012": [f"Rule {n}"]})
+
+    r14, r114, r214 = rule("1.4"), rule("11.4"), rule("21.4")
+    apply_config_suppressions(ProjectConfig(suppressions=[SuppressionRule(rule="1.4", reason="x")]), [r14, r114, r214])
+    assert [f.suppressed for f in (r14, r114, r214)] == [True, False, False]
+    cwe = mk("cppcheck:arrayIndexOutOfBounds", cwe=[787])
+    apply_config_suppressions(ProjectConfig(suppressions=[SuppressionRule(rule="87", reason="x")]), [cwe])
+    assert not cwe.suppressed
+    apply_config_suppressions(ProjectConfig(suppressions=[SuppressionRule(rule="787", reason="x")]), [cwe])
+    assert cwe.suppressed
+    # bare tool rule names still match the "tool:rule" spelling
+    npd = mk("nullPointer", tool="cppcheck")
+    apply_config_suppressions(ProjectConfig(suppressions=[SuppressionRule(rule="nullPointer", reason="x")]), [npd])
+    assert npd.suppressed
+
+    # the inline deviation comment shown on the MISRA rules page: esqa-deviation(11.4) and esqa-deviation(Dir 4.6)
+    proj = make_project(tmp_path, {"src/a.c": "x = (uint32_t)p; /* esqa-deviation(11.4): register access */\n"
+                                              "int y; /* esqa-deviation(Dir 4.6): vendor API type */\n"})
+    a, b = rule("11.4"), rule("1.4")
+    c = mk("misra-c2012-dir-4.6", tool="cppcheck-misra", kind="misra", line=2, standards={"MISRA C:2012": ["Dir 4.6"]})
+    for f in (a, b):
+        f.location.file, f.location.line = "src/a.c", 1
+    c.location.file = "src/a.c"
+    apply_inline_suppressions(proj, [a, b, c])
+    assert a.suppressed and a.extra.get("deviation") is True and "register access" in a.suppression_reason
+    assert not b.suppressed
+    assert c.suppressed and c.extra.get("deviation") is True
+
+
 # --------------------------------------------------------------------------- false-positive rules
 def test_builtin_fp_rules(tmp_path: Path) -> None:
     src = ("void TIM2_IRQHandler(void) {}\n"

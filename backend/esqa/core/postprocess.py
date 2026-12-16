@@ -293,7 +293,9 @@ def _rule_matches(f: Finding, pattern: str) -> bool:
     cands += f.standards.get("MISRA C:2012", [])
     cands += [r.replace("Rule ", "MISRA ") for r in f.standards.get("MISRA C:2012", [])]
     cands += f.standards.get("CERT C", [])
-    return any(glob_match(c, pattern) or c.endswith(pattern) for c in cands)
+    # a bare suffix ("11.4", "nullPointer", "787") must start at a separator: "1.4" is not "Rule 11.4"
+    tail = re.compile(r"(?<![\w.])" + re.escape(pattern) + r"$")
+    return any(glob_match(c, pattern) or tail.search(c) for c in cands)
 
 
 def apply_inline_suppressions(project: Project, findings: list[Finding]) -> int:

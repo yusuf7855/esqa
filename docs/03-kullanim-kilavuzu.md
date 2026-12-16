@@ -552,6 +552,9 @@ GPIOA->ODR = 1u;
 
 * Parantez içinde kural kimliği, `tool:kural`, bulgu türü, `CWE-<n>`, `Rule x.y` / `MISRA x.y` veya `*` yazılabilir
   (virgülle birden fazla). Gerekçe yazılmazsa "gerekçe belirtilmemiş" olarak raporlanır.
+* Kısa yazım (`11.4`, `nullPointer`, `787`) kimliğin **sonuna, bir ayraçtan sonra** eşleşir: `11.4` → `Rule 11.4`,
+  `nullPointer` → `cppcheck:nullPointer`, `787` → `CWE-787`. `1.4` yalnızca Rule 1.4'tür; Rule 11.4 ve 21.4'ü
+  kapsamaz. Aynı kural `esqa.yml` → `suppressions[].rule` için de geçerlidir.
 * `esqa-deviation` MISRA uyum matrisinde ihlal yerine **sapma** olarak sayılır.
 * Araçların kendi sözdizimleri de tanınır: `NOLINT(...)` / `NOLINTNEXTLINE` (clang-tidy), `// cppcheck-suppress <id>`,
   `nosemgrep`, `gitleaks:allow`.
