@@ -216,11 +216,11 @@ export function Notice({ tone = "info", children }: { tone?: "info" | "warn" | "
   );
 }
 
-export function Tabs<T extends string>({ tabs, value, onChange }: {
-  tabs: Array<{ key: T; label: ReactNode; count?: number }>; value: T; onChange: (k: T) => void;
+export function Tabs<T extends string>({ tabs, value, onChange, wrap = false }: {
+  tabs: Array<{ key: T; label: ReactNode; count?: number }>; value: T; onChange: (k: T) => void; wrap?: boolean;
 }) {
   return (
-    <div className="flex gap-1 overflow-x-auto border-b border-line" role="tablist">
+    <div className={`flex gap-1 border-b border-line ${wrap ? "flex-wrap" : "overflow-x-auto"}`} role="tablist">
       {tabs.map((t) => (
         <button key={t.key} role="tab" aria-selected={value === t.key} onClick={() => onChange(t.key)}
           className={`tab whitespace-nowrap ${value === t.key ? "tab-active" : ""}`}>

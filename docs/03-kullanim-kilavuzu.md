@@ -147,7 +147,7 @@ suppressions:
 | `thresholds.*` | yukarıdaki gibi | Karmaşıklık, fonksiyon uzunluğu (`nloc_warning`), parametre (`params_warning`), iç içe derinlik, tekrar (`duplication_min_tokens/lines`), stack, RAM/Flash, fan-out, global erişim eşikleri. |
 | `analyzers.<ad>` | hepsi açık | `true/false` veya `{enabled, options, timeout_s}`. |
 | `standards` | hepsi | Değerlendirilecek standartlar (rapor ve skor). |
-| `misra.notes` | `{}` | Kural bazında proje kararları (uyum yöntemi ya da sapma izni); *MISRA Kuralları* sayfasında gösterilir, bkz. [8.7](#87-misra-kural-kararları-misranotes). |
+| `misra.notes` | `{}` | Kural bazında proje kararları (uyum yöntemi ya da sapma izni); *Standart Kuralları* sayfasının MISRA sekmesinde gösterilir, bkz. [8.7](#87-misra-kural-kararları-misranotes). |
 | `misra.recategorization` | `{}` | MISRA Compliance:2020 kural yeniden kategorilendirme planı (GRP), bkz. [8.6](#86-misra-kural-yeniden-kategorilendirme-planı-grp). |
 | `components` | `[]` | SBOM'a elle eklenecek bileşenler: `{name, version, supplier, license, path, purl}`. |
 
@@ -695,8 +695,9 @@ misra:
 
 ### 8.7 MISRA kural kararları (`misra.notes`)
 
-Arayüzdeki **MISRA Kuralları** sayfası 175 MISRA C:2012 kuralının her birini Türkçe açıklama, gerekçe ve (sık
-görülen kurallarda) kurala aykırı / uygun örnek kodla gösterir. Seçili analizde kuralın durumu, açık ihlalleri ve
+Arayüzdeki **Standart Kuralları** sayfasının MISRA sekmesi 175 MISRA C:2012 kuralının her birini Türkçe açıklama,
+gerekçe ve (sık görülen kurallarda) kurala aykırı / uygun örnek kodla gösterir; aynı sayfada CERT C, CWE ve süreç
+standartlarının maddeleri de vardır (bkz. `docs/08` §8a). Seçili analizde kuralın durumu, açık ihlalleri ve
 projede alınan kararlar da aynı sayfadadır. Bulgu ayrıntısındaki MISRA etiketleri ve Standartlar → MISRA matrisindeki
 kural numaraları bu sayfaya bağlantıdır.
 

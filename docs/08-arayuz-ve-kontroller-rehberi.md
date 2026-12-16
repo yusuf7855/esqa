@@ -233,7 +233,7 @@ yalnız FreeRTOS yapılandırması ve kaynak koddan çıkarılabilenler görün�
 | **Geçen / başarısız kontrol, manuel inceleme bekleyen** | Kontrol sayıları. |
 | **MISRA kural uyumu** | İhlal edilmeyen MISRA kurallarının oranı. Sapma kaydı olan ihlaller *sapma* sayılır. |
 | **Standartlar ve kontroller** | Her standardın her kontrolü, kanıt metni ve ilgili bulgularıyla. |
-| **MISRA C:2012 kural matrisi** | Her kural için kategori, ihlal sayısı, sapma ve durum. Kural numarası *MISRA Kuralları* sayfasına götürür. |
+| **MISRA C:2012 kural matrisi** | Her kural için kategori, ihlal sayısı, sapma ve durum. Kural numarası *Standart Kuralları* sayfasına götürür. |
 | **Guideline Re-categorization Plan** | Projenin GRP'si; Advisory kuralların *Disapplied* yapılması gibi. |
 
 Kontrol durumları ve neden var oldukları:
@@ -250,30 +250,42 @@ Kontrol durumları ve neden var oldukları:
 
 ---
 
-## 8a. MISRA Kuralları
+## 8a. Standart Kuralları
 
-Sol menüdeki **MISRA Kuralları** sayfası, MISRA C:2012'nin 175 kuralı için bir başvuru kitabı ve karar defteridir.
-Bir bulguda "Rule 8.4" görüldüğünde, bulgu ayrıntısındaki MISRA etiketine tıklanınca bu sayfa o kural seçili
-olarak açılır.
+Sol menüdeki **Standart Kuralları** sayfası, projenin uyması gereken on standardın kural ve maddelerini tek yerde
+toplar: her standart bir sekmedir (MISRA C, CERT C, CWE, ISO/IEC 12207, ISO/IEC 25010, EN 50716, EN 50126,
+IEC 61508, AQAP-2210, IEC 62443). Bir bulgudaki MISRA, CERT C ya da CWE etiketine tıklanınca sayfa o madde seçili
+olarak açılır. Standartlar → MISRA matrisindeki kural numaraları da buraya bağlıdır.
+
+Standartlar iki türdür ve sayfa ikisini farklı gösterir:
+
+* **Kod standartları (MISRA C, CERT C, CWE).** Madde madde kurallar ya da zayıflık türleridir; koddan denetlenir.
+  Her maddede açıklama, neden var olduğu, sık görülenlerde kurala aykırı / uygun örnek kod, esqa'nın bu maddeyi
+  denetleyip denetlemediği ve seçili analizdeki bulgular görünür. CWE'de MITRE'nin resmî adı ve *Top 25* işareti
+  vardır.
+* **Süreç standartları (diğer yedisi).** Kod kuralı değil; gereksinim, test, doğrulama, yapılandırma yönetimi,
+  belgeleme gibi geliştirme sürecinden ne istendiğini anlatır. Her maddede *Ne istiyor?*, *Neden var?*,
+  *Nasıl kanıtlanır?* (hangi belge ya da kayıt), otomatikleşme derecesi (otomatik / kısmen / elle kanıt) ve maddeyi
+  karşılayan esqa kontrollerinin bu analizdeki durumu görünür. Manuel inceleme kaydı Standartlar sayfasından girilir.
 
 | Bölüm | Ne gösterir |
 |---|---|
-| **Liste (sol)** | Kurallar bölümlere göre (Yönergeler, 1. Standart C ortamı … 22. Kaynaklar). Arama numarada ve Türkçe açıklamada yapılır (`8.4`, `malloc`, `switch`). Kategori ve durum filtresi vardır; *Kararı olanlar* filtresi notu, sapması ya da GRP değişikliği olan kuralları listeler. Sağdaki renkli nokta kuralın bu analizdeki durumudur. |
-| **Başlık** | Kural numarası, kategori (Zorunlu / Gerekli / Tavsiye; GRP ile değiştiyse eski → yeni) ve durum. |
-| **Açıklama, Neden var?** | Kuralın ne istediği ve ihlal edilirse ne olabileceği, sade Türkçe. |
-| **Örnek** | Sık görülen kurallarda kurala aykırı (kırmızı) ve uygun (yeşil) kısa kod. |
-| **Kategori ve denetim** | Kategorinin anlamı (Zorunlu kural asla ihlal edilemez; Gerekli kural yalnız onaylı sapmayla; Tavsiye kural kayıtla) ve kuralı hangi aracın denetlediği. "Otomatik denetlenmiyor" yazan kurallar kod incelemesiyle değerlendirilir. |
-| **Proje kararı** | `esqa.yml` → `misra.notes` içindeki karar: kurala nasıl uyulduğu ya da sapmanın gerekçesi, onaylayan ve tarih. Not yoksa eklemek için örnek YAML gösterilir. |
-| **Durum / Açık ihlal / Sapma** | Kuralın seçili analizdeki sonucu. |
-| **Bulgu bazında kararlar** | Bu kurala ait, bastırılmış ya da değerlendirilip kapatılmış her bulgu: konum, karar türü (sapma, bastırma, kabul edilen risk, yanlış pozitif …), gerekçe, kim ve ne zaman. Gerekçesi boş olanlar kırmızı uyarıyla gösterilir. |
-| **Açık ihlaller** | Kurala ait aktif bulgular; tıklanınca bulgu ayrıntısı açılır. |
+| **Sekmeler** | Standart ve madde sayısı. Sekmenin altında standardın kısa tanımı ve sürümü. |
+| **Liste (sol)** | Maddeler bölümlere göre. Arama numarada ve Türkçe metinde yapılır. Süzgeçler: *Açık bulgusu olanlar*, *Kararı olanlar*, *esqa'nın denetledikleri*, CWE'de *Top 25*, süreç standartlarında *Resmî belgeyle doğrulanacaklar*. Sağdaki renkli nokta maddenin bu analizdeki durumudur. |
+| **Başlık** | Numara, tür / kategori (MISRA'da Zorunlu / Gerekli / Tavsiye ve GRP değişikliği; CERT'te Kural / Öneri), durum. *Resmî belgeyle doğrula* işareti, madde numarasının resmî belgeyle karşılaştırılması gerektiğini söyler. |
+| **Proje kararı** (MISRA) | `esqa.yml` → `misra.notes` içindeki karar: kurala nasıl uyulduğu ya da sapmanın gerekçesi, onaylayan, tarih. Not yoksa eklemek için örnek YAML gösterilir. |
+| **Durum / Açık ihlal / Karar verilen bulgu** | Maddenin seçili analizdeki sonucu. |
+| **Bulgu bazında kararlar** | Bastırılmış ya da değerlendirilip kapatılmış her bulgu: konum, karar türü (sapma, bastırma, kabul edilen risk, yanlış pozitif …), gerekçe, kim ve ne zaman. Gerekçesi boş olanlar kırmızıyla gösterilir. |
+| **Açık ihlaller / bulgular** | Maddeye ait aktif bulgular; tıklanınca bulgu ayrıntısı açılır. |
+| **esqa'daki kontroller** (süreç) | Maddeyi karşılayan uyum kontrolleri, durumları, kanıt metni ve kayıtlı manuel inceleme. |
 
-Bir mühendise MISRA uyumunu anlatırken bu sayfa şu sırayla kullanılabilir: *Kararı olanlar* filtresiyle alınan
-kararlar tek tek gösterilir (her biri gerekçeli ve onaylı mı?); ardından *İhlal* filtresiyle kalan açık ihlaller ve
-her birinin ne yapılacağı (düzeltme ya da sapma kaydı) konuşulur. Not yazmak ihlalleri kapatmaz; ayrıntılar
-`docs/03` §8.7'dedir.
+Bir mühendise uyumu anlatırken: önce *Kararı olanlar* süzgeciyle alınan kararlar tek tek gösterilir (her biri
+gerekçeli ve onaylı mı?), ardından *Açık bulgusu olanlar* ile kalan açıklar konuşulur. Süreç standartlarında her
+madde için *Nasıl kanıtlanır?* kısmındaki belge ve kayıtların projede bulunup bulunmadığı gösterilir. Not yazmak
+ihlalleri kapatmaz; ayrıntılar `docs/03` §8.7'dedir.
 
-> Açıklamalar esqa'nın kendi ifadesidir, MISRA'nın resmî kural metni değildir.
+> Açıklamalar esqa'nın kendi ifadesidir, standartların resmî metni değildir (CWE'deki MITRE adları hariç). Madde
+> numaraları standardın adı geçen sürümüne göredir; uyum beyanında resmî belge esas alınır.
 
 ---
 

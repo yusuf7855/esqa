@@ -1,0 +1,1226 @@
+# CWE (Common Weakness Enumeration) zayıflıkları için Türkçe açıklamalar.
+#
+# CWE, MITRE Corporation tarafından yayımlanır (https://cwe.mitre.org).
+# resmi_ad alanı MITRE'nin resmî İngilizce adıdır ve atıfla aynen alınmıştır.
+# Diğer tüm Türkçe metinler esqa için yazılmış açıklamalardır; MITRE metninin çevirisi değildir.
+#
+# Alanlar:
+#   grup     : esqa'nın kendi gruplaması (aşağıdaki groups listesi)
+#   resmi_ad : MITRE resmî adı (İngilizce, aynen)
+#   baslik   : kısa Türkçe ad
+#   ozet     : zayıflık nedir (1-2 cümle)
+#   neden    : neden tehlikeli, gömülü yazılımda tipik sonucu
+#   kotu / iyi : (isteğe bağlı) kısa örnek kod
+#   ipucu    : (isteğe bağlı) ilgili CERT C / MISRA C kuralları, üst/alt CWE ilişkileri, gömülü notlar
+#   top25    : 2024 CWE Top 25 listesinde ise true
+
+standard: CWE
+groups:
+  - {id: bellek, baslik: 'Bellek güvenliği'}
+  - {id: tamsayi, baslik: 'Tamsayı ve sayısal hatalar'}
+  - {id: girdi, baslik: 'Girdi doğrulama ve enjeksiyon'}
+  - {id: kaynak, baslik: 'Kaynak yönetimi ve başlatma'}
+  - {id: eszamanlilik, baslik: 'Eşzamanlılık ve kesmeler'}
+  - {id: mantik, baslik: 'Mantık, ifade ve kontrol akışı'}
+  - {id: api, baslik: 'Fonksiyon çağrıları ve tehlikeli API''ler'}
+  - {id: kod-kalitesi, baslik: 'Kod kalitesi'}
+  - {id: kripto-gizli, baslik: 'Kriptografi ve gizli bilgiler'}
+  - {id: erisim, baslik: 'Kimlik doğrulama ve yetkilendirme'}
+  - {id: tedarik, baslik: 'Tedarik zinciri (üçüncü taraf bileşenler)'}
+
+items:
+  # ---------------------------------------------------------------- bellek
+  - id: '119'
+    grup: bellek
+    resmi_ad: 'Improper Restriction of Operations within the Bounds of a Memory Buffer'
+    baslik: 'Tampon sınırları dışında bellek işlemi'
+    ozet: 'Program bir tampona okuma ya da yazma yaparken tamponun başı ve sonu dışına çıkabiliyor.'
+    neden: 'Tampon dışındaki bellek başka değişkenlere, dönüş adreslerine veya çevre birimi yazmaçlarına aittir. Taşma sessizce başka verileri bozar, HardFault üretir ya da saldırgana kod çalıştırma imkânı verir.'
+    ipucu: 'Bellek tamponu hatalarının üst sınıfı; 120, 125, 787, 786, 788, 805 gibi daha özel CWE''ler bunun altındadır. CERT C: ARR30-C · MISRA C: Rule 18.1'
+    top25: true
+  - id: '120'
+    grup: bellek
+    resmi_ad: 'Buffer Copy without Checking Size of Input (''Classic Buffer Overflow'')'
+    baslik: 'Boyut kontrolsüz kopyalama (klasik taşma)'
+    ozet: 'Kaynak verinin uzunluğu hedef tamponun boyutuyla karşılaştırılmadan kopyalanıyor.'
+    neden: 'UART''tan gelen bir satır strcpy ile sabit boyutlu bir diziye kopyalanırsa, uzun bir satır yığındaki diğer değişkenleri ve dönüş adresini ezer.'
+    kotu: |
+      char isim[16];
+      strcpy(isim, rx_satir);      /* rx_satir 16 bayttan uzunsa taşar */
+    iyi: |
+      char isim[16];
+      (void)snprintf(isim, sizeof(isim), "%s", rx_satir);
+    ipucu: '119''un alt sınıfı. CERT C: STR31-C · MISRA C: Rule 21.17'
+  - id: '121'
+    grup: bellek
+    resmi_ad: 'Stack-based Buffer Overflow'
+    baslik: 'Yığın (stack) tamponu taşması'
+    ozet: 'Fonksiyon içinde tanımlı yerel bir dizinin sınırı dışına yazılıyor.'
+    neden: 'Yerel dizinin hemen yanında kaydedilmiş yazmaçlar ve dönüş adresi bulunur. Taşma fonksiyon dönerken programın rastgele bir adrese atlamasına yol açar; FreeRTOS''ta komşu görevin yığını da bozulabilir.'
+    kotu: |
+      void komut_isle(const uint8_t *veri, uint16_t uzunluk)
+      {
+          uint8_t yerel[32];
+          memcpy(yerel, veri, uzunluk);   /* uzunluk > 32 ise yığın bozulur */
+      }
+    iyi: |
+      void komut_isle(const uint8_t *veri, uint16_t uzunluk)
+      {
+          uint8_t yerel[32];
+          if (uzunluk > sizeof(yerel)) {
+              return;
+          }
+          memcpy(yerel, veri, uzunluk);
+      }
+    ipucu: '787 ve 788''in özel hâli. FreeRTOS''ta configCHECK_FOR_STACK_OVERFLOW açık tutulursa taşmanın bir kısmı yakalanır.'
+  - id: '122'
+    grup: bellek
+    resmi_ad: 'Heap-based Buffer Overflow'
+    baslik: 'Heap tamponu taşması'
+    ozet: 'malloc veya pvPortMalloc ile ayrılmış bir alanın sınırı dışına yazılıyor.'
+    neden: 'Heap bloklarının arasında ayırıcının yönetim bilgisi durur. Taşma bu bilgiyi bozar; hata çoğu zaman çok sonra, başka bir malloc veya free çağrısında ortaya çıkar ve izini sürmek zorlaşır.'
+    ipucu: '787 ve 788''in özel hâli. CERT C: MEM35-C · MISRA C: Dir 4.12, Rule 21.3'
+  - id: '125'
+    grup: bellek
+    resmi_ad: 'Out-of-bounds Read'
+    baslik: 'Sınır dışından okuma'
+    ozet: 'Bir tamponun başından önceki ya da sonundan sonraki bellek okunuyor.'
+    neden: 'Okunan değer çöp olur ve hesaplamaları bozar; gizli anahtar gibi komşu veriler dışarı sızabilir. Geçersiz adrese okuma Cortex-M''de BusFault/HardFault üretir.'
+    kotu: |
+      uint8_t kalibrasyon[8];
+      uint8_t oku(uint8_t i) { return kalibrasyon[i]; }   /* i kontrol edilmiyor */
+    iyi: |
+      uint8_t oku(uint8_t i)
+      {
+          return (i < 8U) ? kalibrasyon[i] : 0U;
+      }
+    ipucu: '119''un alt sınıfı. CERT C: ARR30-C · MISRA C: Rule 18.1'
+    top25: true
+  - id: '129'
+    grup: bellek
+    resmi_ad: 'Improper Validation of Array Index'
+    baslik: 'Dizi indeksi doğrulanmıyor'
+    ozet: 'Dışarıdan gelen ya da hesaplanan bir değer, aralığı kontrol edilmeden dizi indeksi olarak kullanılıyor.'
+    neden: 'CAN mesajındaki bir kanal numarası doğrudan diziye indeks yapılırsa, bozuk ya da kötü niyetli bir mesaj tablonun dışına yazdırır veya okutur.'
+    kotu: |
+      kanal_deger[can_rx.Data[0]] = can_rx.Data[1];
+    iyi: |
+      uint8_t k = can_rx.Data[0];
+      if (k < KANAL_SAYISI) {
+          kanal_deger[k] = can_rx.Data[1];
+      }
+    ipucu: 'Sonucu genellikle 125 veya 787 olur. CERT C: ARR30-C · MISRA C: Dir 4.14'
+  - id: '130'
+    grup: bellek
+    resmi_ad: 'Improper Handling of Length Parameter Inconsistency'
+    baslik: 'Uzunluk alanı ile gerçek veri tutarsız'
+    ozet: 'Paketin içindeki uzunluk alanına, gerçekte alınan bayt sayısıyla karşılaştırılmadan güveniliyor.'
+    neden: 'Başlıkta 200 bayt yazan ama 10 bayt taşıyan bir paket, tamponun ötesindeki eski verilerin işlenmesine veya dışarı gönderilmesine yol açar.'
+    kotu: |
+      uint16_t n = paket[1];               /* paketin söylediği uzunluk */
+      memcpy(yuk, &paket[2], n);           /* alinan_bayt ile karşılaştırılmadı */
+    iyi: |
+      uint16_t n = paket[1];
+      if ((n + 2U) > alinan_bayt || n > sizeof(yuk)) {
+          return HATA_UZUNLUK;
+      }
+      memcpy(yuk, &paket[2], n);
+    ipucu: 'Seri protokol, Modbus ve özel CAN/Ethernet çerçevelerinde sık görülür. MISRA C: Dir 4.14'
+  - id: '131'
+    grup: bellek
+    resmi_ad: 'Incorrect Calculation of Buffer Size'
+    baslik: 'Tampon boyutu yanlış hesaplanmış'
+    ozet: 'Ayrılan ya da kontrol edilen tampon boyutu yanlış hesaplanıyor; örneğin eleman boyutu ile çarpılmamış veya sonlandırıcı sıfır unutulmuş.'
+    neden: 'Boyut eksik hesaplanınca sonraki doğru görünen kopyalama bile tamponu taşırır.'
+    kotu: |
+      uint16_t *ornek = malloc(adet);              /* adet * sizeof(uint16_t) olmalı */
+      char *kopya = malloc(strlen(kaynak));        /* +1 sonlandırıcı unutuldu */
+    iyi: |
+      uint16_t *ornek = malloc(adet * sizeof(*ornek));
+      char *kopya = malloc(strlen(kaynak) + 1U);
+    ipucu: 'CERT C: MEM35-C · 467 (sizeof işaretçi) ve 680 ile yakından ilgili.'
+  - id: '170'
+    grup: bellek
+    resmi_ad: 'Improper Null Termination'
+    baslik: 'Dizgi sıfırla sonlandırılmıyor'
+    ozet: 'Bir karakter dizisi ''\0'' ile bitirilmeden dizgi bekleyen bir fonksiyona veriliyor.'
+    neden: 'strlen, printf gibi fonksiyonlar sıfırı bulana kadar okumaya devam eder; tamponun dışına taşar, çöp veri gönderir veya çöker. strncpy kaynak uzunsa sonlandırıcı koymaz.'
+    kotu: |
+      char ad[8];
+      strncpy(ad, gelen, sizeof(ad));      /* gelen uzunsa '\0' yok */
+      printf("%s\n", ad);
+    iyi: |
+      char ad[8];
+      strncpy(ad, gelen, sizeof(ad) - 1U);
+      ad[sizeof(ad) - 1U] = '\0';
+    ipucu: 'CERT C: STR32-C · Sonucu çoğunlukla 125 olur.'
+  - id: '193'
+    grup: bellek
+    resmi_ad: 'Off-by-one Error'
+    baslik: 'Bir fazla / bir eksik hatası'
+    ozet: 'Sınır değeri bir fazla veya bir eksik hesaplanıyor; tipik örnek döngüde < yerine <= kullanmak.'
+    neden: 'Dizinin hemen arkasındaki tek bir bayt ezilir. Hata çoğu zaman testte görünmez, ancak bellek yerleşimi değişince ortaya çıkar.'
+    kotu: |
+      uint8_t tampon[16];
+      for (uint8_t i = 0; i <= 16; i++) { tampon[i] = 0; }
+    iyi: |
+      for (uint8_t i = 0; i < sizeof(tampon); i++) { tampon[i] = 0; }
+    ipucu: 'CERT C: ARR30-C · Sonucu genellikle 787 veya 125 olur.'
+  - id: '467'
+    grup: bellek
+    resmi_ad: 'Use of sizeof() on a Pointer Type'
+    baslik: 'İşaretçiye sizeof uygulanması'
+    ozet: 'Bir tamponun boyutu istenirken sizeof işaretçinin kendisine uygulanıyor; sonuç tampon boyutu değil işaretçi boyutudur (Cortex-M''de 4).'
+    neden: 'Fonksiyona parametre olarak geçen dizi aslında işaretçidir. memset veya memcpy yalnızca 4 bayt işler; tamponun geri kalanı temizlenmez ya da kopyalanmaz.'
+    kotu: |
+      void temizle(uint8_t buf[64])
+      {
+          memset(buf, 0, sizeof(buf));     /* 64 değil 4 */
+      }
+    iyi: |
+      void temizle(uint8_t *buf, size_t boyut)
+      {
+          memset(buf, 0, boyut);
+      }
+    ipucu: 'CERT C: ARR01-C (öneri)'
+  - id: '468'
+    grup: bellek
+    resmi_ad: 'Incorrect Pointer Scaling'
+    baslik: 'İşaretçi aritmetiğinde yanlış ölçekleme'
+    ozet: 'İşaretçiye eklenen değer elemanın boyutuyla gereksiz yere çarpılıyor ya da bayt sayısı eleman sayısı sanılıyor.'
+    neden: 'C işaretçi aritmetiği zaten eleman boyutuyla çarpar. uint32_t işaretçisine sizeof ile çarpılmış bir ofset eklemek dört kat ileri gider ve tampon dışına çıkar.'
+    ipucu: 'CERT C: ARR39-C · MISRA C: Rule 18.1, 18.4'
+  - id: '562'
+    grup: bellek
+    resmi_ad: 'Return of Stack Variable Address'
+    baslik: 'Yerel değişkenin adresini döndürme'
+    ozet: 'Fonksiyon, kendi yığınındaki yerel bir değişkenin adresini dışarıya döndürüyor.'
+    neden: 'Fonksiyon dönünce o bellek bir sonraki çağrıya ya da kesmeye ait olur. Döndürülen işaretçi geçersiz veriyi gösterir; hata zamanlamaya bağlı ve rastgele görünür.'
+    kotu: |
+      char *durum_metni(void)
+      {
+          char metin[20];
+          snprintf(metin, sizeof(metin), "T=%d", sicaklik);
+          return metin;
+      }
+    iyi: |
+      void durum_metni(char *metin, size_t boyut)
+      {
+          snprintf(metin, boyut, "T=%d", sicaklik);
+      }
+    ipucu: 'CERT C: DCL30-C · MISRA C: Rule 18.6'
+  - id: '587'
+    grup: bellek
+    resmi_ad: 'Assignment of a Fixed Address to a Pointer'
+    baslik: 'İşaretçiye sabit adres atanması'
+    ozet: 'Bir işaretçiye sayısal bir adres doğrudan yazılıyor (ör. (uint32_t *)0x20001000).'
+    neden: 'Bellek haritası değişince adres yanlış yeri gösterir ve hata derleyicide fark edilmez. Gömülü yazılımda çevre birimi yazmaçları için meşru kullanım vardır; yine de bu adresler CMSIS/HAL başlıklarındaki tanımlardan alınmalı, elle yazılmamalı.'
+    ipucu: 'MISRA C: Rule 11.4 (tavsiye) · Yazmaç erişimi için GPIOA->ODR gibi CMSIS tanımları tercih edilmeli.'
+  - id: '590'
+    grup: bellek
+    resmi_ad: 'Free of Memory not on the Heap'
+    baslik: 'Heap''te olmayan belleği serbest bırakma'
+    ozet: 'free, malloc ile alınmamış bir adrese (yerel dizi, global dizi, sabit) uygulanıyor.'
+    neden: 'Ayırıcı bu adresi kendi bloğu sanar ve yönetim yapısını bozar; sonraki ayırmalar çakışan bellek döndürebilir veya sistem çöker.'
+    ipucu: 'CERT C: MEM34-C · MISRA C: Rule 22.2'
+  - id: '680'
+    grup: bellek
+    resmi_ad: 'Integer Overflow to Buffer Overflow'
+    baslik: 'Tamsayı taşmasından tampon taşmasına'
+    ozet: 'Boyut hesabındaki bir tamsayı taşması küçük bir tampon ayrılmasına, ardından bu tamponun taşmasına yol açıyor.'
+    neden: 'adet * boyut çarpımı taşarsa malloc küçük bir alan verir; sonraki döngü adet kadar elemanı yazarak heap''i bozar.'
+    kotu: |
+      uint16_t toplam = adet * sizeof(kayit_t);   /* 16 bitte taşabilir */
+      kayit_t *k = malloc(toplam);
+    iyi: |
+      if (adet > (SIZE_MAX / sizeof(kayit_t))) { return NULL; }
+      kayit_t *k = malloc((size_t)adet * sizeof(kayit_t));
+    ipucu: '190 ile 119''un birleşimi. CERT C: INT30-C, MEM35-C'
+  - id: '786'
+    grup: bellek
+    resmi_ad: 'Access of Memory Location Before Start of Buffer'
+    baslik: 'Tamponun başından önceye erişim'
+    ozet: 'Negatif bir indeks veya geri giden işaretçi ile tamponun başlangıcından önceki belleğe erişiliyor.'
+    neden: 'Örneğin halka tamponda indeks 0''dan bir azaltılınca -1 olur; tamponun önündeki değişken bozulur.'
+    ipucu: '119''un alt sınıfı. CERT C: ARR30-C'
+  - id: '787'
+    grup: bellek
+    resmi_ad: 'Out-of-bounds Write'
+    baslik: 'Sınır dışına yazma'
+    ozet: 'Bir tamponun başından önceye ya da sonundan sonraya veri yazılıyor.'
+    neden: 'En tehlikeli bellek hatasıdır: komşu değişkenler, dönüş adresleri, RTOS görev kontrol blokları bozulur. Sonuç sessiz veri bozulması, HardFault veya saldırganın kontrolü ele geçirmesidir.'
+    kotu: |
+      uint8_t rx_buf[64];
+      void HAL_UART_RxCpltCallback(UART_HandleTypeDef *h)
+      {
+          rx_buf[rx_idx++] = rx_byte;      /* rx_idx 64'ü geçebilir */
+      }
+    iyi: |
+      void HAL_UART_RxCpltCallback(UART_HandleTypeDef *h)
+      {
+          if (rx_idx < sizeof(rx_buf)) {
+              rx_buf[rx_idx++] = rx_byte;
+          } else {
+              rx_tasma = true;
+          }
+      }
+    ipucu: '119''un alt sınıfı; 121 ve 122''nin üst sınıfı. CERT C: ARR30-C, STR31-C · MISRA C: Rule 18.1'
+    top25: true
+  - id: '788'
+    grup: bellek
+    resmi_ad: 'Access of Memory Location After End of Buffer'
+    baslik: 'Tamponun sonundan sonraya erişim'
+    ozet: 'İndeks veya işaretçi tamponun son elemanını geçerek okuma ya da yazma yapıyor.'
+    neden: 'Tamponun arkasındaki değişken bozulur veya okunur. En sık nedeni yanlış uzunluk kontrolü ve bir fazla hatalarıdır.'
+    ipucu: '119''un alt sınıfı; 121 ve 122 bunun özel hâlleridir. CERT C: ARR30-C'
+  - id: '789'
+    grup: bellek
+    resmi_ad: 'Memory Allocation with Excessive Size Value'
+    baslik: 'Aşırı büyük bellek ayırma isteği'
+    ozet: 'Ayrılacak bellek miktarı dışarıdan gelen ya da sınırlanmamış bir değerden alınıyor.'
+    neden: 'Birkaç yüz KB RAM''i olan bir mikrodenetleyicide tek bir büyük istek heap''i tüketir; diğer görevler bellek alamaz ve sistem işlevini yitirir.'
+    ipucu: 'MISRA C: Dir 4.12 · 770 ile ilişkili.'
+  - id: '805'
+    grup: bellek
+    resmi_ad: 'Buffer Access with Incorrect Length Value'
+    baslik: 'Yanlış uzunlukla tampon erişimi'
+    ozet: 'memcpy, memset gibi bir fonksiyona verilen uzunluk hedef veya kaynak tamponun gerçek boyutuyla uyuşmuyor.'
+    neden: 'Uzunluk yanlış tampona göre alınırsa (ör. kaynağın boyutu) kopyalama hedefi taşırır.'
+    ipucu: '119''un alt sınıfı. CERT C: ARR38-C'
+  - id: '823'
+    grup: bellek
+    resmi_ad: 'Use of Out-of-range Pointer Offset'
+    baslik: 'Aralık dışı işaretçi ofseti'
+    ozet: 'İşaretçiye eklenen ofset, işaretçinin gösterdiği nesnenin dışına çıkan bir adres üretiyor.'
+    neden: 'Sonuç işaretçi başka bir nesneyi veya geçersiz bir adresi gösterir; erişim veri bozulmasına ya da HardFault''a yol açar.'
+    ipucu: 'CERT C: ARR30-C · MISRA C: Rule 18.1'
+  - id: '416'
+    grup: bellek
+    resmi_ad: 'Use After Free'
+    baslik: 'Serbest bırakılmış belleği kullanma'
+    ozet: 'free edilmiş bir bloğa, işaretçisi üzerinden hâlâ erişiliyor.'
+    neden: 'Blok başka bir ayırmaya verilmiş olabilir; eski işaretçiyle yazmak o yeni veriyi bozar. FreeRTOS''ta silinen bir görevin veya kuyruğun handle''ı kullanılınca da aynı durum oluşur.'
+    kotu: |
+      free(mesaj);
+      log_yaz(mesaj->metin);      /* mesaj artık geçersiz */
+    iyi: |
+      log_yaz(mesaj->metin);
+      free(mesaj);
+      mesaj = NULL;
+    ipucu: '672 ve 825 ile ilişkili. CERT C: MEM30-C · MISRA C: Dir 4.12'
+    top25: true
+  - id: '415'
+    grup: bellek
+    resmi_ad: 'Double Free'
+    baslik: 'Aynı belleği iki kez serbest bırakma'
+    ozet: 'Aynı blok iki kez free ediliyor.'
+    neden: 'Ayırıcının boş blok listesi bozulur; sonraki iki malloc aynı adresi döndürebilir ve iki farklı modül aynı belleğe yazar.'
+    kotu: |
+      if (hata) { free(buf); }
+      /* ... */
+      free(buf);
+    iyi: |
+      if (hata) { free(buf); buf = NULL; }
+      /* ... */
+      free(buf);   /* free(NULL) zararsızdır */
+    ipucu: 'CERT C: MEM30-C · MISRA C: Rule 22.2'
+  - id: '476'
+    grup: bellek
+    resmi_ad: 'NULL Pointer Dereference'
+    baslik: 'NULL işaretçiye erişim'
+    ozet: 'Değeri NULL olabilen bir işaretçi kontrol edilmeden kullanılıyor.'
+    neden: 'Masaüstünde program çöker; Cortex-M''de ise 0 adresi çoğu zaman Flash''tır ve okuma hata vermeden yanlış veri döndürür, yazma ise HardFault üretir. Yani hata her zaman hemen görünmez.'
+    kotu: |
+      sensor_t *s = sensor_bul(id);
+      s->durum = AKTIF;
+    iyi: |
+      sensor_t *s = sensor_bul(id);
+      if (s != NULL) {
+          s->durum = AKTIF;
+      }
+    ipucu: 'CERT C: EXP34-C · MISRA C: Dir 4.1 · 690 bunun dönüş değeri kontrolsüzlüğünden doğan özel hâlidir.'
+    top25: true
+  - id: '690'
+    grup: bellek
+    resmi_ad: 'Unchecked Return Value to NULL Pointer Dereference'
+    baslik: 'Kontrol edilmeyen dönüş değerinden NULL erişimi'
+    ozet: 'NULL döndürebilen bir fonksiyonun (malloc, pvPortMalloc, xQueueCreate, strchr …) sonucu kontrol edilmeden kullanılıyor.'
+    neden: 'Bellek bittiğinde veya aranan bulunamadığında NULL gelir; hemen ardından yapılan erişim çökme ya da yanlış adrese yazma olur.'
+    kotu: |
+      uint8_t *p = pvPortMalloc(256);
+      memset(p, 0, 256);
+    iyi: |
+      uint8_t *p = pvPortMalloc(256);
+      if (p == NULL) {
+          return HATA_BELLEK;
+      }
+      memset(p, 0, 256);
+    ipucu: '252 ile 476''nın birleşimi. CERT C: ERR33-C, EXP34-C'
+  - id: '762'
+    grup: bellek
+    resmi_ad: 'Mismatched Memory Management Routines'
+    baslik: 'Uyumsuz ayırma / bırakma fonksiyonları'
+    ozet: 'Bellek bir API ile alınıp başka bir API ile bırakılıyor (ör. pvPortMalloc ile alınıp free ile bırakılıyor, new ile alınıp free ile bırakılıyor).'
+    neden: 'İki ayırıcı farklı heap''ler ve farklı blok yapıları kullanır. Yanlış ayırıcıya verilen blok onun yönetim bilgisini bozar.'
+    ipucu: 'CERT C: MEM34-C · C++''ta new/delete ve new[]/delete[] eşleşmesi de buna girer.'
+  - id: '825'
+    grup: bellek
+    resmi_ad: 'Expired Pointer Dereference'
+    baslik: 'Süresi dolmuş işaretçiye erişim'
+    ozet: 'Gösterdiği nesnenin ömrü bitmiş (serbest bırakılmış ya da kapsamdan çıkmış) bir işaretçi kullanılıyor.'
+    neden: 'Bellek artık başka bir şeye aittir; okuma çöp verir, yazma başka bir nesneyi bozar.'
+    ipucu: '416 ve 562''nin ortak üst kavramı. CERT C: MEM30-C, DCL30-C'
+
+  # ---------------------------------------------------------------- tamsayi
+  - id: '190'
+    grup: tamsayi
+    resmi_ad: 'Integer Overflow or Wraparound'
+    baslik: 'Tamsayı taşması / başa sarma'
+    ozet: 'Bir aritmetik işlemin sonucu tipin alabileceği en büyük değeri aşıyor; işaretsiz tipte değer başa sarar, işaretli tipte davranış tanımsızdır.'
+    neden: 'Taşmış bir boyut veya zaman değeri yanlış karar verdirir: tampon küçük ayrılır, zaman aşımı hiç dolmaz ya da hemen dolar. HAL_GetTick() farkı işaretsiz yapılmazsa yaklaşık 49 günde bir hata çıkar.'
+    kotu: |
+      int32_t toplam = adc_ham * 1000;          /* büyük değerlerde taşar */
+      if (HAL_GetTick() > baslangic + 500) { }  /* sayaç başa sarınca bozulur */
+    iyi: |
+      int64_t toplam = (int64_t)adc_ham * 1000;
+      if ((uint32_t)(HAL_GetTick() - baslangic) > 500U) { }
+    ipucu: 'CERT C: INT30-C, INT32-C · MISRA C: Rule 12.4 · Sonucu çoğu zaman 680 olur.'
+    top25: true
+  - id: '191'
+    grup: tamsayi
+    resmi_ad: 'Integer Underflow (Wrap or Wraparound)'
+    baslik: 'Tamsayı alttan taşması'
+    ozet: 'Çıkarma sonucu tipin en küçük değerinin altına iniyor; işaretsiz tipte 0''dan 1 çıkarmak en büyük değeri verir.'
+    neden: 'uzunluk - baslik_boyu işlemi, kısa bir pakette çok büyük bir sayıya döner ve ardından gelen memcpy tamponu taşırır.'
+    kotu: |
+      uint16_t yuk = paket_uzunluk - 4U;   /* paket_uzunluk < 4 ise 65533+ olur */
+    iyi: |
+      if (paket_uzunluk < 4U) { return; }
+      uint16_t yuk = paket_uzunluk - 4U;
+    ipucu: 'CERT C: INT30-C'
+  - id: '195'
+    grup: tamsayi
+    resmi_ad: 'Signed to Unsigned Conversion Error'
+    baslik: 'İşaretliden işaretsize hatalı dönüşüm'
+    ozet: 'Negatif olabilen işaretli bir değer işaretsiz tipe çevriliyor.'
+    neden: '-1 döndüren bir hata kodu size_t''ye çevrilince çok büyük bir uzunluk olur ve kopyalama işlemi tamponu taşırır.'
+    kotu: |
+      int n = uart_oku(buf, 32);      /* hata durumunda -1 */
+      memcpy(hedef, buf, n);           /* n size_t'ye çevrilir: çok büyük */
+    iyi: |
+      int n = uart_oku(buf, 32);
+      if (n > 0) {
+          memcpy(hedef, buf, (size_t)n);
+      }
+    ipucu: 'CERT C: INT31-C · MISRA C: Rule 10.3, 10.4'
+  - id: '197'
+    grup: tamsayi
+    resmi_ad: 'Numeric Truncation Error'
+    baslik: 'Sayının kırpılması'
+    ozet: 'Geniş bir tipteki değer daha dar bir tipe atanıyor ve üst bitleri kayboluyor.'
+    neden: 'uint32_t uzunluk uint8_t değişkene atanınca 300 değeri 44 olur; kontrol geçer ama veri yanlış işlenir.'
+    ipucu: 'CERT C: INT31-C · MISRA C: Rule 10.3'
+  - id: '369'
+    grup: tamsayi
+    resmi_ad: 'Divide By Zero'
+    baslik: 'Sıfıra bölme'
+    ozet: 'Bölen değeri sıfır olabildiği hâlde bölme veya mod işlemi yapılıyor.'
+    neden: 'Cortex-M3/M4/M7''de tamsayı sıfıra bölme varsayılan olarak 0 sonucunu verir ve sessizce geçer; SCB->CCR DIV_0_TRP açıksa UsageFault olur. Her iki durumda da hesap yanlıştır.'
+    kotu: |
+      uint32_t ortalama = toplam / ornek_sayisi;
+    iyi: |
+      uint32_t ortalama = (ornek_sayisi != 0U) ? (toplam / ornek_sayisi) : 0U;
+    ipucu: 'CERT C: INT33-C, FLP03-C (öneri) · MISRA C: Dir 4.1'
+  - id: '681'
+    grup: tamsayi
+    resmi_ad: 'Incorrect Conversion between Numeric Types'
+    baslik: 'Sayısal tipler arasında hatalı dönüşüm'
+    ozet: 'float ile tamsayı veya farklı genişlikteki tamsayılar arasında yapılan dönüşüm değeri değiştiriyor ya da aralık dışına çıkıyor.'
+    neden: 'Aralığı aşan bir float değerin tamsayıya çevrilmesi tanımsız davranıştır; PWM görev oranı veya motor hızı gibi bir değer beklenmedik olur.'
+    ipucu: 'CERT C: FLP34-C, INT31-C · MISRA C: Rule 10.3, 10.8 · 195 ve 197 bunun özel hâlleridir.'
+  - id: '682'
+    grup: tamsayi
+    resmi_ad: 'Incorrect Calculation'
+    baslik: 'Hatalı hesaplama'
+    ozet: 'Güvenlik veya kaynak yönetimi kararında kullanılan bir hesaplama yanlış sonuç üretiyor.'
+    neden: 'Hesap yanlışsa ondan sonraki tüm kontroller de yanlış değere göre yapılır. Taşma, sıfıra bölme, yanlış kaydırma gibi daha özel hataların ortak üst sınıfıdır.'
+    ipucu: '190, 191, 369, 131 gibi CWE''lerin üst sınıfı.'
+  - id: '1335'
+    grup: tamsayi
+    resmi_ad: 'Incorrect Bitwise Shift of Integer'
+    baslik: 'Hatalı bit kaydırma'
+    ozet: 'Bir değer negatif sayıda ya da tipin bit genişliğine eşit veya daha fazla sayıda kaydırılıyor.'
+    neden: 'C''de bu durum tanımsızdır. ARM''de 1U << 32 çoğu zaman 0 değil 1 verir; yazmaç maskeleri yanlış oluşur ve yanlış bit set edilir.'
+    kotu: |
+      uint32_t maske = 1U << kanal;     /* kanal 32 veya üstü olabilir */
+    iyi: |
+      uint32_t maske = (kanal < 32U) ? (1UL << kanal) : 0U;
+    ipucu: 'CERT C: INT34-C · MISRA C: Rule 12.2'
+
+  # ---------------------------------------------------------------- girdi
+  - id: '20'
+    grup: girdi
+    resmi_ad: 'Improper Input Validation'
+    baslik: 'Girdinin doğrulanmaması'
+    ozet: 'Dışarıdan gelen veri (UART, CAN, Ethernet, sensör, dosya) beklenen aralık ve biçimde olup olmadığı kontrol edilmeden kullanılıyor.'
+    neden: 'Gürültü, bozuk kablo veya kötü niyetli bir cihaz beklenmeyen değer gönderir. Doğrulanmayan girdi, taşma ve yanlış kontrol kararlarının en sık başlangıç noktasıdır.'
+    ipucu: 'Çok genel bir üst sınıftır; 129, 130, 1284 daha özel hâlleridir. MISRA C: Dir 4.14'
+    top25: true
+  - id: '1284'
+    grup: girdi
+    resmi_ad: 'Improper Validation of Specified Quantity in Input'
+    baslik: 'Girdideki miktar değeri doğrulanmıyor'
+    ozet: 'Girdide belirtilen bir miktar (eleman sayısı, uzunluk, tekrar sayısı) makul aralıkta olup olmadığı kontrol edilmeden kullanılıyor.'
+    neden: 'Komutta "1000 örnek gönder" yazıyorsa ve sınır yoksa döngü tamponu taşırır ya da görev uzun süre CPU''yu meşgul eder.'
+    ipucu: '20''nin alt sınıfı; 129 ve 130 ile yakın. MISRA C: Dir 4.14'
+  - id: '134'
+    grup: girdi
+    resmi_ad: 'Use of Externally-Controlled Format String'
+    baslik: 'Dışarıdan gelen biçim dizgisi'
+    ozet: 'printf ailesine biçim dizgisi olarak dışarıdan gelen veri veriliyor.'
+    neden: 'Veride %s veya %n gibi biçim belirteçleri varsa printf yığından rastgele okur, belleğe yazar ya da çöker.'
+    kotu: |
+      printf(gelen_mesaj);
+    iyi: |
+      printf("%s", gelen_mesaj);
+    ipucu: 'CERT C: FIO30-C, FIO47-C · MISRA C: Rule 21.6'
+  - id: '78'
+    grup: girdi
+    resmi_ad: 'Improper Neutralization of Special Elements used in an OS Command (''OS Command Injection'')'
+    baslik: 'İşletim sistemi komut enjeksiyonu'
+    ozet: 'Dışarıdan gelen veri, temizlenmeden işletim sistemi kabuğuna verilen bir komuta ekleniyor.'
+    neden: 'Linux tabanlı ağ geçitlerinde system("ping " + ip) gibi bir çağrıya "; rm -rf /" eklenirse saldırgan cihazda istediği komutu çalıştırır. Çıplak metal mikrodenetleyicide kabuk olmadığı için daha çok ağ geçidi ve gömülü Linux tarafını ilgilendirir.'
+    kotu: |
+      char komut[64];
+      snprintf(komut, sizeof(komut), "ping -c1 %s", kullanici_ip);
+      system(komut);
+    iyi: |
+      /* IP adresini önce sıkı biçimde doğrula (yalnız rakam ve nokta),
+         sonra system() yerine execv() gibi kabuk kullanmayan bir çağrı kullan. */
+    ipucu: '77''nin alt sınıfı. CERT C: ENV33-C · MISRA C: Rule 21.8'
+    top25: true
+  - id: '77'
+    grup: girdi
+    resmi_ad: 'Improper Neutralization of Special Elements used in a Command (''Command Injection'')'
+    baslik: 'Komut enjeksiyonu'
+    ozet: 'Bir komut, dışarıdan gelen veriyle oluşturuluyor ve verideki özel karakterler etkisizleştirilmiyor.'
+    neden: 'Saldırgan komutun anlamını değiştirerek kendi komutunu çalıştırır. Cihazın AT komut arayüzü veya yapılandırma kabuğu da bu riske açıktır.'
+    ipucu: '78''in üst sınıfı.'
+    top25: true
+  - id: '79'
+    grup: girdi
+    resmi_ad: 'Improper Neutralization of Input During Web Page Generation (''Cross-site Scripting'')'
+    baslik: 'Siteler arası betik çalıştırma (XSS)'
+    ozet: 'Kullanıcıdan gelen veri, kaçış işlemi yapılmadan bir web sayfasına yazılıyor.'
+    neden: 'Cihazın gömülü web arayüzünde (yapılandırma sayfası) bir cihaz adı alanına yazılan betik, sayfayı açan yöneticinin tarayıcısında çalışır ve oturumunu çalabilir.'
+    ipucu: 'Gömülü web sunucusu (lwIP httpd, Mongoose vb.) olan cihazlarda geçerlidir.'
+    top25: true
+  - id: '89'
+    grup: girdi
+    resmi_ad: 'Improper Neutralization of Special Elements used in an SQL Command (''SQL Injection'')'
+    baslik: 'SQL enjeksiyonu'
+    ozet: 'Dışarıdan gelen veri, parametre yerine doğrudan SQL sorgu metnine ekleniyor.'
+    neden: 'Saldırgan sorguyu değiştirerek veri okur, siler veya kimlik doğrulamayı atlatır. Gömülü Linux cihazlarda SQLite kullanıldığında görülür.'
+    ipucu: 'Çözüm: hazırlanmış sorgu ve bağlı parametre (sqlite3_bind_*).'
+    top25: true
+  - id: '94'
+    grup: girdi
+    resmi_ad: 'Improper Control of Generation of Code (''Code Injection'')'
+    baslik: 'Kod enjeksiyonu'
+    ozet: 'Dışarıdan gelen veri, program tarafından kod olarak yorumlanıp çalıştırılıyor.'
+    neden: 'Betik motoru (Lua, MicroPython) barındıran cihazlarda doğrulanmamış betik veya imzasız yazılım güncellemesi saldırgana tam kontrol verir.'
+    ipucu: 'Gömülü tarafta en yakın karşılığı imzası doğrulanmayan firmware güncellemesidir.'
+    top25: true
+  - id: '22'
+    grup: girdi
+    resmi_ad: 'Improper Limitation of a Pathname to a Restricted Directory (''Path Traversal'')'
+    baslik: 'Dizin dışına çıkma (path traversal)'
+    ozet: 'Dışarıdan gelen dosya adı, "../" gibi parçalar temizlenmeden dosya yoluna ekleniyor.'
+    neden: 'Saldırgan izin verilen klasörün dışındaki dosyaları (yapılandırma, anahtar) okur veya üzerine yazar. FatFs ile SD kart kullanan ya da web arayüzü olan cihazlarda geçerlidir.'
+    top25: true
+  - id: '434'
+    grup: girdi
+    resmi_ad: 'Unrestricted Upload of File with Dangerous Type'
+    baslik: 'Tehlikeli türde dosya yüklemeye izin verme'
+    ozet: 'Sistem, türü ve içeriği kontrol edilmeden dosya yüklenmesine izin veriyor.'
+    neden: 'Web arayüzünden yüklenen bir dosya sunucu tarafında çalıştırılabilir. Gömülü karşılığı, doğrulanmadan kabul edilen firmware veya yapılandırma dosyasıdır.'
+    top25: true
+  - id: '502'
+    grup: girdi
+    resmi_ad: 'Deserialization of Untrusted Data'
+    baslik: 'Güvenilmeyen verinin nesneye dönüştürülmesi'
+    ozet: 'Dışarıdan gelen ikili veya metin veri, doğrulanmadan program nesnelerine (yapılara) dönüştürülüyor.'
+    neden: 'Gelen bayt dizisini doğrudan bir struct''a kopyalamak, içindeki uzunluk, indeks ve işaretçi alanlarına körü körüne güvenmek demektir; bellek hataları ve yanlış durum geçişleri doğar.'
+    ipucu: '20 ve 130 ile ilişkili.'
+    top25: true
+  - id: '918'
+    grup: girdi
+    resmi_ad: 'Server-Side Request Forgery (SSRF)'
+    baslik: 'Sunucu taraflı istek sahteciliği'
+    ozet: 'Sunucu, kullanıcının verdiği bir adrese kendi adına istek gönderiyor ve hedefi yeterince kısıtlamıyor.'
+    neden: 'Saldırgan, sunucuyu aracı yaparak dışarıdan erişilemeyen iç ağdaki cihazlara istek gönderir. Ağ geçidi görevi gören gömülü cihazlarda önemlidir.'
+    top25: true
+
+  # ---------------------------------------------------------------- kaynak
+  - id: '400'
+    grup: kaynak
+    resmi_ad: 'Uncontrolled Resource Consumption'
+    baslik: 'Kontrolsüz kaynak tüketimi'
+    ozet: 'Bellek, CPU süresi, kuyruk yeri gibi sınırlı bir kaynağın tüketimi kontrol edilmiyor.'
+    neden: 'Mikrodenetleyicide kaynaklar çok kısıtlıdır. Hızlı gelen mesajlar kuyruğu doldurur, yüksek öncelikli bir görev CPU''yu bırakmaz, watchdog tetiklenir ve sistem yeniden başlar.'
+    ipucu: '770, 789, 674 gibi daha özel CWE''lerin üst sınıfı.'
+    top25: true
+  - id: '770'
+    grup: kaynak
+    resmi_ad: 'Allocation of Resources Without Limits or Throttling'
+    baslik: 'Sınırsız kaynak ayırma'
+    ozet: 'Kaynak ayırma işleminde bir üst sınır veya hız sınırı yok.'
+    neden: 'Her gelen bağlantı için yeni tampon veya görev açılırsa, art arda gelen istekler belleği bitirir.'
+    ipucu: '400''ün alt sınıfı. FreeRTOS''ta statik ayırma (xTaskCreateStatic, xQueueCreateStatic) bu riski baştan kaldırır.'
+  - id: '674'
+    grup: kaynak
+    resmi_ad: 'Uncontrolled Recursion'
+    baslik: 'Kontrolsüz özyineleme'
+    ozet: 'Bir fonksiyon kendini, derinliği sınırlanmadan çağırıyor.'
+    neden: 'Her çağrı yığından yer alır. Görev yığını birkaç KB olan bir RTOS''ta derin özyineleme yığını taşırır ve komşu belleği bozar; yığın kullanımı da statik olarak hesaplanamaz.'
+    kotu: |
+      uint32_t topla(const dugum_t *d)
+      {
+          return (d == NULL) ? 0U : d->deger + topla(d->sonraki);
+      }
+    iyi: |
+      uint32_t topla(const dugum_t *d)
+      {
+          uint32_t t = 0U;
+          for (; d != NULL; d = d->sonraki) { t += d->deger; }
+          return t;
+      }
+    ipucu: 'MISRA C: Rule 17.2 · CERT C: MEM05-C (öneri)'
+  - id: '401'
+    grup: kaynak
+    resmi_ad: 'Missing Release of Memory after Effective Lifetime'
+    baslik: 'Bellek sızıntısı'
+    ozet: 'Ayrılan bellek artık gerekmediği hâlde serbest bırakılmıyor.'
+    neden: 'Gömülü cihaz aylarca kapanmadan çalışır. Her işlemde birkaç bayt kaçsa bile heap zamanla tükenir ve cihaz rastgele bir anda arızalanır.'
+    kotu: |
+      uint8_t *buf = pvPortMalloc(128);
+      if (crc_hatali(paket)) {
+          return;                 /* buf bırakılmadı */
+      }
+      vPortFree(buf);
+    iyi: |
+      uint8_t *buf = pvPortMalloc(128);
+      if (buf == NULL) { return; }
+      if (!crc_hatali(paket)) {
+          isle(buf);
+      }
+      vPortFree(buf);
+    ipucu: '772''nin alt sınıfı. CERT C: MEM31-C · MISRA C: Dir 4.12'
+  - id: '772'
+    grup: kaynak
+    resmi_ad: 'Missing Release of Resource after Effective Lifetime'
+    baslik: 'Kaynağın serbest bırakılmaması'
+    ozet: 'Bellek, dosya, mutex, soket gibi bir kaynak işi bittiği hâlde geri verilmiyor.'
+    neden: 'Hata çıkış yollarında unutulan kaynaklar birikerek sistemi kilitler; örneğin alınmış ama bırakılmamış bir mutex diğer görevleri sonsuza kadar bekletir.'
+    ipucu: '401 ve 775''in üst sınıfı. MISRA C: Rule 22.1'
+  - id: '775'
+    grup: kaynak
+    resmi_ad: 'Missing Release of File Descriptor or Handle after Effective Lifetime'
+    baslik: 'Dosya / tanıtıcı kapatılmaması'
+    ozet: 'Açılan dosya veya tanıtıcı (handle) işi bitince kapatılmıyor.'
+    neden: 'FatFs veya gömülü Linux''ta açık dosya sayısı sınırlıdır; sınır dolunca yeni dosya açılamaz. Kapatılmayan dosyanın verisi SD karta da tam yazılmayabilir.'
+    ipucu: '772''nin alt sınıfı. CERT C: FIO42-C · MISRA C: Rule 22.1'
+  - id: '771'
+    grup: kaynak
+    resmi_ad: 'Missing Reference to Active Allocated Resource'
+    baslik: 'Ayrılmış kaynağın referansının kaybedilmesi'
+    ozet: 'Hâlâ kullanımda olan bir kaynağı gösteren tek işaretçi veya tanıtıcı kaybediliyor (üzerine yazılıyor).'
+    neden: 'Referans kaybolunca kaynak bir daha bırakılamaz; sonuç sızıntıdır.'
+    kotu: |
+      buf = malloc(64);
+      buf = malloc(128);     /* ilk blok kayboldu */
+    ipucu: '401 ve 772 ile ilişkili.'
+  - id: '664'
+    grup: kaynak
+    resmi_ad: 'Improper Control of a Resource Through its Lifetime'
+    baslik: 'Kaynağın ömrü boyunca yanlış yönetimi'
+    ozet: 'Bir kaynağın oluşturulması, kullanılması ve bırakılması arasındaki doğru sıra korunmuyor.'
+    neden: 'Kaynak hatalarının çok geniş bir üst sınıfıdır: başlatmadan kullanma, bıraktıktan sonra kullanma, hiç bırakmama hepsi bunun altındadır.'
+    ipucu: '665, 672, 772 gibi birçok CWE''nin üst sınıfı. MISRA C: Dir 4.13'
+  - id: '672'
+    grup: kaynak
+    resmi_ad: 'Operation on a Resource after Expiration or Release'
+    baslik: 'Bırakılmış kaynak üzerinde işlem'
+    ozet: 'Serbest bırakılmış, kapatılmış veya süresi dolmuş bir kaynak üzerinde işlem yapılıyor.'
+    neden: 'Silinmiş bir FreeRTOS görevine bildirim göndermek veya kapatılmış bir dosyaya yazmak tanımsız davranıştır; kaynak başka bir işe verilmişse o iş bozulur.'
+    ipucu: '416 ve 910''un üst sınıfı. MISRA C: Rule 22.6'
+  - id: '910'
+    grup: kaynak
+    resmi_ad: 'Use of Expired File Descriptor'
+    baslik: 'Kapatılmış dosya tanıtıcısını kullanma'
+    ozet: 'close edilmiş bir dosya tanıtıcısı (file descriptor) tekrar kullanılıyor.'
+    neden: 'Sistem aynı numarayı yeni açılan başka bir dosyaya vermiş olabilir; yazma yanlış dosyaya gider.'
+    ipucu: '672''nin alt sınıfı. CERT C: FIO46-C · MISRA C: Rule 22.6'
+  - id: '377'
+    grup: kaynak
+    resmi_ad: 'Insecure Temporary File'
+    baslik: 'Güvensiz geçici dosya'
+    ozet: 'Geçici dosya, adı tahmin edilebilir şekilde veya güvensiz bir fonksiyonla (tmpnam, mktemp) oluşturuluyor.'
+    neden: 'Başka bir işlem aynı adla önceden dosya veya bağlantı oluşturup veriyi okuyabilir ya da değiştirebilir. Gömülü Linux tarafında geçerlidir.'
+    ipucu: 'mkstemp gibi dosyayı atomik açan fonksiyonlar tercih edilmeli.'
+  - id: '457'
+    grup: kaynak
+    resmi_ad: 'Use of Uninitialized Variable'
+    baslik: 'Başlatılmamış değişkeni kullanma'
+    ozet: 'Yerel bir değişkene değer atanmadan önce okunuyor.'
+    neden: 'Yığındaki eski bir değer kullanılır; program her açılışta farklı davranır. Debug derlemede çalışıp optimize derlemede bozulan hataların sık nedenidir.'
+    kotu: |
+      uint8_t durum;
+      if (sensor_hazir) { durum = 1U; }
+      gonder(durum);           /* sensor_hazir false ise çöp değer */
+    iyi: |
+      uint8_t durum = 0U;
+      if (sensor_hazir) { durum = 1U; }
+      gonder(durum);
+    ipucu: '908''in alt sınıfı. CERT C: EXP33-C · MISRA C: Rule 9.1'
+  - id: '908'
+    grup: kaynak
+    resmi_ad: 'Use of Uninitialized Resource'
+    baslik: 'Başlatılmamış kaynağı kullanma'
+    ozet: 'Bir kaynak (yapı, tampon, çevre birimi, mutex) başlatılmadan kullanılıyor.'
+    neden: 'MX_UART_Init çağrılmadan UART''a yazmak veya xSemaphoreCreateMutex sonucu NULL iken kilit almak beklenmeyen davranış ya da HardFault üretir.'
+    ipucu: '457''nin üst sınıfı; 665 ile ilişkili. CERT C: EXP33-C'
+  - id: '665'
+    grup: kaynak
+    resmi_ad: 'Improper Initialization'
+    baslik: 'Hatalı başlatma'
+    ozet: 'Bir değişken veya kaynak hiç başlatılmıyor ya da yanlış değerle başlatılıyor.'
+    neden: 'Başlangıç değeri yanlış olan bir durum makinesi veya sayaç, sistem ilk açıldığında hatalı karar verir.'
+    ipucu: '908 ve 457''nin üst sınıfı. MISRA C: Rule 9.1'
+
+  # ---------------------------------------------------------------- eszamanlilik
+  - id: '362'
+    grup: eszamanlilik
+    resmi_ad: 'Concurrent Execution using Shared Resource with Improper Synchronization (''Race Condition'')'
+    baslik: 'Yarış durumu'
+    ozet: 'İki görev ya da bir görev ile bir kesme, ortak bir veriye korumasız şekilde aynı anda erişiyor.'
+    neden: 'sayac++ gibi tek satırlık bir işlem bile okuma, artırma, yazma adımlarından oluşur. Araya kesme girerse güncellemelerden biri kaybolur; hata nadiren ve rastgele görülür.'
+    kotu: |
+      volatile uint32_t paket_sayisi;
+      void USART3_IRQHandler(void) { paket_sayisi++; }
+      void gorev(void) { paket_sayisi = 0; }        /* korumasız */
+    iyi: |
+      void gorev(void)
+      {
+          taskENTER_CRITICAL();
+          paket_sayisi = 0;
+          taskEXIT_CRITICAL();
+      }
+    ipucu: '366, 367, 820''nin üst sınıfı. CERT C: CON43-C · Kesmeden erişimde FreeRTOS''un FromISR API''leri kullanılmalı.'
+  - id: '366'
+    grup: eszamanlilik
+    resmi_ad: 'Race Condition within a Thread'
+    baslik: 'İş parçacıkları arasında yarış durumu'
+    ozet: 'Birden fazla iş parçacığı (RTOS görevi) aynı veriyi senkronizasyon olmadan kullanıyor.'
+    neden: 'Görev geçişi (context switch) işlem ortasında olursa veri tutarsız kalır; örneğin bir yapının yarısı eski, yarısı yeni değerdedir.'
+    ipucu: '362''nin alt sınıfı. CERT C: CON43-C, CON32-C (bit alanları)'
+  - id: '367'
+    grup: eszamanlilik
+    resmi_ad: 'Time-of-check Time-of-use (TOCTOU) Race Condition'
+    baslik: 'Kontrol ile kullanım arasında yarış (TOCTOU)'
+    ozet: 'Bir koşul kontrol ediliyor, ancak kullanılana kadar geçen sürede koşul değişebiliyor.'
+    neden: '"Kuyrukta yer var mı?" kontrolünden sonra başka bir görev kuyruğu doldurursa yazma başarısız olur ya da taşar. Kontrol ve kullanım tek atomik adım olmalı.'
+    ipucu: '362''nin alt sınıfı.'
+  - id: '667'
+    grup: eszamanlilik
+    resmi_ad: 'Improper Locking'
+    baslik: 'Hatalı kilitleme'
+    ozet: 'Kilit (mutex, semafor, kritik bölge) doğru alınmıyor veya bırakılmıyor.'
+    neden: 'Hata yolunda bırakılmayan bir mutex diğer görevleri kalıcı olarak bekletir (deadlock). Kesme içinde mutex almaya çalışmak da FreeRTOS''ta hatadır.'
+    kotu: |
+      xSemaphoreTake(i2c_mutex, portMAX_DELAY);
+      if (HAL_I2C_Master_Transmit(&hi2c1, adr, buf, 2, 10) != HAL_OK) {
+          return HATA;            /* mutex bırakılmadı */
+      }
+      xSemaphoreGive(i2c_mutex);
+    iyi: |
+      xSemaphoreTake(i2c_mutex, portMAX_DELAY);
+      HAL_StatusTypeDef s = HAL_I2C_Master_Transmit(&hi2c1, adr, buf, 2, 10);
+      xSemaphoreGive(i2c_mutex);
+      if (s != HAL_OK) { return HATA; }
+    ipucu: 'MISRA C: Dir 4.13 · CERT C: POS51-C (tutarlı kilit sırası)'
+  - id: '820'
+    grup: eszamanlilik
+    resmi_ad: 'Missing Synchronization'
+    baslik: 'Senkronizasyon eksik'
+    ozet: 'Paylaşılan bir kaynağa erişimde hiçbir senkronizasyon mekanizması kullanılmıyor.'
+    neden: 'Görevler ve kesmeler aynı veriyi istedikleri anda okuyup yazar; sonuç yarış durumudur. volatile tek başına atomikliği sağlamaz, yalnızca derleyicinin değeri önbelleğe almasını engeller.'
+    ipucu: '362''nin alt sınıfı.'
+  - id: '479'
+    grup: eszamanlilik
+    resmi_ad: 'Signal Handler Use of a Non-reentrant Function'
+    baslik: 'Sinyal işleyicide yeniden girişli olmayan fonksiyon'
+    ozet: 'Sinyal işleyici (gömülüde: kesme servis rutini) içinden printf, malloc gibi yeniden girişli olmayan bir fonksiyon çağrılıyor.'
+    neden: 'Kesilen kod aynı fonksiyonun içindeyse, iç durum (heap listesi, stdio tamponu) yarıda kalır ve kesme bunu bozar. Hata seyrek ve tekrar üretilemez görünür.'
+    kotu: |
+      void EXTI0_IRQHandler(void)
+      {
+          printf("buton\n");
+          HAL_GPIO_EXTI_IRQHandler(GPIO_PIN_0);
+      }
+    iyi: |
+      void EXTI0_IRQHandler(void)
+      {
+          buton_bayrak = 1U;       /* işi göreve bırak */
+          HAL_GPIO_EXTI_IRQHandler(GPIO_PIN_0);
+      }
+    ipucu: '828''in alt sınıfı. CERT C: SIG30-C'
+  - id: '828'
+    grup: eszamanlilik
+    resmi_ad: 'Signal Handler with Functionality that is not Asynchronous-Safe'
+    baslik: 'Sinyal işleyicide asenkron güvenli olmayan işlem'
+    ozet: 'Sinyal veya kesme işleyicisi, herhangi bir anda çağrıldığında güvenli olmayan işler yapıyor (paylaşılan veriyi değiştirmek, kilit almak, kütüphane çağırmak).'
+    neden: 'Kesme, ana kodu herhangi bir komutun ortasında durdurur. İşleyicinin yaptığı iş ana kodun yarım kalmış durumuyla çakışırsa veri bozulur.'
+    ipucu: '479''un üst sınıfı. CERT C: SIG30-C, SIG31-C · Kesmede kısa iş yap, gerisini göreve bildir (xTaskNotifyFromISR).'
+
+  # ---------------------------------------------------------------- mantik
+  - id: '480'
+    grup: mantik
+    resmi_ad: 'Use of Incorrect Operator'
+    baslik: 'Yanlış operatör kullanımı'
+    ozet: 'Amaçlanandan farklı bir operatör kullanılıyor; örneğin && yerine &, == yerine =.'
+    neden: 'Kod derlenir ama farklı bir şey yapar. Bayrak kontrolü (durum & HATA) yerine (durum && HATA) yazmak her sıfır olmayan durumu hata sayar.'
+    ipucu: '481, 597, 1077''nin üst sınıfı. CERT C: EXP46-C'
+  - id: '481'
+    grup: mantik
+    resmi_ad: 'Assigning instead of Comparing'
+    baslik: 'Karşılaştırma yerine atama'
+    ozet: 'Koşulda == yerine = yazılmış.'
+    neden: 'Koşul her zaman atanan değere göre doğru ya da yanlış olur ve değişkenin değeri de bozulur.'
+    kotu: |
+      if (mod = MOD_BAKIM) { motor_durdur(); }
+    iyi: |
+      if (mod == MOD_BAKIM) { motor_durdur(); }
+    ipucu: 'CERT C: EXP45-C · MISRA C: Rule 13.4'
+  - id: '597'
+    grup: mantik
+    resmi_ad: 'Use of Wrong Operator in String Comparison'
+    baslik: 'Dizgi karşılaştırmasında yanlış operatör'
+    ozet: 'İki dizgi strcmp yerine == ile karşılaştırılıyor.'
+    neden: '== içerikleri değil adresleri karşılaştırır. Aynı metne sahip iki farklı tampon "eşit değil" çıkar ve komut tanınmaz.'
+    kotu: |
+      if (komut == "RESET") { NVIC_SystemReset(); }
+    iyi: |
+      if (strcmp(komut, "RESET") == 0) { NVIC_SystemReset(); }
+    ipucu: '480''in alt sınıfı.'
+  - id: '1077'
+    grup: mantik
+    resmi_ad: 'Floating Point Comparison with Incorrect Operator'
+    baslik: 'Kayan nokta sayılarının yanlış karşılaştırılması'
+    ozet: 'float veya double değerler == veya != ile karşılaştırılıyor.'
+    neden: 'Yuvarlama hataları nedeniyle 0.1f * 3 ile 0.3f eşit çıkmaz. Hedef değere ulaşıldı kontrolü hiç tutmaz ve döngü bitmez.'
+    kotu: |
+      if (sicaklik == 25.0f) { fan_kapat(); }
+    iyi: |
+      if (fabsf(sicaklik - 25.0f) < 0.05f) { fan_kapat(); }
+    ipucu: '480''in alt sınıfı. CERT C: FLP30-C (sayaç olarak float), FLP02-C (öneri)'
+  - id: '783'
+    grup: mantik
+    resmi_ad: 'Operator Precedence Logic Error'
+    baslik: 'Operatör önceliği hatası'
+    ozet: 'İfade, operatör önceliği yanlış varsayılarak yazılmış.'
+    neden: 'C''de & operatörü == operatöründen sonra işlenir. (reg & MASKE == MASKE) aslında reg & (MASKE == MASKE) olur ve yanlış bit test edilir.'
+    kotu: |
+      if (GPIOA->IDR & GPIO_PIN_0 == 0U) { }
+    iyi: |
+      if ((GPIOA->IDR & GPIO_PIN_0) == 0U) { }
+    ipucu: 'MISRA C: Rule 12.1'
+  - id: '483'
+    grup: mantik
+    resmi_ad: 'Incorrect Block Delimitation'
+    baslik: 'Yanlış blok sınırı'
+    ozet: 'if veya döngü gövdesi süslü parantezle sınırlanmamış; girintiye bakıp gövdenin içinde sanılan satır aslında dışarıda.'
+    neden: 'Sonradan eklenen ikinci satır koşuldan bağımsız her seferinde çalışır.'
+    kotu: |
+      if (hata)
+          led_yak();
+          motor_durdur();      /* her zaman çalışır */
+    iyi: |
+      if (hata) {
+          led_yak();
+          motor_durdur();
+      }
+    ipucu: 'MISRA C: Rule 15.6'
+  - id: '484'
+    grup: mantik
+    resmi_ad: 'Omitted Break Statement in Switch'
+    baslik: 'switch içinde unutulmuş break'
+    ozet: 'Bir case sonunda break yok ve kod istemeden sonraki case''e düşüyor.'
+    neden: 'Durum makinesinde bir durumun işi bitince sonraki durumun işi de yapılır; örneğin BEKLE durumu yanlışlıkla CALIS durumunu da çalıştırır.'
+    kotu: |
+      switch (durum) {
+      case BEKLE:  led_sondur();
+      case CALIS:  motor_calistir(); break;
+      }
+    iyi: |
+      switch (durum) {
+      case BEKLE:  led_sondur();     break;
+      case CALIS:  motor_calistir(); break;
+      default:     break;
+      }
+    ipucu: 'MISRA C: Rule 16.3 · CERT C: MSC17-C (öneri)'
+  - id: '478'
+    grup: mantik
+    resmi_ad: 'Missing Default Case in Multiple Condition Expression'
+    baslik: 'switch içinde default eksik'
+    ozet: 'switch ifadesinde beklenmeyen değerler için default dalı yok.'
+    neden: 'Bozuk bir değişken veya bellek hatası durumu tanımsız bir değere getirirse hiçbir dal çalışmaz ve hata fark edilmeden sistem asılı kalır.'
+    ipucu: 'MISRA C: Rule 16.4 · CERT C: MSC01-C (öneri)'
+  - id: '570'
+    grup: mantik
+    resmi_ad: 'Expression is Always False'
+    baslik: 'Her zaman yanlış olan ifade'
+    ozet: 'Bir koşul hangi değer gelirse gelsin her zaman yanlış çıkıyor.'
+    neden: 'Genellikle bir mantık hatasının belirtisidir: arkasındaki kod hiç çalışmaz. Örneğin uint8_t bir değişkenin 255''ten büyük olup olmadığını kontrol etmek.'
+    kotu: |
+      uint8_t sayac;
+      if (sayac > 300) { tasma_bildir(); }   /* hiç çalışmaz */
+    ipucu: 'MISRA C: Rule 14.3 · 561 (ölü kod) ile ilişkili.'
+  - id: '571'
+    grup: mantik
+    resmi_ad: 'Expression is Always True'
+    baslik: 'Her zaman doğru olan ifade'
+    ozet: 'Bir koşul hangi değer gelirse gelsin her zaman doğru çıkıyor.'
+    neden: 'Kontrol hiçbir şeyi filtrelemez. Örneğin işaretsiz bir değişkenin >= 0 kontrolü; yazan kişi negatif değeri yakaladığını sanar ama yakalayamaz.'
+    kotu: |
+      uint16_t indeks = hesapla();
+      if (indeks >= 0U) { tablo[indeks] = 1U; }   /* üst sınır kontrolü yok */
+    ipucu: 'MISRA C: Rule 14.3'
+  - id: '670'
+    grup: mantik
+    resmi_ad: 'Always-Incorrect Control Flow Implementation'
+    baslik: 'Her zaman yanlış çalışan kontrol akışı'
+    ozet: 'Kodun akışı, hangi girdiyle çalışırsa çalışsın tasarlanan davranışı üretemiyor.'
+    neden: 'Yanlış blok sınırı, unutulmuş break gibi hatalar bu sınıfa girer; kod belirli bir yolu ya hiç ya da her zaman izler.'
+    ipucu: '483 ve 484''ün üst sınıfı.'
+  - id: '835'
+    grup: mantik
+    resmi_ad: 'Loop with Unreachable Exit Condition (''Infinite Loop'')'
+    baslik: 'Çıkış koşulu sağlanamayan döngü'
+    ozet: 'Döngünün bitiş koşulu hiçbir zaman gerçekleşemiyor.'
+    neden: 'Bir bayrak veya donanım biti beklenirken zaman aşımı konmazsa, donanım cevap vermediğinde görev sonsuza kadar takılır ve watchdog sistemi resetler. (Görevin ana for(;;) döngüsü bilinçli bir sonsuz döngüdür, bu kapsamda değildir.)'
+    kotu: |
+      while ((SPI1->SR & SPI_SR_TXE) == 0U) { }
+    iyi: |
+      uint32_t t0 = HAL_GetTick();
+      while ((SPI1->SR & SPI_SR_TXE) == 0U) {
+          if ((HAL_GetTick() - t0) > 5U) { return HATA_ZAMAN_ASIMI; }
+      }
+    ipucu: 'MISRA C: Rule 14.2 · Bayrak kesmede değişiyorsa volatile olmalı; yoksa derleyici döngüyü sonsuz yapabilir.'
+  - id: '697'
+    grup: mantik
+    resmi_ad: 'Incorrect Comparison'
+    baslik: 'Hatalı karşılaştırma'
+    ozet: 'İki değer yanlış yöntemle veya yanlış tipte karşılaştırılıyor.'
+    neden: 'İşaretli ve işaretsiz sayı karşılaştırmasında -1, 0''dan büyük çıkar; bir sınır kontrolü tamamen atlanabilir.'
+    kotu: |
+      int32_t fark = -1;
+      if (fark < sizeof(buf)) { }   /* fark size_t'ye çevrilir, koşul yanlış */
+    ipucu: '1077, 597 gibi CWE''lerin üst sınıfı. MISRA C: Rule 10.4'
+  - id: '704'
+    grup: mantik
+    resmi_ad: 'Incorrect Type Conversion or Cast'
+    baslik: 'Hatalı tip dönüşümü'
+    ozet: 'Bir değer veya işaretçi, uyumsuz bir tipe çevriliyor.'
+    neden: 'uint8_t tamponu uint32_t işaretçisine çevirip okumak hizalama hatası (Cortex-M0''da HardFault) ve endian karışıklığı doğurur.'
+    ipucu: '681''in üst sınıfı. CERT C: EXP36-C, EXP39-C · MISRA C: Rule 11.3, 10.8'
+  - id: '758'
+    grup: mantik
+    resmi_ad: 'Reliance on Undefined, Unspecified, or Implementation-Defined Behavior'
+    baslik: 'Tanımsız veya derleyiciye bağlı davranışa güvenme'
+    ozet: 'Kod, C standardının tanımlamadığı veya derleyiciye bıraktığı bir davranışa dayanıyor.'
+    neden: 'Kod bir derleyici sürümünde veya optimizasyon seviyesinde çalışır, diğerinde bozulur. İşaretli taşma, i = i++ gibi ifadeler, bit alanlarının sırası tipik örneklerdir.'
+    kotu: |
+      buf[i] = i++;      /* hangi i önce değerlendirilir? */
+    ipucu: 'CERT C: MSC15-C (öneri), EXP30-C · MISRA C: Rule 1.3, Dir 1.1'
+  - id: '1037'
+    grup: mantik
+    resmi_ad: 'Processor Optimization Removal or Modification of Security-critical Code'
+    baslik: 'Optimizasyonun güvenlik kodunu kaldırması'
+    ozet: 'Derleyici veya işlemci optimizasyonu, güvenlik için yazılmış bir kodu gereksiz sanıp kaldırıyor ya da sırasını değiştiriyor.'
+    neden: 'Anahtarı silmek için yazılan memset, değişken sonra kullanılmıyorsa derleyici tarafından silinir; anahtar RAM''de kalır.'
+    kotu: |
+      uint8_t anahtar[16];
+      /* ... kullanım ... */
+      memset(anahtar, 0, sizeof(anahtar));   /* -O2 ile kaldırılabilir */
+    iyi: |
+      volatile uint8_t *p = anahtar;
+      for (size_t i = 0; i < sizeof(anahtar); i++) { p[i] = 0U; }
+    ipucu: 'CERT C: MSC06-C (öneri) · memset_s veya explicit_bzero varsa onlar kullanılmalı.'
+
+  # ---------------------------------------------------------------- api
+  - id: '242'
+    grup: api
+    resmi_ad: 'Use of Inherently Dangerous Function'
+    baslik: 'Doğası gereği tehlikeli fonksiyon'
+    ozet: 'Güvenli kullanılması mümkün olmayan bir fonksiyon (ör. gets) kullanılıyor.'
+    neden: 'gets hedef tamponun boyutunu bilemez; girdi uzunsa taşma kesindir. Bu fonksiyon C11''de standarttan çıkarılmıştır.'
+    kotu: |
+      char satir[32];
+      gets(satir);
+    iyi: |
+      char satir[32];
+      if (fgets(satir, sizeof(satir), stdin) == NULL) { /* hata */ }
+    ipucu: 'CERT C: MSC24-C (öneri), STR31-C · 676 ile ilişkili.'
+  - id: '676'
+    grup: api
+    resmi_ad: 'Use of Potentially Dangerous Function'
+    baslik: 'Potansiyel olarak tehlikeli fonksiyon'
+    ozet: 'Dikkatsiz kullanıldığında kolayca hataya yol açan bir fonksiyon (strcpy, strcat, sprintf, atoi …) kullanılıyor.'
+    neden: 'Bu fonksiyonlar boyut kontrolü yapmaz veya hata bildiremez. atoi geçersiz girdiye 0 döndürür ve "0" ile hata ayırt edilemez.'
+    ipucu: 'CERT C: STR07-C (öneri), ERR34-C · MISRA C: Rule 21.7, 21.17'
+  - id: '477'
+    grup: api
+    resmi_ad: 'Use of Obsolete Function'
+    baslik: 'Eskimiş fonksiyon kullanımı'
+    ozet: 'Standartta veya kütüphanede artık kullanılmaması önerilen bir fonksiyon kullanılıyor.'
+    neden: 'Eskimiş fonksiyonların çoğu bilinen güvenlik açıklarına veya taşınabilirlik sorunlarına sahiptir; yeni derleyicilerde kaldırılabilirler.'
+    ipucu: 'CERT C: MSC24-C (öneri) · HAL''de de "deprecated" işaretli fonksiyonlar bu kapsama girer.'
+  - id: '252'
+    grup: api
+    resmi_ad: 'Unchecked Return Value'
+    baslik: 'Dönüş değeri kontrol edilmiyor'
+    ozet: 'Hata bildiren bir fonksiyonun dönüş değerine bakılmıyor.'
+    neden: 'HAL_I2C_Master_Transmit HAL_ERROR döndürse bile kod başarılı varsayıp devam eder; sensör verisi diye eski tampon işlenir.'
+    kotu: |
+      HAL_I2C_Mem_Read(&hi2c1, ADR, REG, 1, veri, 2, 10);
+      sicaklik = (veri[0] << 8) | veri[1];
+    iyi: |
+      if (HAL_I2C_Mem_Read(&hi2c1, ADR, REG, 1, veri, 2, 10) == HAL_OK) {
+          sicaklik = (int16_t)((veri[0] << 8) | veri[1]);
+      } else {
+          sensor_hata++;
+      }
+    ipucu: 'CERT C: ERR33-C, EXP12-C (öneri) · MISRA C: Dir 4.7, Rule 17.7 · 690 bunun NULL ile sonuçlanan özel hâli.'
+  - id: '628'
+    grup: api
+    resmi_ad: 'Function Call with Incorrectly Specified Arguments'
+    baslik: 'Yanlış argümanlarla fonksiyon çağrısı'
+    ozet: 'Fonksiyon yanlış sayıda, yanlış sırada, yanlış tipte veya yanlış değerde argümanla çağrılıyor.'
+    neden: 'Prototip görünmüyorsa derleyici uyarmaz; fonksiyon yanlış verilerle çalışır.'
+    ipucu: '683, 685, 686, 687''nin üst sınıfı. CERT C: EXP37-C · MISRA C: Rule 17.3, 8.2'
+  - id: '683'
+    grup: api
+    resmi_ad: 'Function Call With Incorrect Order of Arguments'
+    baslik: 'Argümanların yanlış sırada verilmesi'
+    ozet: 'Aynı tipte iki argümanın yeri karıştırılıyor.'
+    neden: 'memset(buf, sizeof(buf), 0) gibi bir çağrı 0 bayt yazar ve tampon hiç temizlenmez; tipler aynı olduğu için derleyici fark etmez.'
+    kotu: |
+      memset(buf, sizeof(buf), 0);
+    iyi: |
+      memset(buf, 0, sizeof(buf));
+    ipucu: '628''in alt sınıfı.'
+  - id: '685'
+    grup: api
+    resmi_ad: 'Function Call With Incorrect Number of Arguments'
+    baslik: 'Yanlış sayıda argümanla çağrı'
+    ozet: 'Fonksiyon beklediğinden az ya da çok argümanla çağrılıyor.'
+    neden: 'printf gibi değişken argümanlı fonksiyonlarda eksik argüman yığından çöp okunmasına yol açar.'
+    ipucu: '628''in alt sınıfı. CERT C: EXP37-C, FIO47-C'
+  - id: '686'
+    grup: api
+    resmi_ad: 'Function Call With Incorrect Argument Type'
+    baslik: 'Yanlış tipte argümanla çağrı'
+    ozet: 'Fonksiyona beklediği tipten farklı tipte argüman veriliyor.'
+    neden: 'printf("%d", uzun_sayi) gibi biçim/tip uyuşmazlığında 64 bitlik değer 32 bit okunur ve sonraki argümanlar kayar.'
+    ipucu: '628''in alt sınıfı. CERT C: EXP37-C, FIO47-C'
+  - id: '687'
+    grup: api
+    resmi_ad: 'Function Call With Incorrectly Specified Argument Value'
+    baslik: 'Yanlış değerli argümanla çağrı'
+    ozet: 'Argümanın tipi doğru ama değeri fonksiyonun kabul ettiği aralıkta değil.'
+    neden: 'HAL fonksiyonuna geçersiz bir pin, kanal veya sıfır zaman aşımı vermek işlemin hemen başarısız olmasına ya da yanlış çevre birimini ayarlamaya yol açar.'
+    ipucu: '628''in alt sınıfı. MISRA C: Dir 4.11'
+
+  # ---------------------------------------------------------------- kod-kalitesi
+  - id: '398'
+    grup: kod-kalitesi
+    resmi_ad: '7PK - Code Quality'
+    baslik: 'Kod kalitesi sorunları'
+    ozet: 'Doğrudan bir açık olmasa da, kodun bakımını zorlaştıran ve hata riskini artıran kalite sorunlarını kapsayan bir kategori.'
+    neden: 'Okunması zor, karmaşık ve tutarsız kod gözden geçirmede hata saklar; sonraki değişiklikler yeni hatalar ekler.'
+    ipucu: 'Bu bir kategoridir (tekil zayıflık değil). Eski CWE sürümlerinde "Indicator of Poor Code Quality" adıyla geçer.'
+  - id: '561'
+    grup: kod-kalitesi
+    resmi_ad: 'Dead Code'
+    baslik: 'Ölü kod'
+    ozet: 'Hiçbir koşulda çalışamayacak kod var (return sonrası satırlar, hep yanlış koşulun içi).'
+    neden: 'Ölü kod genellikle bir mantık hatasını gösterir: yazan kişi o kodun çalıştığını sanıyordur. Ayrıca Flash''ta yer kaplar ve gözden geçirmeyi yanıltır.'
+    kotu: |
+      return HAL_OK;
+      led_kapat();           /* hiç çalışmaz */
+    ipucu: 'MISRA C: Rule 2.1, 2.2 · CERT C: MSC07-C (öneri)'
+  - id: '563'
+    grup: kod-kalitesi
+    resmi_ad: 'Assignment to Variable without Use'
+    baslik: 'Kullanılmayan atama'
+    ozet: 'Bir değişkene değer atanıyor ama bu değer hiç okunmadan üzerine yazılıyor veya kapsam bitiyor.'
+    neden: 'Çoğu zaman yanlış değişkenin kullanıldığını ya da bir hesaplamanın unutulduğunu gösterir.'
+    kotu: |
+      durum = HAL_SPI_Transmit(&hspi1, buf, 4, 10);
+      durum = HAL_SPI_Receive(&hspi1, cevap, 4, 10);   /* ilk sonuç hiç kontrol edilmedi */
+    ipucu: 'MISRA C: Rule 2.2 · CERT C: MSC12-C (öneri)'
+  - id: '1041'
+    grup: kod-kalitesi
+    resmi_ad: 'Use of Redundant Code'
+    baslik: 'Tekrarlanan kod'
+    ozet: 'Aynı işi yapan kod birden fazla yerde kopyalanmış.'
+    neden: 'Bir kopyada düzeltilen hata diğer kopyalarda kalır. Sensör okuma veya CRC hesaplama kodunun kopyaları zamanla birbirinden ayrışır.'
+    ipucu: 'Ortak fonksiyona taşıyın.'
+  - id: '1047'
+    grup: kod-kalitesi
+    resmi_ad: 'Modules with Circular Dependencies'
+    baslik: 'Döngüsel bağımlı modüller'
+    ozet: 'İki veya daha fazla modül birbirine karşılıklı bağımlı (A, B''yi; B de A''yı kullanıyor).'
+    neden: 'Modüller ayrı ayrı test edilemez ve değiştirilemez; bir modüldeki değişiklik zincirleme olarak diğerlerini etkiler.'
+    ipucu: 'Geri çağırma (callback) veya ortak arayüz başlığı ile döngüyü kırın.'
+
+  # ---------------------------------------------------------------- kripto-gizli
+  - id: '798'
+    grup: kripto-gizli
+    resmi_ad: 'Use of Hard-coded Credentials'
+    baslik: 'Koda gömülü kimlik bilgileri'
+    ozet: 'Parola, API anahtarı veya sertifika gibi kimlik bilgileri kaynak koda sabit olarak yazılmış.'
+    neden: 'Firmware Flash''tan okunabilir veya depo açık olabilir; aynı bilgi tüm cihazlarda ortaktır. Biri ele geçirilince bütün ürün ailesi açılır.'
+    kotu: |
+      static const char WIFI_SIFRE[] = "fabrika123";
+    iyi: |
+      /* Bilgiyi üretimde cihaza özel olarak OTP / korumalı Flash alanına yaz,
+         çalışma anında oradan oku. */
+    ipucu: '259 ve 321''in üst sınıfı. CERT C: MSC41-C'
+    top25: true
+  - id: '259'
+    grup: kripto-gizli
+    resmi_ad: 'Use of Hard-coded Password'
+    baslik: 'Koda gömülü parola'
+    ozet: 'Bir parola kaynak kodda sabit olarak duruyor.'
+    neden: 'strings komutuyla firmware dosyasından kolayca bulunur. Servis veya bakım parolası tüm sahadaki cihazlar için aynı olur.'
+    ipucu: '798''in alt sınıfı. CERT C: MSC41-C'
+  - id: '321'
+    grup: kripto-gizli
+    resmi_ad: 'Use of Hard-coded Cryptographic Key'
+    baslik: 'Koda gömülü şifreleme anahtarı'
+    ozet: 'Şifreleme veya imza anahtarı kaynak koda sabit olarak yazılmış.'
+    neden: 'Anahtar bir cihazdan çıkarılınca tüm cihazların şifreli trafiği çözülebilir ve sahte güncelleme imzalanabilir.'
+    ipucu: '798''in alt sınıfı. Anahtarlar cihaza özel üretilip donanım güvenlik alanında (OTP, güvenli eleman) saklanmalı.'
+  - id: '327'
+    grup: kripto-gizli
+    resmi_ad: 'Use of a Broken or Risky Cryptographic Algorithm'
+    baslik: 'Kırılmış veya riskli şifreleme algoritması'
+    ozet: 'MD5, SHA-1, DES, RC4 gibi güvenliği zayıflamış bir algoritma ya da kendi yazılmış bir şifreleme kullanılıyor.'
+    neden: 'Saldırgan veriyi çözer veya sahte imza üretir. Basit XOR "şifrelemesi" de bu kapsama girer.'
+    ipucu: 'AES-GCM, SHA-256 ve mbedTLS / donanım kripto birimi (STM32 CRYP/HASH) tercih edilmeli.'
+  - id: '337'
+    grup: kripto-gizli
+    resmi_ad: 'Predictable Seed in Pseudo-Random Number Generator (PRNG)'
+    baslik: 'Tahmin edilebilir PRNG tohumu'
+    ozet: 'Rastgele sayı üretecine sabit veya tahmin edilebilir bir tohum (sabit sayı, açılıştan beri geçen tick) veriliyor.'
+    neden: 'Gömülü cihazda açılış süresi her seferinde neredeyse aynıdır; srand(HAL_GetTick()) her açılışta aynı diziyi üretir.'
+    kotu: |
+      srand(HAL_GetTick());
+    iyi: |
+      uint32_t tohum;
+      (void)HAL_RNG_GenerateRandomNumber(&hrng, &tohum);   /* donanım RNG */
+    ipucu: 'CERT C: MSC32-C'
+  - id: '338'
+    grup: kripto-gizli
+    resmi_ad: 'Use of Cryptographically Weak Pseudo-Random Number Generator (PRNG)'
+    baslik: 'Kriptografik olarak zayıf rastgele sayı üreteci'
+    ozet: 'Güvenlik amaçlı (anahtar, nonce, oturum kimliği) değerler rand() gibi zayıf bir üreteçle oluşturuluyor.'
+    neden: 'rand() birkaç çıktıdan sonra tahmin edilebilir; saldırgan anahtarı veya kimliği bulur.'
+    ipucu: 'CERT C: MSC30-C · STM32''deki donanım RNG birimi veya mbedTLS CTR_DRBG kullanılmalı.'
+  - id: '208'
+    grup: kripto-gizli
+    resmi_ad: 'Observable Timing Discrepancy'
+    baslik: 'Gözlemlenebilir zamanlama farkı'
+    ozet: 'İşlemin süresi gizli veriye göre değişiyor ve dışarıdan ölçülebiliyor.'
+    neden: 'memcmp ile parola veya MAC karşılaştırmak ilk farklı baytta döner; saldırgan yanıt süresini ölçerek doğru değeri bayt bayt bulur.'
+    kotu: |
+      if (memcmp(gelen_mac, beklenen_mac, 16) == 0) { kabul(); }
+    iyi: |
+      uint8_t fark = 0U;
+      for (size_t i = 0; i < 16U; i++) { fark |= gelen_mac[i] ^ beklenen_mac[i]; }
+      if (fark == 0U) { kabul(); }
+    ipucu: 'Sabit zamanlı karşılaştırma kullanılmalı (mbedtls_ct_memcmp vb.).'
+  - id: '200'
+    grup: kripto-gizli
+    resmi_ad: 'Exposure of Sensitive Information to an Unauthorized Actor'
+    baslik: 'Hassas bilginin yetkisiz kişiye açılması'
+    ozet: 'Anahtar, parola, kişisel veri veya iç bilgi, görmemesi gereken birine açılıyor.'
+    neden: 'Hata ayıklama UART''ından anahtar basmak, başlatılmamış tampon içeriğini ağa göndermek veya kapatılmamış SWD portu bilgiyi dışarı sızdırır.'
+    ipucu: 'Üretimde RDP (Read-Out Protection) seviyesi ayarlanmalı, debug çıktıları kapatılmalı.'
+    top25: true
+
+  # ---------------------------------------------------------------- erisim
+  - id: '287'
+    grup: erisim
+    resmi_ad: 'Improper Authentication'
+    baslik: 'Hatalı kimlik doğrulama'
+    ozet: 'Sistem, karşı tarafın iddia ettiği kişi veya cihaz olduğunu yeterince doğrulamıyor.'
+    neden: 'Saldırgan başka bir kullanıcı veya cihaz gibi davranıp komut gönderir, yapılandırmayı değiştirir.'
+    ipucu: '306''nın üst sınıfı.'
+    top25: true
+  - id: '306'
+    grup: erisim
+    resmi_ad: 'Missing Authentication for Critical Function'
+    baslik: 'Kritik işlem için kimlik doğrulama yok'
+    ozet: 'Firmware güncelleme, fabrika ayarına dönme gibi kritik bir işlem kimlik doğrulaması istemeden yapılabiliyor.'
+    neden: 'Ağdaki veya seri hattaki herkes cihaza yeni firmware yükleyebilir ya da cihazı sıfırlayabilir. Bootloader komutlarında sık görülür.'
+    ipucu: '287''nin alt sınıfı.'
+    top25: true
+  - id: '862'
+    grup: erisim
+    resmi_ad: 'Missing Authorization'
+    baslik: 'Yetki kontrolü yok'
+    ozet: 'Kimliği doğrulanmış kullanıcının o işlemi yapmaya yetkisi olup olmadığı kontrol edilmiyor.'
+    neden: 'Sadece izleme yetkisi olan bir kullanıcı, ayar değiştirme veya güncelleme komutlarını da çalıştırabilir.'
+    top25: true
+  - id: '863'
+    grup: erisim
+    resmi_ad: 'Incorrect Authorization'
+    baslik: 'Hatalı yetki kontrolü'
+    ozet: 'Yetki kontrolü var ama yanlış yapılıyor; bazı durumlarda atlanabiliyor.'
+    neden: 'Kontrol yalnızca bazı komut yollarında yapılırsa saldırgan kontrolsüz yolu kullanır.'
+    top25: true
+  - id: '269'
+    grup: erisim
+    resmi_ad: 'Improper Privilege Management'
+    baslik: 'Hatalı ayrıcalık yönetimi'
+    ozet: 'Ayrıcalıklar (yetki seviyeleri) doğru verilmiyor, izlenmiyor veya geri alınmıyor.'
+    neden: 'Cortex-M''de tüm görevler ayrıcalıklı modda çalışırsa, bir görevdeki hata MPU ile korunması gereken çekirdek verisini bozar.'
+    ipucu: 'FreeRTOS-MPU ile görevler ayrıcalıksız modda çalıştırılabilir.'
+    top25: true
+  - id: '352'
+    grup: erisim
+    resmi_ad: 'Cross-Site Request Forgery (CSRF)'
+    baslik: 'Siteler arası istek sahteciliği (CSRF)'
+    ozet: 'Web uygulaması, gelen isteğin gerçekten kullanıcının kendi isteği olup olmadığını doğrulamıyor.'
+    neden: 'Yönetici cihazın web arayüzünde oturum açıkken kötü niyetli bir sayfayı ziyaret ederse, o sayfa yönetici adına cihaza ayar değiştirme isteği gönderir.'
+    ipucu: 'Gömülü web arayüzü olan cihazlarda geçerlidir; CSRF jetonu kullanılmalı.'
+    top25: true
+
+  # ---------------------------------------------------------------- tedarik
+  - id: '1104'
+    grup: tedarik
+    resmi_ad: 'Use of Unmaintained Third Party Components'
+    baslik: 'Bakımı yapılmayan üçüncü taraf bileşen'
+    ozet: 'Artık güncellenmeyen veya desteği bitmiş bir kütüphane ya da bileşen kullanılıyor.'
+    neden: 'Yeni bulunan açıklar için düzeltme çıkmaz. Eski bir lwIP, mbedTLS veya HAL sürümü bilinen açıklarla birlikte ürüne girer.'
+    ipucu: 'Kullanılan üçüncü taraf bileşenlerin sürümleri listelenmeli (SBOM) ve düzenli kontrol edilmeli.'
+  - id: '1395'
+    grup: tedarik
+    resmi_ad: 'Dependency on Vulnerable Third-Party Component'
+    baslik: 'Açığı bilinen üçüncü taraf bileşene bağımlılık'
+    ozet: 'Ürün, bilinen güvenlik açığı (CVE) bulunan bir kütüphane sürümüne bağlı.'
+    neden: 'Açık herkese açık olarak belgelenmiştir; saldırganın yeni bir açık bulmasına gerek kalmaz.'
+    ipucu: 'Bileşen sürümleri CVE veritabanına karşı taranmalı ve güncellenmeli.'

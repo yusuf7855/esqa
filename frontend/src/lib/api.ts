@@ -179,6 +179,41 @@ export interface MisraReference {
   ipucu: string | null;
 }
 
+/** One rule / weakness / requirement of a standard (GET /api/rules). */
+export interface RuleItem {
+  id: string;
+  grup?: string;
+  tur?: string | null;
+  kategori?: string | null;
+  baslik?: string | null;
+  resmi_ad?: string | null;
+  ozet?: string | null;
+  neden?: string | null;
+  kanit?: string | null;
+  kotu?: string | null;
+  iyi?: string | null;
+  ipucu?: string | null;
+  denetleyen?: string | null;
+  top25?: boolean;
+  madde?: string | null;
+  otomatik?: "tam" | "kismi" | "yok" | null;
+  esqa?: string[];
+  esqa_not?: string | null;
+  dogrula?: boolean;
+}
+
+export interface RuleStandard {
+  id: string;
+  name: string;
+  kind: "misra" | "cert" | "cwe" | "process";
+  edition: string | null;
+  domain: string | null;
+  scope: string;
+  tanim: string | null;
+  groups: Array<{ id: string; baslik: string }>;
+  items: RuleItem[];
+}
+
 export interface Compliance {
   standards: Standard[];
   misra: {
@@ -432,6 +467,7 @@ export const api = {
   tools: () => request<ToolInfo[]>("GET", "/api/tools"),
   standards: () => request<Record<string, unknown>>("GET", "/api/standards"),
   misraRules: () => request<MisraReference[]>("GET", "/api/misra/rules"),
+  rules: () => request<{ standards: RuleStandard[]; disclaimer: string | null }>("GET", "/api/rules"),
 
   projects: () => request<Project[]>("GET", "/api/projects"),
   project: (pid: string) => request<Project>("GET", `/api/projects/${pid}`),

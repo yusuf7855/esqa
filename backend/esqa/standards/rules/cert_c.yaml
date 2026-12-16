@@ -1,0 +1,1175 @@
+# SEI CERT C Coding Standard kuralları için Türkçe açıklamalar.
+#
+# Bu metinler esqa için yazılmış açıklamalardır; SEI CERT'in resmî kural metinleri DEĞİLDİR.
+# Resmî metin SEI CERT C Coding Standard (2016 baskısı) ve wiki sayfasındadır.
+# Kural numarası (ör. ARR30-C) belgedeki numarayla aynıdır.
+#
+# tur: kural  -> CERT "Rule" (ihlal edilirse doğrudan hata/açık oluşabilir)
+#      oneri  -> CERT "Recommendation" (iyi uygulama; esqa bulguları bazen bunlara eşlenir)
+#
+# Alanlar:
+#   baslik : kuralın ne istediği (tek cümle)
+#   neden  : kuralın neden var olduğu, ihlal edilirse ne olabileceği
+#   kotu / iyi : (isteğe bağlı) kısa örnek kod
+#   ipucu  : (isteğe bağlı) gömülü projelerde pratik not, ilgili MISRA kuralı, sık yanlış alarm
+
+standard: CERT-C
+
+groups:
+  - {id: PRE, baslik: 'Ön işlemci (PRE)'}
+  - {id: DCL, baslik: 'Bildirimler ve ilk değer verme (DCL)'}
+  - {id: EXP, baslik: 'İfadeler (EXP)'}
+  - {id: INT, baslik: 'Tam sayılar (INT)'}
+  - {id: FLP, baslik: 'Kayan noktalı sayılar (FLP)'}
+  - {id: ARR, baslik: 'Diziler (ARR)'}
+  - {id: STR, baslik: 'Karakterler ve dizgiler (STR)'}
+  - {id: MEM, baslik: 'Bellek yönetimi (MEM)'}
+  - {id: FIO, baslik: 'Giriş/çıkış (FIO)'}
+  - {id: ENV, baslik: 'Ortam (ENV)'}
+  - {id: SIG, baslik: 'Sinyaller (SIG)'}
+  - {id: ERR, baslik: 'Hata yönetimi (ERR)'}
+  - {id: CON, baslik: 'Eşzamanlılık (CON)'}
+  - {id: MSC, baslik: 'Çeşitli (MSC)'}
+  - {id: POS, baslik: 'POSIX (POS)'}
+
+items:
+
+  # ---------------------------------------------------------------- PRE
+  - id: PRE30-C
+    grup: PRE
+    tur: kural
+    baslik: 'Evrensel karakter adı (\uXXXX) ## ile parça birleştirilerek oluşturulmamalı.'
+    neden: 'Ön işlemcide ## ile "\u" ve "00E7" gibi parçaları yapıştırıp bir karakter adı üretmek tanımsız davranıştır. Derleyici bunu farklı yorumlayabilir ya da hata vermeden yanlış karakter üretir.'
+    ipucu: 'Gömülü kodda neredeyse hiç görülmez; Türkçe karakter gerekirse doğrudan UTF-8 dizgi kullanılır.'
+  - id: PRE31-C
+    grup: PRE
+    tur: kural
+    baslik: 'Güvenli olmayan (argümanını birden fazla kez kullanan) makrolara yan etkili argüman verilmemeli.'
+    neden: 'Makro argümanı metin olarak kopyalanır. MAX(i++, j) yazılınca i++ iki kez çalışabilir; değişken beklenenden fazla artar ve hata ancak çalışırken fark edilir.'
+    kotu: |
+      #define KARE(x) ((x) * (x))
+      uint32_t s = KARE(adc_oku());   /* ADC iki kez okunur */
+    iyi: |
+      uint32_t ham = adc_oku();
+      uint32_t s = KARE(ham);
+    ipucu: 'MISRA C: Dir 4.9 (makro yerine fonksiyon). static inline fonksiyon kullanılırsa sorun tamamen ortadan kalkar. Register okuyan makrolarda (ör. bir status register''ını okuyup temizleyen) çift okuma bayrağı kaybettirebilir.'
+  - id: PRE32-C
+    grup: PRE
+    tur: kural
+    baslik: 'Fonksiyon gibi makro çağrısının argümanları içinde #ifdef gibi ön işlemci yönergeleri kullanılmamalı.'
+    neden: 'Makro argümanının içinde #if/#endif bulunması tanımsız davranıştır. Özellikle memcpy, printf gibi fonksiyonlar bazı kütüphanelerde makro olduğu için kod bir derleyicide çalışıp diğerinde bozulur.'
+    kotu: |
+      memcpy(hedef, kaynak,
+      #ifdef GENIS_TAMPON
+             128
+      #else
+             64
+      #endif
+      );
+    iyi: |
+      #ifdef GENIS_TAMPON
+      memcpy(hedef, kaynak, 128);
+      #else
+      memcpy(hedef, kaynak, 64);
+      #endif
+    ipucu: 'MISRA C: Rule 20.6.'
+
+  # ---------------------------------------------------------------- DCL
+  - id: DCL30-C
+    grup: DCL
+    tur: kural
+    baslik: 'Nesneler, kullanıldıkları süre boyunca yaşayacak uygun saklama süresiyle tanımlanmalı.'
+    neden: 'Fonksiyondan yerel (yığındaki) bir değişkenin adresi döndürülürse fonksiyon bitince o bellek başka çağrılar tarafından ezilir. İşaretçi hâlâ eski yeri gösterir ve rastgele veri okunur.'
+    kotu: |
+      uint8_t *paket_hazirla(void)
+      {
+          uint8_t buf[16];
+          buf[0] = 0xAA;
+          return buf;          /* yığın çerçevesi yok olur */
+      }
+    iyi: |
+      static uint8_t buf[16];
+      uint8_t *paket_hazirla(void)
+      {
+          buf[0] = 0xAA;
+          return buf;
+      }
+    ipucu: 'MISRA C: Rule 18.6. FreeRTOS''ta sık görülen hali: yerel bir tamponun adresini kuyruğa (xQueueSend) ya da DMA''ya verip fonksiyondan çıkmak. DMA aktarımı bitmeden yığın çerçevesi ezilir.'
+  - id: DCL31-C
+    grup: DCL
+    tur: kural
+    baslik: 'Tanımlayıcılar kullanılmadan önce bildirilmeli.'
+    neden: 'Eski C''de bildirilmemiş fonksiyon "int döndürür" varsayılır. Fonksiyon aslında float ya da işaretçi döndürüyorsa değer yanlış register''dan okunur ve sessizce bozulur.'
+    kotu: |
+      /* sensor.h eklenmemiş */
+      float t = sicaklik_oku();   /* int döndürdüğü varsayılır */
+    iyi: |
+      #include "sensor.h"         /* float sicaklik_oku(void); */
+      float t = sicaklik_oku();
+    ipucu: 'MISRA C: Rule 17.3 ve 8.1. GCC''de -Werror=implicit-function-declaration ile derleme anında yakalanır.'
+  - id: DCL36-C
+    grup: DCL
+    tur: kural
+    baslik: 'Aynı tanımlayıcı hem iç (static) hem dış bağlantılı olarak bildirilmemeli.'
+    neden: 'Bir dosyada aynı ad önce static sonra extern bağlamla bildirilirse davranış tanımsızdır. Bağlayıcı hangi nesneyi kullanacağını yanlış seçebilir.'
+    ipucu: 'MISRA C: Rule 8.8. İç kullanım için olan her şeyi tüm bildirimlerinde static yapmak yeterlidir.'
+  - id: DCL37-C
+    grup: DCL
+    tur: kural
+    baslik: 'Standart kütüphaneye ayrılmış adlar (alt çizgiyle başlayanlar, kütüphane fonksiyon adları) tanımlanmamalı.'
+    neden: '_ ile başlayıp büyük harf ya da ikinci _ ile devam eden adlar derleyici ve kütüphaneye ayrılmıştır. Aynı adı kullanmak kütüphanenin bir makrosuyla ya da başlığıyla çakışır.'
+    kotu: |
+      #ifndef _SENSOR_H_
+      #define _SENSOR_H_
+    iyi: |
+      #ifndef SENSOR_H
+      #define SENSOR_H
+    ipucu: 'MISRA C: Rule 21.1 ve 21.2. Include guard''larda _DOSYA_H_ kalıbı çok yaygındır ve bu kurala takılır. CMSIS/HAL içindeki __IO, __HAL_... gibi adlar üretici koduna aittir; kendi kodunuzda taklit etmeyin.'
+  - id: DCL38-C
+    grup: DCL
+    tur: kural
+    baslik: 'Esnek dizi üyesi (flexible array member) doğru söz dizimiyle, yani boyutsuz [] olarak bildirilmeli.'
+    neden: 'Yapının sonuna "uint8_t veri[1];" koyup fazlasını ayırmak eski bir hiledir ve dizi sınırını aşmak tanımsız davranıştır. Derleyici [1] boyutuna güvenip kodu yanlış optimize edebilir.'
+    ipucu: 'MISRA C: Rule 18.7 esnek dizi üyesini tamamen yasaklar; gömülü projede sabit boyutlu tampon tercih edilir.'
+  - id: DCL39-C
+    grup: DCL
+    tur: kural
+    baslik: 'Bir yapı güven sınırının ötesine (ağ, başka işlem, dış cihaz) gönderilirken dolgu baytlarıyla bilgi sızdırılmamalı.'
+    neden: 'Derleyici alanlar arasına hizalama için dolgu baytı koyar ve bunların içeriği belirsizdir. Yapı memcpy ile olduğu gibi gönderilirse yığındaki eski veriler (anahtar, şifre parçası) dışarı sızar.'
+    ipucu: 'Yapıyı göndermeden önce memset ile sıfırlamak ya da alanları tek tek tampona yazmak (serileştirme) çözümdür. CAN/UART protokolünde __attribute__((packed)) yerine açık serileştirme daha taşınabilirdir.'
+  - id: DCL40-C
+    grup: DCL
+    tur: kural
+    baslik: 'Aynı fonksiyon ya da nesne farklı dosyalarda birbiriyle uyumsuz tiplerle bildirilmemeli.'
+    neden: 'Bir dosyada "extern uint32_t sayac;" diğerinde "uint16_t sayac;" varsa bağlayıcı hata vermez ama okunan değer yanlış olur. Fonksiyon için parametre sayısı/tipi uyuşmazsa yığın bozulur.'
+    ipucu: 'MISRA C: Rule 8.3 ve 8.4. Çözüm: her dış bildirimi tek bir başlık dosyasında yapıp hem tanımlayan hem kullanan dosyada o başlığı eklemek.'
+  - id: DCL41-C
+    grup: DCL
+    tur: kural
+    baslik: 'switch gövdesinde ilk case etiketinden önce değişken bildirilmemeli.'
+    neden: 'İlk case''ten önceki bildirime atlanmaz; değişken var olur ama ilk değeri hiç atanmaz. Kod ilk değerin verildiğini sanarak çöp değerle çalışır.'
+    kotu: |
+      switch (durum) {
+          uint8_t adim = 0;     /* bu atama hiç çalışmaz */
+      case BASLA:
+          adim++;
+          break;
+      }
+    iyi: |
+      uint8_t adim = 0;
+      switch (durum) {
+      case BASLA:
+          adim++;
+          break;
+      }
+    ipucu: 'MISRA C: Rule 16.1 (iyi biçimli switch).'
+
+  # ---------------------------------------------------------------- EXP
+  - id: EXP30-C
+    grup: EXP
+    tur: kural
+    baslik: 'Yan etkilerin belirli bir değerlendirme sırasına göre çalışacağı varsayılmamalı.'
+    neden: 'C, çoğu işlemde işlenenlerin hangi sırayla hesaplanacağını belirlemez. "i = i++ + 1;" ya da "f(i++, i)" tanımsız davranıştır; farklı optimizasyon seviyesinde farklı sonuç verir.'
+    kotu: |
+      buf[i] = i++;
+      gonder(sira_al(), sira_al());   /* hangi çağrı önce? */
+    iyi: |
+      buf[i] = i;
+      i++;
+      uint8_t a = sira_al();
+      uint8_t b = sira_al();
+      gonder(a, b);
+    ipucu: 'MISRA C: Rule 13.2 ve 13.3. volatile register''ları aynı ifadede iki kez okumak da bu kurala takılabilir.'
+  - id: EXP32-C
+    grup: EXP
+    tur: kural
+    baslik: 'volatile bir nesneye volatile olmayan bir işaretçi üzerinden erişilmemeli.'
+    neden: 'volatile''ı cast ile atınca derleyici okumayı önbelleğe alabilir ya da yazmayı silebilir. Donanım register''ı veya kesmede değişen bayrak güncel okunmaz.'
+    kotu: |
+      volatile uint32_t rx_hazir;
+      uint32_t *p = (uint32_t *)&rx_hazir;
+      while (*p == 0) { }   /* sonsuz döngüye optimize edilebilir */
+    iyi: |
+      volatile uint32_t *p = &rx_hazir;
+      while (*p == 0U) { }
+    ipucu: 'MISRA C: Rule 11.8. HAL fonksiyonuna volatile tamponu geçerken cast gerekiyorsa erişimin gerçekten önemsiz olduğu belgelenmeli.'
+  - id: EXP33-C
+    grup: EXP
+    tur: kural
+    baslik: 'İlk değeri verilmemiş bellek okunmamalı.'
+    neden: 'Yerel değişkenler ve malloc ile ayrılan bellek sıfırlanmış gelmez; içinde önceki kullanımdan kalan değer vardır. Kod testte tesadüfen çalışır, sahada rastgele davranır.'
+    kotu: |
+      uint32_t toplam;
+      for (uint8_t i = 0; i < 8U; i++) {
+          toplam += olcum[i];
+      }
+    iyi: |
+      uint32_t toplam = 0U;
+      for (uint8_t i = 0; i < 8U; i++) {
+          toplam += olcum[i];
+      }
+    ipucu: 'MISRA C: Rule 9.1. Sık yanlış alarm: değişken bir çıkış parametresi olarak fonksiyona verilip orada doldurulur (ör. HAL_CAN_GetRxMessage(&hcan, ..., &baslik, veri)); araç bunu göremezse uyarı verir. Bildirimde "= {0}" vermek hem uyarıyı hem riski kaldırır.'
+  - id: EXP34-C
+    grup: EXP
+    tur: kural
+    baslik: 'NULL işaretçinin gösterdiği yere erişilmemeli.'
+    neden: 'Cortex-M''de 0 adresi genelde flash başlangıcıdır; okuma hata vermeden vektör tablosunu okur, yazma ise HardFault üretir. Her iki durumda da sonuç tahmin edilemez.'
+    kotu: |
+      uint8_t *buf = pvPortMalloc(64);
+      buf[0] = KOMUT_BASLA;
+    iyi: |
+      uint8_t *buf = pvPortMalloc(64);
+      if (buf == NULL) {
+          return HATA_BELLEK;
+      }
+      buf[0] = KOMUT_BASLA;
+    ipucu: 'MISRA C: Dir 4.1. Sık yanlış alarm: işaretçinin NULL olmadığı başka bir fonksiyonda garanti edilmiş olabilir (ör. init sırasında); araç bunu göremez. Böyle yerlerde assert ya da açık kontrol eklemek hem aracı hem okuyanı ikna eder.'
+  - id: EXP35-C
+    grup: EXP
+    tur: kural
+    baslik: 'Geçici ömürlü nesneler (fonksiyonun döndürdüğü yapı içindeki dizi gibi) değiştirilmemeli.'
+    neden: 'Fonksiyonun döndürdüğü yapı geçicidir; içindeki diziye işaretçi alıp yazmak ya da ifade bittikten sonra okumak tanımsız davranıştır.'
+    ipucu: 'Gömülü kodda nadirdir. Dönen yapıyı önce yerel bir değişkene atayıp onunla çalışmak yeterlidir.'
+  - id: EXP36-C
+    grup: EXP
+    tur: kural
+    baslik: 'İşaretçi, hizalama gereksinimi daha katı olan bir tipe işaretçiye dönüştürülmemeli.'
+    neden: 'uint8_t dizisi herhangi bir adreste başlayabilir. Bunu uint32_t* yapıp okumak hizasız erişimdir; Cortex-M0''da ve LDRD/LDM komutlarında HardFault, diğerlerinde yavaşlık ya da tanımsız davranış verir.'
+    kotu: |
+      uint8_t rx[8];
+      uint32_t id = *(uint32_t *)&rx[1];
+    iyi: |
+      uint32_t id;
+      memcpy(&id, &rx[1], sizeof id);
+    ipucu: 'MISRA C: Rule 11.3. Cortex-M3/M4/M7 tek kelimelik hizasız erişime izin verir (SCB->CCR UNALIGN_TRP kapalıysa), bu yüzden hata testte görünmeyip başka kartta ortaya çıkabilir.'
+  - id: EXP37-C
+    grup: EXP
+    tur: kural
+    baslik: 'Fonksiyonlar doğru sayıda ve doğru tipte argümanla çağrılmalı.'
+    neden: 'Prototipsiz ya da yanlış tipte fonksiyon işaretçisiyle çağrı yapılırsa argümanlar yanlış register''lara ya da yığına yerleşir. Fonksiyon çöp değerlerle çalışır.'
+    ipucu: 'MISRA C: Rule 8.2, 17.3 ve 11.1. Geri çağırma (callback) tablolarında fonksiyon işaretçisini cast etmek en sık kaynaktır.'
+  - id: EXP39-C
+    grup: EXP
+    tur: kural
+    baslik: 'Bir değişkene uyumsuz tipte bir işaretçi üzerinden erişilmemeli.'
+    neden: 'Derleyici farklı tipteki işaretçilerin aynı belleği göstermediğini varsayar (strict aliasing). float''ı uint32_t* ile okumak -O2''de eski değeri okumaya yol açabilir.'
+    kotu: |
+      float f = 3.14f;
+      uint32_t bitler = *(uint32_t *)&f;
+    iyi: |
+      float f = 3.14f;
+      uint32_t bitler;
+      memcpy(&bitler, &f, sizeof bitler);
+    ipucu: 'MISRA C: Rule 11.3. char/uint8_t ile her nesneye erişmek serbesttir; sorun diğer tiplerdedir. memcpy derleyici tarafından tek komuta indirilir, yavaş değildir.'
+  - id: EXP40-C
+    grup: EXP
+    tur: kural
+    baslik: 'const nesneler değiştirilmemeli.'
+    neden: 'const tanımlanan veri genelde flash''a yerleştirilir. const''ı cast ile atıp yazmaya çalışmak tanımsız davranıştır; STM32''de flash''a doğrudan yazma bus fault üretir.'
+    kotu: |
+      const uint16_t kalibrasyon = 1200U;
+      *(uint16_t *)&kalibrasyon = 1250U;
+    ipucu: 'MISRA C: Rule 11.8 (cast ile const/volatile atılmamalı).'
+  - id: EXP42-C
+    grup: EXP
+    tur: kural
+    baslik: 'Yapılar memcmp ile dolgu baytları da dahil karşılaştırılmamalı.'
+    neden: 'Yapıdaki dolgu baytlarının içeriği belirsizdir. Alanları aynı olan iki yapı memcmp''te farklı çıkabilir.'
+    kotu: |
+      if (memcmp(&eski_ayar, &yeni_ayar, sizeof(ayar_t)) == 0) { ... }
+    iyi: |
+      if ((eski_ayar.mod == yeni_ayar.mod) &&
+          (eski_ayar.hiz == yeni_ayar.hiz)) { ... }
+    ipucu: 'MISRA C: Rule 21.16. Yapı her zaman memset ile sıfırlanıp öyle dolduruluyorsa memcmp pratikte çalışır, ama kopyalama sırasında dolgu baytları korunmayabilir.'
+  - id: EXP43-C
+    grup: EXP
+    tur: kural
+    baslik: 'restrict ile işaretlenmiş işaretçiler kullanılırken tanımsız davranışa yol açılmamalı.'
+    neden: 'restrict, derleyiciye "bu bellek başka işaretçiyle erişilmiyor" sözü verir. Çakışan alanlarla çağrılırsa (ör. memcpy''de kaynak ve hedef üst üste) derleyicinin optimizasyonu yanlış sonuç üretir.'
+    ipucu: 'MISRA C: Rule 8.14 restrict''i yasaklar. Üst üste binen alanlar için memcpy yerine memmove kullanılmalı.'
+  - id: EXP44-C
+    grup: EXP
+    tur: kural
+    baslik: 'sizeof, _Alignof ya da _Generic işlenenindeki yan etkilere güvenilmemeli.'
+    neden: 'sizeof(i++) içindeki i++ genelde hiç çalışmaz. Yazan kişi değişkenin arttığını sanar.'
+    ipucu: 'MISRA C: Rule 13.6.'
+  - id: EXP45-C
+    grup: EXP
+    tur: kural
+    baslik: 'if, while gibi seçim/koşul ifadelerinin içinde atama yapılmamalı.'
+    neden: '"if (x = 0)" yazımı neredeyse her zaman "==" yerine yanlışlıkla "=" yazılmasıdır. Koşul hep yanlış olur ve x de sıfırlanır.'
+    kotu: |
+      if (durum = HAL_OK) {
+          led_yak();
+      }
+    iyi: |
+      if (durum == HAL_OK) {
+          led_yak();
+      }
+    ipucu: 'MISRA C: Rule 13.4. "while ((c = uart_oku()) != EOF)" kalıbı bilinçli bir atamadır; CERT bunu karşılaştırmanın içinde olduğu sürece kabul eder, MISRA ise yine de ayırmayı ister.'
+  - id: EXP46-C
+    grup: EXP
+    tur: kural
+    baslik: 'Mantıksal (doğru/yanlış) anlamdaki işlenenlerle bit düzeyi operatör (&, |) kullanılmamalı.'
+    neden: '"if (a_hazir & b_hazir)" yazıldığında "&&" kastedilmiştir. Değerler 1 ve 2 ise sonuç 0 çıkar; ayrıca kısa devre olmadığı için ikinci taraf her zaman çalışır.'
+    kotu: |
+      if (uart_hazir() & (veri_say > 0U)) { ... }
+    iyi: |
+      if (uart_hazir() && (veri_say > 0U)) { ... }
+    ipucu: 'MISRA C: Rule 10.1. Register bayrak maskeleri (SR & USART_SR_RXNE) bu kurala girmez; onlar zaten bit işlemidir.'
+  - id: EXP47-C
+    grup: EXP
+    tur: kural
+    baslik: 'va_arg, argümanın gerçek tipinden farklı bir tiple çağrılmamalı.'
+    neden: 'Değişken argümanlı fonksiyonda char ve short int''e, float double''a yükseltilir. va_arg(ap, float) ya da yanlış tip istemek yığından yanlış sayıda bayt okur.'
+    ipucu: 'MISRA C: Rule 17.1 <stdarg.h> kullanımını yasaklar. Kendi log/printf sarmalayıcınızda %d ile uint64_t geçmek tipik hatadır.'
+
+  # ---------------------------------------------------------------- INT
+  - id: INT30-C
+    grup: INT
+    tur: kural
+    baslik: 'İşaretsiz tam sayı işlemlerinin beklenmedik şekilde başa sarmadığı (wrap) garanti edilmeli.'
+    neden: 'İşaretsiz sayı taşınca sessizce sıfırdan devam eder. Uzunluk ya da boyut hesabında bu olursa küçük bir değer çıkar, ardından gelen kopyalama tamponu taşırır.'
+    kotu: |
+      uint16_t kalan = toplam_uzunluk - baslik_uzunluk;   /* baslik büyükse çok büyük sayı */
+      memcpy(hedef, kaynak + baslik_uzunluk, kalan);
+    iyi: |
+      if (baslik_uzunluk > toplam_uzunluk) {
+          return HATA_PAKET;
+      }
+      uint16_t kalan = toplam_uzunluk - baslik_uzunluk;
+    ipucu: 'MISRA C: Rule 12.4 (sabit ifadelerde sarma), Dir 4.1. Bilinçli sarma (ör. HAL_GetTick() - baslangic ile geçen süre hesabı) doğru ve beklenen davranıştır; böyle yerler yanlış alarm olarak işaretlenebilir.'
+  - id: INT31-C
+    grup: INT
+    tur: kural
+    baslik: 'Tam sayı dönüşümlerinde veri kaybı ya da işaretin yanlış yorumlanması olmamalı.'
+    neden: 'int32_t -1 değeri uint32_t''ye dönüşünce 4294967295 olur; uint32_t 300 uint8_t''ye dönüşünce 44 olur. Bu değerler boyut ya da indeks olarak kullanılırsa bellek taşar.'
+    kotu: |
+      int32_t okunan = uart_bayt_oku();   /* hata durumunda -1 */
+      uint8_t bayt = okunan;               /* -1 -> 255, hata kayboldu */
+    iyi: |
+      int32_t okunan = uart_bayt_oku();
+      if ((okunan < 0) || (okunan > 255)) {
+          return HATA_UART;
+      }
+      uint8_t bayt = (uint8_t)okunan;
+    ipucu: 'MISRA C: Rule 10.3, 10.4, 10.8. Register değerini bilinçli olarak kırpmak (& 0xFFU ile) dönüşümü açık hale getirir ve kabul edilir.'
+  - id: INT32-C
+    grup: INT
+    tur: kural
+    baslik: 'İşaretli tam sayı işlemlerinde taşma olmadığı garanti edilmeli.'
+    neden: 'İşaretsizden farklı olarak işaretli taşma tanımsız davranıştır. Derleyici taşmanın olmayacağını varsayıp kontrolleri silebilir; "x + 1 > x" gibi bir kontrol her zaman doğru kabul edilir.'
+    kotu: |
+      int16_t ortalama = (a + b) / 2;   /* a+b int16 sınırını aşabilir */
+    iyi: |
+      int16_t ortalama = (int16_t)(((int32_t)a + (int32_t)b) / 2);
+    ipucu: 'MISRA C: Dir 4.1. PID, filtre ve sensör ölçekleme kodunda en sık görülen gerçek hatadır. Ara hesap için daha geniş tip (int32_t/int64_t) kullanmak ya da doyurmalı (saturating) aritmetik yapmak çözümdür.'
+  - id: INT33-C
+    grup: INT
+    tur: kural
+    baslik: 'Bölme ve kalan (%) işlemlerinde bölenin sıfır olmadığı garanti edilmeli.'
+    neden: 'Sıfıra bölme tanımsızdır. Cortex-M''de SCB->CCR DIV_0_TRP açıksa UsageFault, kapalıysa sessizce 0 sonucu çıkar ve hata gizlenir. INT_MIN / -1 de taşar.'
+    kotu: |
+      uint32_t frekans = SystemCoreClock / periyot;
+    iyi: |
+      uint32_t frekans = 0U;
+      if (periyot != 0U) {
+          frekans = SystemCoreClock / periyot;
+      }
+    ipucu: 'MISRA C: Dir 4.1. Bölen sensörden, haberleşmeden ya da kullanıcı ayarından geliyorsa kontrol mutlaka gerekir. Sabit bölende yanlış alarm olmaz.'
+  - id: INT34-C
+    grup: INT
+    tur: kural
+    baslik: 'Bir ifade negatif sayıda ya da tipin bit genişliğine eşit veya daha fazla bit kaydırılmamalı.'
+    neden: '"1U << 32" tanımsızdır; ARM''de sonuç 0, x86''da 1 olabilir. Ayrıca negatif işaretli sayıyı sola kaydırmak da tanımsızdır.'
+    kotu: |
+      uint32_t maske = 1U << kanal;     /* kanal 32 ya da daha büyük olabilir */
+      int16_t y = deger << 4;          /* deger negatifse tanımsız */
+    iyi: |
+      uint32_t maske = 0U;
+      if (kanal < 32U) {
+          maske = 1U << kanal;
+      }
+    ipucu: 'MISRA C: Rule 12.2 (kaydırma miktarı) ve 10.1 (işaretli kaydırma). "1 << 31" de sorunludur çünkü 1 işaretli int''tir; "1U << 31" yazılmalı. GPIO pin maskelerinde sık görülür.'
+  - id: INT35-C
+    grup: INT
+    tur: kural
+    baslik: 'Tam sayıların hesaplarında tipin gerçek değer bitleri (precision) kullanılmalı, sizeof*8 değil.'
+    neden: 'Bazı tiplerde dolgu bitleri vardır; sizeof(x)*8 bit sayısı gerçek değer bitlerinden büyük olabilir. Bu sayıya göre kaydırma yapılırsa INT34-C ihlali oluşur.'
+    ipucu: 'STM32/GCC''de standart tam sayı tiplerinde dolgu biti yoktur, bu yüzden pratikte nadir sorundur; taşınabilir kütüphane yazarken önemlidir.'
+  - id: INT36-C
+    grup: INT
+    tur: kural
+    baslik: 'İşaretçi ile tam sayı arasındaki dönüşümler dikkatle, uygun genişlikte tiple (uintptr_t) yapılmalı.'
+    neden: 'İşaretçiyi kendisinden dar bir tam sayıya koymak adresin üst bitlerini kaybettirir. Rastgele bir tam sayıyı işaretçiye çevirmek hizasız ya da geçersiz adres üretebilir.'
+    ipucu: 'MISRA C: Rule 11.4 ve 11.6. Register erişimi (#define GPIOA ((GPIO_TypeDef *)0x40020000UL)) gömülüde kaçınılmazdır; CMSIS başlıklarındaki bu kullanımlar genelde sapma olarak kabul edilir.'
+
+  # ---------------------------------------------------------------- FLP
+  - id: FLP30-C
+    grup: FLP
+    tur: kural
+    baslik: 'Döngü sayacı olarak kayan noktalı değişken kullanılmamalı.'
+    neden: '0.1 gibi değerler ikilik tabanda tam gösterilemez. Toplandıkça hata birikir; döngü bir eksik ya da bir fazla döner.'
+    kotu: |
+      for (float t = 0.0f; t < 1.0f; t += 0.1f) {
+          dac_yaz(t);
+      }
+    iyi: |
+      for (uint8_t i = 0U; i < 10U; i++) {
+          float t = (float)i * 0.1f;
+          dac_yaz(t);
+      }
+    ipucu: 'MISRA C: Rule 14.1.'
+  - id: FLP32-C
+    grup: FLP
+    tur: kural
+    baslik: 'Matematik fonksiyonlarında tanım ve değer aralığı hataları önlenmeli ya da yakalanmalı.'
+    neden: 'sqrtf(-1.0f) NaN, logf(0.0f) sonsuz döndürür. Bu değerler kontrol döngüsüne girerse PWM çıkışı ya da motor komutu anlamsız hale gelir.'
+    kotu: |
+      float v = sqrtf(enerji);
+    iyi: |
+      float v = (enerji > 0.0f) ? sqrtf(enerji) : 0.0f;
+    ipucu: 'MISRA C: Dir 4.11 (kütüphane fonksiyonu girdilerinin geçerliliği). CMSIS-DSP fonksiyonları (arm_sqrt_f32) negatif girişte hata kodu döndürür; o da kontrol edilmeli.'
+  - id: FLP34-C
+    grup: FLP
+    tur: kural
+    baslik: 'Kayan noktalı sayı başka bir tipe dönüştürülürken değerin yeni tipin aralığında olduğu garanti edilmeli.'
+    neden: 'float 300.0f''ı uint8_t''ye çevirmek ya da negatif float''ı işaretsiz tipe çevirmek tanımsız davranıştır. Cortex-M FPU''da sonuç doyurulmuş değer olur, başka işlemcide farklı.'
+    kotu: |
+      float hedef = pid_hesapla();
+      uint16_t pwm = (uint16_t)hedef;
+    iyi: |
+      float hedef = pid_hesapla();
+      if (hedef < 0.0f)          { hedef = 0.0f; }
+      if (hedef > PWM_MAX_F)     { hedef = PWM_MAX_F; }
+      uint16_t pwm = (uint16_t)hedef;
+    ipucu: 'MISRA C: Rule 10.3 ve 10.5 (temel tip dönüşümleri). NaN da ayrıca kontrol edilmeli: NaN ile yapılan karşılaştırmalar hep yanlış döner.'
+  - id: FLP36-C
+    grup: FLP
+    tur: kural
+    baslik: 'Tam sayı kayan noktalı tipe çevrilirken hassasiyet kaybı olmamalı.'
+    neden: 'float yalnızca 24 bit hassasiyet taşır. 16777217 gibi büyük bir uint32_t float''a çevrilince en yakın gösterilebilir değere yuvarlanır; zaman damgası ya da sayaç değeri bozulur.'
+    ipucu: 'Milisaniye sayacını (HAL_GetTick) float''a çevirmek birkaç saat sonra hassasiyet kaybı yaşatır. Gerekirse double ya da tam sayı aritmetiği kullanın.'
+  - id: FLP37-C
+    grup: FLP
+    tur: kural
+    baslik: 'Kayan noktalı değerler bellek gösterimleriyle (memcmp) karşılaştırılmamalı.'
+    neden: '+0.0 ile -0.0 eşittir ama bitleri farklıdır; iki NaN''ın bitleri aynı olsa bile eşit değildir. memcmp bu durumlarda yanlış sonuç verir.'
+    ipucu: 'MISRA C: Rule 21.16. Float alan içeren yapıları memcmp ile karşılaştırmak da bu kurala takılır.'
+
+  # ---------------------------------------------------------------- ARR
+  - id: ARR30-C
+    grup: ARR
+    tur: kural
+    baslik: 'Dizi sınırları dışına işaretçi ya da indeks oluşturulmamalı ve kullanılmamalı.'
+    neden: 'C dizi sınırını denetlemez. Sınır dışına yazmak yanındaki değişkeni, yığındaki dönüş adresini ya da FreeRTOS görev kontrol bloğunu ezer; hata çok sonra ve alakasız bir yerde ortaya çıkar.'
+    kotu: |
+      uint8_t tampon[16];
+      for (uint8_t i = 0U; i <= 16U; i++) {
+          tampon[i] = 0U;          /* i == 16 sınır dışı */
+      }
+    iyi: |
+      uint8_t tampon[16];
+      for (uint8_t i = 0U; i < sizeof tampon; i++) {
+          tampon[i] = 0U;
+      }
+    ipucu: 'MISRA C: Rule 18.1, Dir 4.14. En tehlikeli hali indeksin UART/CAN paketinden gelmesidir. Dizinin bir sonrasını gösteren işaretçi (son+1) oluşturmak serbesttir, yeter ki okunmasın; araçlar bazen bunu yanlış alarm olarak raporlar.'
+  - id: ARR32-C
+    grup: ARR
+    tur: kural
+    baslik: 'Değişken uzunluklu dizilerin (VLA) boyutu geçerli bir aralıkta olmalı.'
+    neden: 'VLA boyutu sıfır, negatif ya da çok büyük olursa tanımsız davranış oluşur. Büyük VLA görev yığınını sessizce taşırır.'
+    ipucu: 'MISRA C: Rule 18.8 VLA''yı tamamen yasaklar. Gömülü projede sabit boyutlu dizi kullanmak en doğrusudur; görev yığınları zaten küçüktür.'
+  - id: ARR36-C
+    grup: ARR
+    tur: kural
+    baslik: 'Aynı diziyi göstermeyen iki işaretçi birbirinden çıkarılmamalı ya da büyüklük olarak karşılaştırılmamalı.'
+    neden: 'İki farklı nesnenin bellekteki sırası garanti değildir. Aralarındaki fark ya da "<" karşılaştırması anlamsızdır ve optimize edilince farklı sonuç verebilir.'
+    ipucu: 'MISRA C: Rule 18.2 ve 18.3. "p == q" eşitlik karşılaştırması bu kurala girmez.'
+  - id: ARR37-C
+    grup: ARR
+    tur: kural
+    baslik: 'Dizi olmayan bir nesneyi gösteren işaretçiye tam sayı eklenmemeli ya da çıkarılmamalı.'
+    neden: 'Tek bir değişkenin ya da yapının adresine +1 eklemek "sonraki alanı" değil tanımsız bir yeri gösterir. Yapı alanları arasında dolgu olabilir.'
+    ipucu: 'MISRA C: Rule 18.1 ve 18.4. Yapı alanlarını işaretçi aritmetiğiyle gezmek yerine alan adlarıyla erişin.'
+  - id: ARR38-C
+    grup: ARR
+    tur: kural
+    baslik: 'Kütüphane fonksiyonlarına verilen boyut ve işaretçiler geçersiz bellek bölgesi oluşturmamalı.'
+    neden: 'memcpy, memset, strncpy gibi fonksiyonlar verilen boyuta körü körüne güvenir. Boyut hedef tampondan büyükse fonksiyon tamponun dışına yazar.'
+    kotu: |
+      uint8_t hedef[32];
+      memcpy(hedef, rx_paket.veri, rx_paket.uzunluk);
+    iyi: |
+      uint8_t hedef[32];
+      if (rx_paket.uzunluk <= sizeof hedef) {
+          memcpy(hedef, rx_paket.veri, rx_paket.uzunluk);
+      }
+    ipucu: 'MISRA C: Rule 21.17 ve 21.18. HAL_UART_Receive(&huart, buf, len, ...) gibi HAL çağrılarında len''in buf boyutunu aşmaması da aynı mantıkla kontrol edilmeli.'
+  - id: ARR39-C
+    grup: ARR
+    tur: kural
+    baslik: 'İşaretçiye, eleman boyutuyla zaten ölçeklenmiş bir değer eklenmemeli.'
+    neden: 'C işaretçi aritmetiğinde eklenen sayıyı otomatik olarak eleman boyutuyla çarpar. "p + i * sizeof(*p)" yazılırsa adım iki kez ölçeklenir ve dizi dışına çıkılır.'
+    kotu: |
+      uint32_t *p = tablo;
+      uint32_t x = *(p + i * sizeof(uint32_t));
+    iyi: |
+      uint32_t *p = tablo;
+      uint32_t x = *(p + i);     /* ya da tablo[i] */
+    ipucu: 'MISRA C: Rule 18.4. Bayt düzeyinde adres hesabı gerekiyorsa işaretçiyi önce uint8_t*''a çevirmek gerekir.'
+
+  # ---------------------------------------------------------------- STR
+  - id: STR30-C
+    grup: STR
+    tur: kural
+    baslik: 'Dizgi sabitleri (string literal) değiştirilmeye çalışılmamalı.'
+    neden: 'Dizgi sabitleri genelde flash''ta (.rodata) durur. char* ile alıp üzerine yazmak tanımsız davranıştır; STM32''de hard fault, başka platformda sessiz bozulma olur.'
+    kotu: |
+      char *mesaj = "HATA";
+      mesaj[0] = 'h';
+    iyi: |
+      char mesaj[] = "HATA";     /* RAM'de kopya */
+      mesaj[0] = 'h';
+    ipucu: 'MISRA C: Rule 7.4 (dizgi sabiti yalnızca const char* değişkene atanmalı).'
+  - id: STR31-C
+    grup: STR
+    tur: kural
+    baslik: 'Dizgi için ayrılan alan, karakterlerin hepsine ve sondaki ''\0'' sonlandırıcısına yetecek büyüklükte olmalı.'
+    neden: 'strcpy, sprintf, strcat hedefin boyutunu bilmez. Sonlandırıcı için bir bayt unutulursa bile komşu değişken ezilir; uzun bir giriş yığını taşırır.'
+    kotu: |
+      char ad[8];
+      strcpy(ad, gelen_ad);            /* gelen_ad 8+ karakter olabilir */
+      sprintf(satir, "T=%d", sicaklik);
+    iyi: |
+      char ad[8];
+      (void)snprintf(ad, sizeof ad, "%s", gelen_ad);
+      (void)snprintf(satir, sizeof satir, "T=%d", sicaklik);
+    ipucu: 'MISRA C: Rule 21.17. Gömülüde en sık görülen hali sprintf ile log satırı hazırlamaktır; snprintf + sizeof kalıbı kuralı karşılar. Kesilen çıktı için snprintf dönüş değeri kontrol edilebilir.'
+  - id: STR32-C
+    grup: STR
+    tur: kural
+    baslik: '''\0'' ile sonlanmamış bir karakter dizisi, dizgi bekleyen kütüphane fonksiyonuna verilmemeli.'
+    neden: 'strlen, strcmp, printf("%s") sonlandırıcıyı bulana kadar okur. UART''tan gelen ham tampon sonlandırılmamışsa fonksiyon belleğin ilerisine taşar.'
+    kotu: |
+      uint8_t rx[32];
+      HAL_UART_Receive(&huart2, rx, sizeof rx, 100);
+      if (strcmp((char *)rx, "RESET") == 0) { ... }
+    iyi: |
+      char rx[33];
+      HAL_UART_Receive(&huart2, (uint8_t *)rx, 32, 100);
+      rx[32] = '\0';
+      if (strcmp(rx, "RESET") == 0) { ... }
+    ipucu: 'MISRA C: Rule 21.17. strncpy kaynak uzunsa hedefi sonlandırmaz; strncpy sonrası son baytı elle ''\0'' yapmak gerekir.'
+  - id: STR34-C
+    grup: STR
+    tur: kural
+    baslik: 'Karakterler daha geniş bir tam sayıya dönüştürülmeden önce unsigned char''a çevrilmeli.'
+    neden: 'ARM GCC''de char işaretsizdir, x86''da işaretli. İşaretli platformda 0xFF baytı int''e -1 olarak geçer ve tablo indeksi olarak kullanılınca dizinin öncesine erişilir.'
+    kotu: |
+      char c = rx[i];
+      sayac[c]++;            /* c negatif olabilir */
+    iyi: |
+      unsigned char c = (unsigned char)rx[i];
+      sayac[c]++;
+    ipucu: 'MISRA C: Rule 10.x (temel tip modeli). STM32''de sorun görünmeyebilir ama aynı kod PC tarafındaki test ortamında farklı davranır.'
+  - id: STR37-C
+    grup: STR
+    tur: kural
+    baslik: 'isdigit, toupper gibi karakter fonksiyonlarına verilen değer unsigned char ile gösterilebilir olmalı (ya da EOF).'
+    neden: '<ctype.h> fonksiyonları genelde tablo ile çalışır. Negatif bir char verilirse tablo dışı okunur.'
+    ipucu: 'MISRA C: Rule 21.13. isdigit((unsigned char)c) kalıbı yeterlidir.'
+  - id: STR38-C
+    grup: STR
+    tur: kural
+    baslik: 'Dar (char) ve geniş (wchar_t) dizgiler ve bunlara ait fonksiyonlar karıştırılmamalı.'
+    neden: 'strlen''e wchar_t dizgi vermek ilk sıfır baytta durur; wcslen''e char dizgi vermek dizinin dışına okur. Boyut hesapları yanlış çıkar.'
+    ipucu: 'Gömülü projelerde wchar_t neredeyse hiç kullanılmaz; bu kural pratikte nadiren tetiklenir.'
+
+  # ---------------------------------------------------------------- MEM
+  - id: MEM30-C
+    grup: MEM
+    tur: kural
+    baslik: 'Boşaltılmış (free edilmiş) belleğe erişilmemeli.'
+    neden: 'free''den sonra o bellek başka bir ayırmaya verilebilir. Eski işaretçiyle yazmak başka bir görevin verisini bozar; hata rastgele zamanlarda ortaya çıkar.'
+    kotu: |
+      vPortFree(paket);
+      log_yaz(paket->id);
+    iyi: |
+      log_yaz(paket->id);
+      vPortFree(paket);
+      paket = NULL;
+    ipucu: 'MISRA C: Dir 4.12 ve Rule 21.3 dinamik belleği yasaklar. FreeRTOS''ta silinen görevin ya da kuyruğun handle''ını kullanmaya devam etmek de aynı türden hatadır.'
+  - id: MEM31-C
+    grup: MEM
+    tur: kural
+    baslik: 'Dinamik olarak ayrılan bellek artık gerekmediğinde boşaltılmalı.'
+    neden: 'Boşaltılmayan bellek (sızıntı) her çağrıda heap''i biraz daha tüketir. Cihaz günlerce çalıştıktan sonra ayırma başarısız olur ve sistem kilitlenir.'
+    kotu: |
+      uint8_t *buf = pvPortMalloc(64);
+      if (paket_al(buf) != 0) {
+          return HATA;           /* buf sızdı */
+      }
+      vPortFree(buf);
+    iyi: |
+      uint8_t *buf = pvPortMalloc(64);
+      int durum = paket_al(buf);
+      vPortFree(buf);
+      if (durum != 0) {
+          return HATA;
+      }
+    ipucu: 'MISRA C: Rule 22.1. Gömülüde en temiz çözüm başlangıçta bir kez ayırıp hiç bırakmamak ya da statik ayırmaktır (xTaskCreateStatic, xQueueCreateStatic). xPortGetMinimumEverFreeHeapSize() sızıntıyı izlemek için kullanılabilir.'
+  - id: MEM33-C
+    grup: MEM
+    tur: kural
+    baslik: 'Esnek dizi üyesi içeren yapılar dinamik olarak ayrılmalı ve memcpy ile kopyalanmalı.'
+    neden: 'Esnek dizi üyeli yapı yığında tanımlanırsa dizi için yer ayrılmaz. "a = b" ataması da yalnızca sabit kısmı kopyalar, dizi verisi kaybolur.'
+    ipucu: 'MISRA C: Rule 18.7 esnek dizi üyesini yasaklar; bu yüzden MISRA uyumlu kodda bu kural kendiliğinden sağlanır.'
+  - id: MEM34-C
+    grup: MEM
+    tur: kural
+    baslik: 'Yalnızca dinamik olarak ayrılmış bellek free edilmeli.'
+    neden: 'Yığındaki ya da statik bir diziyi free''ye vermek heap yöneticisinin iç yapısını bozar. Hata hemen değil, sonraki malloc çağrısında ortaya çıkar.'
+    kotu: |
+      static uint8_t tampon[64];
+      uint8_t *p = (kucuk_mu) ? tampon : pvPortMalloc(256);
+      /* ... */
+      vPortFree(p);             /* p tampon olabilir */
+    iyi: |
+      if (p != tampon) {
+          vPortFree(p);
+      }
+    ipucu: 'MISRA C: Rule 22.2. pvPortMalloc ile ayrılanı free() ile, malloc ile ayrılanı vPortFree() ile bırakmak da (farklı heap yöneticileri) aynı türden bir hatadır.'
+  - id: MEM35-C
+    grup: MEM
+    tur: kural
+    baslik: 'Bir nesne için yeterli büyüklükte bellek ayrılmalı.'
+    neden: 'sizeof yanlış tipe uygulanırsa (ör. yapının kendisi yerine işaretçinin boyutu) ya da çarpım taşarsa küçük bir alan ayrılır, ardından yapılan yazmalar heap''i bozar.'
+    kotu: |
+      olcum_t *dizi = pvPortMalloc(adet * sizeof(olcum_t *));
+    iyi: |
+      olcum_t *dizi = pvPortMalloc(adet * sizeof *dizi);
+    ipucu: 'adet dış kaynaktan geliyorsa çarpımın taşmadığı (INT30-C) da kontrol edilmeli. "sizeof *p" kalıbı tip değişse bile doğru kalır.'
+  - id: MEM36-C
+    grup: MEM
+    tur: kural
+    baslik: 'Özel hizalamayla (aligned_alloc) ayrılmış belleğin hizası realloc ile değiştirilmemeli.'
+    neden: 'realloc yeni bloğun hizalamasını korumayı garanti etmez. DMA ya da cache satırı hizası gereken tampon realloc sonrası hizasız kalabilir.'
+    ipucu: 'STM32H7/F7''de D-cache ile DMA kullanırken 32 bayt hizalı tampon gerekir; bu tamponlar statik ve __attribute__((aligned(32))) ile tanımlanmalı, realloc edilmemeli.'
+
+  # ---------------------------------------------------------------- FIO
+  - id: FIO30-C
+    grup: FIO
+    tur: kural
+    baslik: 'Kullanıcıdan ya da dış kaynaktan gelen veri biçim dizgisi (format string) olarak kullanılmamalı.'
+    neden: 'printf(gelen) yazılırsa gelen veri içindeki %x, %n gibi ifadeler yığından okuma ya da belleğe yazma yaptırır. Saldırgan bunu bellek içeriğini sızdırmak için kullanabilir.'
+    kotu: |
+      printf(rx_satir);
+    iyi: |
+      printf("%s", rx_satir);
+    ipucu: 'MISRA C: Rule 21.6 stdio''yu yasaklar ama log altyapısı varsa aynı kural kendi log_printf fonksiyonunuz için de geçerlidir. GCC''de -Wformat-security uyarısı bunu yakalar.'
+  - id: FIO32-C
+    grup: FIO
+    tur: kural
+    baslik: 'Yalnızca dosyalara uygun işlemler, cihaz dosyaları (ör. /dev/...) üzerinde yapılmamalı.'
+    neden: 'Kullanıcının verdiği dosya adı aslında bir cihaz ya da FIFO olabilir. Açmak programı bloklayabilir ya da cihazda beklenmedik etki yaratabilir.'
+    ipucu: 'İşletim sistemi olmayan STM32 projesinde geçerli değildir; Linux tabanlı gömülü sistemlerde önemlidir.'
+  - id: FIO34-C
+    grup: FIO
+    tur: kural
+    baslik: 'Dosyadan okunan karakter ile EOF değeri birbirinden ayırt edilebilmeli.'
+    neden: 'getc int döndürür. Sonuç char''a konursa 0xFF baytı EOF (-1) ile karışır; okuma erken biter ya da hiç bitmez.'
+    kotu: |
+      char c;
+      while ((c = getchar()) != EOF) { ... }
+    iyi: |
+      int c;
+      while ((c = getchar()) != EOF) { ... }
+    ipucu: 'MISRA C: Rule 22.7. Kendi UART okuma fonksiyonunuz "veri yok" için -1 döndürüyorsa aynı tuzak orada da vardır.'
+  - id: FIO37-C
+    grup: FIO
+    tur: kural
+    baslik: 'fgets başarılı döndüğünde okunan dizginin boş olmadığı varsayılmamalı.'
+    neden: 'Girdinin ilk baytı ''\0'' olabilir. "buf[strlen(buf) - 1]" ile satır sonunu silmeye çalışmak bu durumda buf[-1]''e yazar.'
+  - id: FIO38-C
+    grup: FIO
+    tur: kural
+    baslik: 'FILE nesnesinin kopyası çıkarılıp kullanılmamalı.'
+    neden: 'FILE yapısı kütüphanenin iç durumunu tutar ve adresi önemlidir. Kopyası üzerinden işlem yapmak tanımsız davranıştır.'
+    ipucu: 'MISRA C: Rule 22.5. Her zaman FILE* işaretçisi taşınmalı.'
+  - id: FIO39-C
+    grup: FIO
+    tur: kural
+    baslik: 'Aynı akışta okuma ve yazma arasında fflush ya da konumlandırma (fseek) çağrısı yapılmalı.'
+    neden: 'Akış tamponu okuma ve yazma için ortaktır. Arada temizleme yapılmazsa okunan veri bayat olur ya da yazılan veri kaybolur.'
+    ipucu: 'MISRA C: Rule 21.6 stdio''yu yasakladığı için çıplak metal projede nadiren görülür.'
+  - id: FIO40-C
+    grup: FIO
+    tur: kural
+    baslik: 'fgets başarısız olduğunda hedef dizgi sıfırlanmalı.'
+    neden: 'fgets hata verdiğinde tamponun içeriği belirsizdir. Kontrol etmeden kullanılırsa sonlandırılmamış ya da eski veri işlenir.'
+  - id: FIO41-C
+    grup: FIO
+    tur: kural
+    baslik: 'getc, putc gibi fonksiyonlara yan etkili akış argümanı verilmemeli.'
+    neden: 'Bu fonksiyonlar makro olarak yazılmış olabilir ve akış argümanını birden fazla kez değerlendirebilir. getc(dosya_ac()) dosyayı iki kez açabilir.'
+    ipucu: 'PRE31-C''nin standart kütüphanedeki özel halidir.'
+  - id: FIO42-C
+    grup: FIO
+    tur: kural
+    baslik: 'Açılan dosyalar artık gerekmediğinde kapatılmalı.'
+    neden: 'Kapatılmayan dosya tutamakları sınırlı sayıdadır ve tükenir. Tamponda kalan veri de diske yazılmadan kaybolabilir.'
+    ipucu: 'MISRA C: Rule 22.1. FatFs ile SD kart kullanılıyorsa f_close/f_sync çağrılmadan güç kesilirse dosya sistemi bozulabilir.'
+  - id: FIO44-C
+    grup: FIO
+    tur: kural
+    baslik: 'fsetpos''a yalnızca fgetpos''tan alınmış konum değerleri verilmeli.'
+    neden: 'fpos_t''nin içi kütüphaneye özeldir; elle doldurulmuş bir değer anlamsızdır ve tanımsız davranışa yol açar.'
+  - id: FIO45-C
+    grup: FIO
+    tur: kural
+    baslik: 'Dosyalara erişirken denetim ile kullanım arasındaki yarış (TOCTOU) önlenmeli.'
+    neden: 'Önce dosyanın varlığını kontrol edip sonra açmak arasında başka bir işlem dosyayı değiştirebilir. Saldırgan bunu yanlış dosyaya yazdırmak için kullanabilir.'
+    ipucu: 'İşletim sistemli (Linux) gömülü sistemlerde geçerlidir; çıplak metalde genelde ilgisizdir.'
+  - id: FIO46-C
+    grup: FIO
+    tur: kural
+    baslik: 'Kapatılmış bir dosyaya erişilmemeli.'
+    neden: 'fclose sonrası FILE* geçersizdir; kullanılması boşaltılmış belleğe erişim (MEM30-C) gibi tanımsız davranıştır.'
+    ipucu: 'MISRA C: Rule 22.6.'
+  - id: FIO47-C
+    grup: FIO
+    tur: kural
+    baslik: 'Biçim dizgileri geçerli olmalı; dönüşüm belirteçleri argüman tipleriyle uyuşmalı.'
+    neden: '%d ile uint32_t, %u ile int64_t ya da %s ile tam sayı vermek yığından yanlış veri okutur. Argüman sayısı eksikse çöp değer, %s ise çökme olur.'
+    kotu: |
+      uint32_t tick = HAL_GetTick();
+      printf("t=%d ms\n", tick);
+      printf("id=%lu\n", can_id);   /* can_id uint16_t */
+    iyi: |
+      printf("t=%" PRIu32 " ms\n", tick);
+      printf("id=%u\n", (unsigned)can_id);
+    ipucu: 'GCC -Wformat bunu yakalar; kendi log fonksiyonunuza __attribute__((format(printf, 1, 2))) eklerseniz onun için de denetim yapılır. ARM GCC''de uint32_t "unsigned long" olduğu için %u ile yazdırmak uyarı verir; <inttypes.h> makroları taşınabilir çözümdür.'
+
+  # ---------------------------------------------------------------- ENV
+  - id: ENV30-C
+    grup: ENV
+    tur: kural
+    baslik: 'getenv, setlocale, strerror gibi fonksiyonların döndürdüğü işaretçinin gösterdiği veri değiştirilmemeli.'
+    neden: 'Bu fonksiyonlar kütüphanenin iç tamponunu döndürür. Üzerine yazmak kütüphanenin durumunu bozar.'
+    ipucu: 'MISRA C: Rule 21.19 (dönen işaretçi yalnızca const olarak kullanılmalı).'
+  - id: ENV31-C
+    grup: ENV
+    tur: kural
+    baslik: 'Ortam değişkenlerini değiştiren bir işlemden sonra eski ortam işaretçisine (envp) güvenilmemeli.'
+    neden: 'setenv gibi bir çağrı ortam dizisini yeniden ayırabilir; main''e gelen envp artık eski belleği gösterir.'
+    ipucu: 'İşletim sistemi olmayan mikrodenetleyicide geçerli değildir.'
+  - id: ENV32-C
+    grup: ENV
+    tur: kural
+    baslik: 'atexit ile kaydedilen çıkış işleyicileri normal şekilde (return ile) dönmeli.'
+    neden: 'Çıkış işleyicisinin içinde exit ya da longjmp çağırmak tanımsız davranıştır; diğer temizlik işleyicileri çalışmaz.'
+    ipucu: 'Çıplak metal firmware''de main hiç dönmediği için genelde ilgisizdir.'
+  - id: ENV33-C
+    grup: ENV
+    tur: kural
+    baslik: 'system() fonksiyonu çağrılmamalı.'
+    neden: 'system() bir kabuk (shell) başlatır. Komuta dış veri karışırsa saldırgan istediği komutu çalıştırabilir; ayrıca PATH ve ortam değişkenlerine bağımlıdır.'
+    ipucu: 'MISRA C: Rule 21.8. Linux tabanlı ağ geçitlerinde ve test araçlarında görülür; STM32 firmware''inde bulunmaz.'
+  - id: ENV34-C
+    grup: ENV
+    tur: kural
+    baslik: 'asctime, strerror, getenv gibi fonksiyonların döndürdüğü işaretçi sonraki bir çağrıdan sonra saklanıp kullanılmamalı.'
+    neden: 'Bu fonksiyonlar her çağrıda aynı statik tamponu kullanır. İkinci çağrı birincinin sonucunu ezer; saklanan işaretçi artık başka veriyi gösterir.'
+    ipucu: 'MISRA C: Rule 21.20. Sonuç daha sonra lazımsa kendi tamponunuza kopyalayın.'
+
+  # ---------------------------------------------------------------- SIG
+  - id: SIG30-C
+    grup: SIG
+    tur: kural
+    baslik: 'Sinyal işleyicilerinde yalnızca asenkron-güvenli fonksiyonlar çağrılmalı.'
+    neden: 'Sinyal, programın herhangi bir anında gelir. İşleyicide printf ya da malloc çağırmak, ana akışta yarıda kalmış aynı fonksiyonun iç durumunu bozar.'
+    ipucu: 'MISRA C: Rule 21.5 <signal.h>''ı yasaklar. Çıplak metalde aynı mantık kesme servis rutinlerine (ISR) uygulanır: ISR içinde printf, malloc, HAL_Delay ya da "FromISR" eki olmayan FreeRTOS API''si çağrılmamalı.'
+  - id: SIG31-C
+    grup: SIG
+    tur: kural
+    baslik: 'Sinyal işleyicilerinde paylaşılan nesnelere (volatile sig_atomic_t ya da kilitsiz atomik dışındakiler) erişilmemeli.'
+    neden: 'İşleyici ana akışın yarıda bıraktığı bir yapıyı okursa yarım güncellenmiş veri görür; yazarsa ana akışın verisini bozar.'
+    ipucu: 'ISR ile görev arasında paylaşılan değişkenler için gömülü karşılığı: volatile tanımla, birden çok kelimelik veride kesmeleri kısaca kapat (taskENTER_CRITICAL) ya da kuyruk kullan.'
+  - id: SIG34-C
+    grup: SIG
+    tur: kural
+    baslik: 'Kesilebilir sinyal işleyicilerinin içinden signal() çağrılmamalı.'
+    neden: 'Bazı sistemlerde işleyici çalışırken varsayılan davranış geri yüklenir; işleyicinin içinde yeniden signal() çağırmak araya giren ikinci sinyal için yarış oluşturur.'
+    ipucu: 'POSIX sistemlerde sigaction kullanmak sorunu kökten çözer. Mikrodenetleyicide ilgisizdir.'
+  - id: SIG35-C
+    grup: SIG
+    tur: kural
+    baslik: 'Hesaplama hatası sinyalinin (SIGFPE, SIGSEGV gibi) işleyicisinden normal şekilde dönülmemeli.'
+    neden: 'Hatayı üreten komut, dönüşte yeniden çalışır ve aynı hata sonsuza dek tekrarlanır ya da program tanımsız durumda devam eder.'
+    ipucu: 'Gömülü karşılığı HardFault/UsageFault işleyicisidir: hatayı kaydedip sistemi sıfırlamak (NVIC_SystemReset) beklenen davranıştır, kaldığı yerden devam etmek değil.'
+
+  # ---------------------------------------------------------------- ERR
+  - id: ERR30-C
+    grup: ERR
+    tur: kural
+    baslik: 'errno, onu ayarlayan bir kütüphane çağrısından önce sıfırlanmalı ve yalnızca fonksiyon hata bildirdiğinde okunmalı.'
+    neden: 'errno başarılı çağrılarda temizlenmez. Önceki bir hatadan kalan değer okunursa var olmayan bir hata işlenir, gerçek hata kaçırılır.'
+    kotu: |
+      long v = strtol(metin, &son, 10);
+      if (errno == ERANGE) { ... }   /* errno önceden sıfırlanmadı */
+    iyi: |
+      errno = 0;
+      long v = strtol(metin, &son, 10);
+      if (errno == ERANGE) { ... }
+    ipucu: 'MISRA C: Rule 22.8, 22.9 ve 22.10. Newlib''de errno, FreeRTOS ile birlikte görev başına ayrı tutulmazsa (configUSE_NEWLIB_REENTRANT) görevler birbirinin errno''sunu bozar.'
+  - id: ERR32-C
+    grup: ERR
+    tur: kural
+    baslik: 'errno''nun değerinin belirsiz olduğu durumlara (ör. sinyal işleyicisinden sonra) güvenilmemeli.'
+    neden: 'Bazı fonksiyonlar (signal gibi) hata durumunda errno''yu güvenilir biçimde ayarlamaz ya da işleyici içinde değişebilir. Bu değere göre karar vermek rastgele davranış üretir.'
+  - id: ERR33-C
+    grup: ERR
+    tur: kural
+    baslik: 'Standart kütüphane fonksiyonlarının hata dönüşleri tespit edilip işlenmeli.'
+    neden: 'malloc NULL, fopen NULL, snprintf negatif, fwrite eksik sayı döndürebilir. Kontrol edilmezse program hatalı durumda devam eder ve hata başka bir yerde çökme olarak görünür.'
+    kotu: |
+      char *satir = malloc(80);
+      strcpy(satir, "baslangic");
+    iyi: |
+      char *satir = malloc(80);
+      if (satir == NULL) {
+          hata_bildir(HATA_BELLEK);
+          return;
+      }
+      strcpy(satir, "baslangic");
+    ipucu: 'MISRA C: Dir 4.7 ve Rule 17.7. Aynı mantık HAL fonksiyonları (HAL_StatusTypeDef) ve FreeRTOS çağrıları (xQueueSend''in pdFAIL dönüşü) için de geçerlidir, ama CERT kuralı yalnızca standart kütüphaneyi kapsar. Sonucu bilinçli olarak yok saymak için (void) cast kullanılır.'
+  - id: ERR34-C
+    grup: ERR
+    tur: kural
+    baslik: 'Dizgiden sayıya dönüştürürken hatalar tespit edilmeli.'
+    neden: 'atoi("12x") 12, atoi("abc") 0 döndürür ve hata bildirmez. Seri porttan gelen bozuk bir komut geçerli bir parametre gibi uygulanır.'
+    kotu: |
+      uint16_t hiz = (uint16_t)atoi(arg);
+    iyi: |
+      char *son;
+      errno = 0;
+      long v = strtol(arg, &son, 10);
+      if ((errno != 0) || (son == arg) || (*son != '\0') ||
+          (v < 0) || (v > HIZ_MAX)) {
+          return HATA_PARAMETRE;
+      }
+      uint16_t hiz = (uint16_t)v;
+    ipucu: 'MISRA C: Rule 21.7 atoi/atof/atol''ü yasaklar. strtol/strtoul kullanılmalı ve sonu, aralığı kontrol edilmeli.'
+
+  # ---------------------------------------------------------------- CON
+  - id: CON30-C
+    grup: CON
+    tur: kural
+    baslik: 'İş parçacığına özel depolama (tss_create ile ayrılan) iş bittiğinde temizlenmeli.'
+    neden: 'İş parçacığı sonlanırken kendi özel verisini bırakmazsa bellek sızıntısı oluşur.'
+    ipucu: 'C11 thread API''sine özgüdür. FreeRTOS karşılığı görev yerel depolama işaretçileridir (vTaskSetThreadLocalStoragePointer); görev silinmeden önce gösterdikleri bellek bırakılmalı.'
+  - id: CON31-C
+    grup: CON
+    tur: kural
+    baslik: 'Kilitli durumdaki bir mutex yok edilmemeli.'
+    neden: 'Başka bir iş parçacığı mutex''i tutarken ya da beklerken mutex silinirse bekleyen taraf geçersiz bir nesne üzerinde kalır; tanımsız davranış oluşur.'
+    ipucu: 'FreeRTOS''ta vSemaphoreDelete, başka görev o mutex''i beklerken çağrılmamalı.'
+  - id: CON32-C
+    grup: CON
+    tur: kural
+    baslik: 'Birden çok iş parçacığından erişilen bit alanlarında (bit-field) veri yarışı önlenmeli.'
+    neden: 'Aynı bayttaki iki bit alanı ayrı değişken gibi görünür ama derleyici ikisini birlikte okuyup yazar. Bir görev bayrak A''yı, diğeri bayrak B''yi değiştirince değişikliklerden biri kaybolur.'
+    kotu: |
+      struct { uint8_t uart_hazir : 1; uint8_t can_hazir : 1; } bayrak;
+      /* ISR: */  bayrak.uart_hazir = 1;
+      /* görev: */ bayrak.can_hazir = 0;
+    iyi: |
+      volatile uint8_t uart_hazir;
+      volatile uint8_t can_hazir;
+    ipucu: 'ISR ile ana döngü arasında paylaşılan bayraklar için en sık görülen gerçek yarış kaynaklarından biridir. Ayrı değişken ya da kritik bölge kullanın.'
+  - id: CON33-C
+    grup: CON
+    tur: kural
+    baslik: 'Kütüphane fonksiyonları kullanılırken yarış koşullarından kaçınılmalı (yeniden girilemez fonksiyonlar).'
+    neden: 'strtok, rand, localtime, strerror gibi fonksiyonlar iç statik durum tutar. İki görev aynı anda çağırırsa birbirinin sonucunu bozar.'
+    ipucu: 'Newlib ile FreeRTOS kullanılırken configUSE_NEWLIB_REENTRANT ayarı ve strtok_r gibi yeniden girilebilir sürümler tercih edilmeli. printf de birden çok görevden çağrılınca çıktılar birbirine karışır.'
+  - id: CON34-C
+    grup: CON
+    tur: kural
+    baslik: 'İş parçacıkları arasında paylaşılan nesneler uygun saklama süresiyle tanımlanmalı.'
+    neden: 'Bir görevin yerel değişkeninin adresi başka göreve verilip ilk görev o fonksiyondan çıkarsa ikinci görev geçersiz belleğe erişir.'
+    ipucu: 'FreeRTOS''ta xTaskCreate''e pvParameters olarak yerel değişken adresi vermek tipik örnektir; görev başlamadan önce yerel değişken yok olabilir. Statik ya da global nesne kullanın.'
+  - id: CON35-C
+    grup: CON
+    tur: kural
+    baslik: 'Birden çok kilit alınırken önceden belirlenmiş sabit bir sıra izlenerek kilitlenme (deadlock) önlenmeli.'
+    neden: 'Görev 1 önce A sonra B''yi, görev 2 önce B sonra A''yı alırsa ikisi de birbirini sonsuza kadar bekler; sistem donar ve watchdog resetler.'
+    kotu: |
+      /* Görev 1 */ xSemaphoreTake(spi_mtx, portMAX_DELAY); xSemaphoreTake(i2c_mtx, portMAX_DELAY);
+      /* Görev 2 */ xSemaphoreTake(i2c_mtx, portMAX_DELAY); xSemaphoreTake(spi_mtx, portMAX_DELAY);
+    iyi: |
+      /* Her iki görevde de aynı sıra: önce spi_mtx, sonra i2c_mtx */
+      xSemaphoreTake(spi_mtx, portMAX_DELAY);
+      xSemaphoreTake(i2c_mtx, portMAX_DELAY);
+    ipucu: 'portMAX_DELAY yerine sınırlı bekleme süresi vermek kilitlenmeyi tespit etmeyi kolaylaştırır.'
+  - id: CON36-C
+    grup: CON
+    tur: kural
+    baslik: 'Sahte uyanma (spurious wakeup) yaşayabilecek bekleme fonksiyonları bir döngü içinde çağrılmalı.'
+    neden: 'cnd_wait koşul sağlanmadan da dönebilir. Döngü içinde koşul yeniden kontrol edilmezse iş parçacığı veri hazır olmadan devam eder.'
+    ipucu: 'C11 koşul değişkenlerine özgüdür. FreeRTOS''ta zaman aşımıyla dönen xQueueReceive/ulTaskNotifyTake dönüş değeri de benzer şekilde kontrol edilmeli.'
+  - id: CON37-C
+    grup: CON
+    tur: kural
+    baslik: 'Çok iş parçacıklı bir programda signal() çağrılmamalı.'
+    neden: 'Standart, çok iş parçacıklı programda signal() davranışını tanımlamaz; sinyalin hangi iş parçacığına gideceği belirsizdir.'
+    ipucu: 'Mikrodenetleyicide ilgisizdir; Linux üzerinde çalışan gömülü uygulamalar için geçerlidir.'
+  - id: CON38-C
+    grup: CON
+    tur: kural
+    baslik: 'Koşul değişkenleri kullanılırken iş parçacığı güvenliği ve ilerleyebilirlik (liveness) korunmalı.'
+    neden: 'Birden çok iş parçacığı farklı koşullar için aynı koşul değişkenini bekliyorsa cnd_signal yanlış olanı uyandırabilir; doğru iş parçacığı hiç uyanmaz.'
+    ipucu: 'Birden çok bekleyici varsa cnd_broadcast ya da her koşul için ayrı koşul değişkeni kullanılmalı.'
+  - id: CON39-C
+    grup: CON
+    tur: kural
+    baslik: 'Daha önce birleştirilmiş (join) ya da ayrılmış (detach) bir iş parçacığı yeniden join/detach edilmemeli.'
+    neden: 'İş parçacığı tutamağı ilk join/detach''ten sonra geçersizdir; ikinci çağrı tanımsız davranıştır.'
+    ipucu: 'FreeRTOS karşılığı: silinmiş bir görevin handle''ı ile vTaskDelete ya da vTaskSuspend çağırmak.'
+  - id: CON40-C
+    grup: CON
+    tur: kural
+    baslik: 'Atomik bir değişkene aynı ifadede iki kez başvurulmamalı.'
+    neden: 'Her erişim tek başına atomiktir ama ikisinin arasında başka bir iş parçacığı değeri değiştirebilir. "x = x + 1" atomik bir artırma değildir.'
+    ipucu: 'atomic_fetch_add gibi tek adımlı işlemler kullanılmalı. Cortex-M0''da C11 atomikleri kilitsiz olmayabilir; kesme kapatma gerekir.'
+  - id: CON41-C
+    grup: CON
+    tur: kural
+    baslik: 'Sahte yere başarısız olabilecek fonksiyonlar (ör. atomic_compare_exchange_weak) bir döngü içinde çağrılmalı.'
+    neden: 'Zayıf karşılaştır-değiştir işlemi değer eşit olsa bile başarısız dönebilir. Tek seferlik çağrı güncellemenin kaybolmasına yol açar.'
+    ipucu: 'Cortex-M3 ve üstünde LDREX/STREX ile yazılan kilitsiz kodda aynı durum vardır: STREX başarısız olursa yeniden denenmeli.'
+  - id: CON43-C
+    grup: CON
+    tur: kural
+    baslik: 'Çok iş parçacıklı kodda veri yarışına izin verilmemeli.'
+    neden: 'İki görev (ya da görev ile ISR) aynı değişkene korumasız erişir ve en az biri yazarsa sonuç zamanlamaya bağlı olur. "sayac++" oku-değiştir-yaz üç adımdır; araya kesme girince artış kaybolur.'
+    kotu: |
+      volatile uint32_t paket_say;
+      void USART2_IRQHandler(void) { paket_say++; }
+      void gorev(void *p) { for (;;) { paket_say = 0; } }
+    iyi: |
+      void gorev(void *p)
+      {
+          for (;;) {
+              taskENTER_CRITICAL();
+              uint32_t n = paket_say;
+              paket_say = 0U;
+              taskEXIT_CRITICAL();
+              istatistik_yaz(n);
+          }
+      }
+    ipucu: 'volatile tek başına yarışı önlemez, yalnızca derleyicinin okumayı önbelleğe almasını engeller (bkz. CON02-C). Hizalı 32 bit tek okuma/yazma Cortex-M''de atomiktir; araçlar bu durumu bazen yanlış alarm olarak raporlar.'
+
+  # ---------------------------------------------------------------- MSC
+  - id: MSC30-C
+    grup: MSC
+    tur: kural
+    baslik: 'Güvenlik gerektiren rastgele sayı üretimi için rand() kullanılmamalı.'
+    neden: 'rand() kısa periyotlu ve tahmin edilebilir bir üreteçtir. Oturum anahtarı, nonce ya da kimlik doğrulama değeri rand() ile üretilirse saldırgan bunu tahmin edebilir.'
+    kotu: |
+      uint32_t nonce = (uint32_t)rand();
+    iyi: |
+      uint32_t nonce;
+      if (HAL_RNG_GenerateRandomNumber(&hrng, &nonce) != HAL_OK) {
+          return HATA_RNG;
+      }
+    ipucu: 'STM32F4/F7/H7/L4 serilerinin çoğunda donanım RNG birimi vardır. Güvenlikle ilgisiz kullanımlarda (ör. LED efekti, test verisi) rand() yanlış alarm sayılabilir.'
+  - id: MSC32-C
+    grup: MSC
+    tur: kural
+    baslik: 'Sözde rastgele sayı üreteçleri düzgün (her açılışta farklı) bir tohumla başlatılmalı.'
+    neden: 'srand hiç çağrılmazsa ya da hep aynı değerle çağrılırsa her açılışta aynı sayı dizisi üretilir. Birden çok cihaz aynı "rastgele" değerleri kullanır.'
+    ipucu: 'Gömülüde srand(HAL_GetTick()) açılışta hep aynı tick''e denk gelebilir; tohum için donanım RNG, benzersiz cihaz kimliği (UID) ya da bağlanmamış ADC gürültüsü kullanılabilir.'
+  - id: MSC33-C
+    grup: MSC
+    tur: kural
+    baslik: 'asctime() fonksiyonuna geçersiz (aralık dışı) tarih/saat verisi verilmemeli.'
+    neden: 'asctime sabit boyutlu bir iç tampon kullanır. Yıl ya da gün aralık dışıysa yazılan metin tamponu taşırır.'
+    ipucu: 'MISRA C: Rule 21.10 <time.h>''ı yasaklar. RTC''den okunan değerleri biçimlendirmek için strftime ya da kendi snprintf''inizi kullanın.'
+  - id: MSC37-C
+    grup: MSC
+    tur: kural
+    baslik: 'void olmayan bir fonksiyonun sonuna return olmadan ulaşılmamalı.'
+    neden: 'Bir yolda return unutulursa fonksiyon register''da o an ne varsa onu döndürür. Çağıran taraf bu çöp değeri durum kodu olarak kullanır.'
+    kotu: |
+      HAL_StatusTypeDef sensor_baslat(void)
+      {
+          if (i2c_hazir()) {
+              return HAL_OK;
+          }
+      }                          /* hazır değilse dönüş değeri belirsiz */
+    iyi: |
+      HAL_StatusTypeDef sensor_baslat(void)
+      {
+          if (i2c_hazir()) {
+              return HAL_OK;
+          }
+          return HAL_ERROR;
+      }
+    ipucu: 'MISRA C: Rule 17.4. GCC -Wreturn-type uyarısı bunu yakalar; -Werror=return-type ile zorunlu hale getirilebilir.'
+  - id: MSC38-C
+    grup: MSC
+    tur: kural
+    baslik: 'Yalnızca makro olarak tanımlanmış olabilecek önceden tanımlı adlar (assert, errno, va_start gibi) nesne/fonksiyon gibi kullanılmamalı.'
+    neden: 'assert''in adresini almak ya da "#undef assert" yapıp kendi fonksiyonunu tanımlamak tanımsız davranıştır; bazı kütüphanelerde derlenmez, bazılarında farklı çalışır.'
+    ipucu: 'Kendi assert mekanizmanız gerekiyorsa farklı bir ad (ASSERT_PARAM, configASSERT gibi) kullanın.'
+  - id: MSC39-C
+    grup: MSC
+    tur: kural
+    baslik: 'Değeri belirsiz durumdaki bir va_list üzerinde va_arg çağrılmamalı.'
+    neden: 'va_list başka bir fonksiyona verildikten sonra çağıranın elindeki kopya belirsiz hale gelir. Tekrar kullanılırsa yanlış argümanlar okunur.'
+    ipucu: 'MISRA C: Rule 17.1 <stdarg.h>''ı yasaklar. Listeyi iki kez gezmek gerekiyorsa va_copy kullanılmalı.'
+  - id: MSC40-C
+    grup: MSC
+    tur: kural
+    baslik: 'C standardındaki kısıtlamalar (constraint) ihlal edilmemeli.'
+    neden: 'Standart, kısıt ihlallerinde derleyiciden yalnızca bir tanılama mesajı ister; bazı derleyiciler uyarı verip yine de kod üretir. Uyarı gözden kaçarsa anlamsız kod çalışır.'
+    ipucu: 'MISRA C: Rule 1.1. Derleyici uyarılarını sıfırda tutmak (-Wall -Wextra -Werror) bu kuralı büyük ölçüde karşılar.'
+  - id: MSC41-C
+    grup: MSC
+    tur: kural
+    baslik: 'Şifre, anahtar gibi hassas bilgiler koda sabit olarak gömülmemeli.'
+    neden: 'Firmware dosyası (.bin/.hex) okunabilir; strings komutu ile gömülü şifreler bir dakikada bulunur. Aynı anahtar tüm cihazlarda ortak olduğu için biri ele geçirilince hepsi açılır.'
+    kotu: |
+      static const char WIFI_SIFRE[] = "Fabrika2024!";
+      static const uint8_t AES_ANAHTAR[16] = { 0x2b, 0x7e, /* ... */ };
+    iyi: |
+      /* Anahtar üretimde cihaza özel olarak OTP/korumalı flash bölgesine yazılır */
+      const uint8_t *anahtar = guvenli_depo_anahtar_al(ANAHTAR_AES);
+    ipucu: 'STM32''de okuma koruması (RDP seviye 1/2), OTP alanı ya da TrustZone/secure element ile saklanabilir. Test anahtarları için yanlış alarm görülebilir; bunların üretim derlemesine girmediği gösterilmeli.'
+
+  # ---------------------------------------------------------------- POS (yalnızca seçilenler)
+  - id: POS44-C
+    grup: POS
+    tur: kural
+    baslik: 'İş parçacıklarını sonlandırmak için sinyal kullanılmamalı.'
+    neden: 'Bir iş parçacığına gönderilen sonlandırma sinyali (pthread_kill ile SIGKILL/SIGTERM) yalnızca o iş parçacığını değil tüm işlemi öldürür. Temizlik yapılmaz, kilitler açık kalır.'
+    ipucu: 'POSIX (Linux) tabanlı sistemler içindir. FreeRTOS karşılığı: bir görevi dışarıdan vTaskDelete ile silmek yerine ona bildirim gönderip kendi kaynaklarını bırakarak çıkmasını sağlamak.'
+  - id: POS47-C
+    grup: POS
+    tur: kural
+    baslik: 'Asenkron olarak iptal edilebilen iş parçacıkları kullanılmamalı.'
+    neden: 'Asenkron iptalde iş parçacığı herhangi bir komutta durdurulabilir; mutex tutarken ya da malloc''un ortasında durursa paylaşılan veri tutarsız kalır.'
+    ipucu: 'PTHREAD_CANCEL_ASYNCHRONOUS yerine ertelenmiş (deferred) iptal kullanılmalı. FreeRTOS''ta başka bir görevi mutex tutarken silmek aynı sorunu doğurur.'
+
+  # ---------------------------------------------------------------- Öneriler (Recommendation)
+  - id: ARR01-C
+    grup: ARR
+    tur: oneri
+    baslik: 'Bir dizinin boyutu alınırken sizeof bir işaretçiye uygulanmamalı.'
+    neden: 'Fonksiyona parametre olarak gelen dizi aslında işaretçidir; sizeof dizinin değil işaretçinin boyutunu (Cortex-M''de 4) verir. Döngü ya da memset yalnızca 4 baytı işler.'
+    kotu: |
+      void temizle(uint8_t tampon[64])
+      {
+          memset(tampon, 0, sizeof tampon);   /* 4 bayt */
+      }
+    iyi: |
+      void temizle(uint8_t *tampon, size_t boyut)
+      {
+          memset(tampon, 0, boyut);
+      }
+    ipucu: 'MISRA C: Rule 12.5 (dizi tipindeki parametreye sizeof uygulanmamalı). GCC -Wsizeof-array-argument bu durumu uyarır.'
+  - id: CON02-C
+    grup: CON
+    tur: oneri
+    baslik: 'volatile bir senkronizasyon aracı olarak kullanılmamalı.'
+    neden: 'volatile yalnızca derleyicinin okuma/yazmayı silmesini engeller; işlemin atomik olmasını ya da başka görevle sıralanmasını sağlamaz. volatile bir sayacı iki yerden artırmak yine yarış içerir.'
+    ipucu: 'ISR ile paylaşılan tek bir bayrak için volatile yeterlidir. Birden çok alan, oku-değiştir-yaz ya da birden çok çekirdek (H7 dual-core) varsa kritik bölge, mutex ya da atomik işlem gerekir.'
+  - id: DCL01-C
+    grup: DCL
+    tur: oneri
+    baslik: 'İç kapsamlarda dış kapsamdaki değişken adları yeniden kullanılmamalı.'
+    neden: 'İç bloktaki aynı adlı değişken dışarıdakini gizler. Okuyan kişi (ve bazen yazan da) hangi değişkenin değiştiğini karıştırır.'
+    kotu: |
+      uint32_t hata = 0U;
+      for (uint8_t i = 0U; i < 4U; i++) {
+          uint32_t hata = kanal_kontrol(i);   /* dıştaki hata hiç güncellenmez */
+      }
+    ipucu: 'MISRA C: Rule 5.3. GCC -Wshadow ile yakalanır.'
+  - id: DCL03-C
+    grup: DCL
+    tur: oneri
+    baslik: 'Sabit ifadelerin değerini denetlemek için statik doğrulama (static assertion) kullanılmalı.'
+    neden: 'Yapı boyutu, tampon boyutu gibi varsayımlar çalışma zamanı yerine derleme zamanında kontrol edilirse hata kod karta yüklenmeden yakalanır.'
+    iyi: |
+      _Static_assert(sizeof(can_paket_t) == 8U, "CAN paketi 8 bayt olmali");
+      _Static_assert((RX_TAMPON_BOYUT & (RX_TAMPON_BOYUT - 1U)) == 0U,
+                     "halka tampon boyutu 2'nin kuvveti olmali");
+    ipucu: 'MISRA C:2012 C99''u temel aldığı için _Static_assert Rule 1.4 kapsamında değerlendirilebilir; C99 projelerinde negatif boyutlu dizi hilesiyle yazılmış bir makro kullanılır.'
+  - id: DCL16-C
+    grup: DCL
+    tur: oneri
+    baslik: 'long sabitlerinde küçük "l" yerine büyük "L" soneki kullanılmalı.'
+    neden: '"10l" ile "101" birçok yazı tipinde neredeyse aynı görünür; kod okunurken sayı yanlış anlaşılır.'
+    ipucu: 'MISRA C: Rule 7.3 (tüm sonekler için büyük harf ister). Bkz. 7.2: işaretsiz sabitlerde "U" soneki.'
+  - id: INT09-C
+    grup: INT
+    tur: oneri
+    baslik: 'enum sabitlerinin birbirinden farklı değerlere karşılık geldiği garanti edilmeli.'
+    neden: 'Bazı sabitlere açık değer verilip diğerleri otomatik artarsa iki sabit aynı değere düşebilir. switch''te iki durum ayırt edilemez.'
+    kotu: |
+      typedef enum { MOD_BEKLE, MOD_CALIS, MOD_HATA = 1, MOD_TEST } mod_t;
+      /* MOD_CALIS ve MOD_HATA ikisi de 1 */
+    ipucu: 'MISRA C: Rule 8.12. Ya hiçbirine ya da hepsine açık değer verilmesi en güvenli yoldur.'
+  - id: MEM05-C
+    grup: MEM
+    tur: oneri
+    baslik: 'Yığında (stack) büyük bellek ayırmaktan kaçınılmalı.'
+    neden: 'FreeRTOS görev yığınları genelde birkaç yüz bayt ile birkaç kB arasıdır. Fonksiyon içinde 1 kB''lık yerel dizi ya da derin özyineleme yığını taşırır ve komşu belleği ezer.'
+    kotu: |
+      void log_gorevi(void *p)
+      {
+          char satir[2048];          /* görev yığını 1 kB */
+          /* ... */
+      }
+    iyi: |
+      static char satir[2048];
+      void log_gorevi(void *p)
+      {
+          /* ... */
+      }
+    ipucu: 'MISRA C: Rule 17.2 (özyineleme yasak) ve 18.8 (VLA yasak). configCHECK_FOR_STACK_OVERFLOW ve uxTaskGetStackHighWaterMark ile yığın kullanımı ölçülebilir; GCC -fstack-usage fonksiyon başına yığın tüketimini gösterir.'
+  - id: MEM32-C
+    grup: MEM
+    tur: oneri
+    baslik: 'Bellek ayırma hataları tespit edilip işlenmeli (malloc''un NULL dönüşü kontrol edilmeli).'
+    neden: 'Ayırma başarısız olursa NULL döner; kontrol edilmezse ilk erişimde NULL işaretçi hatası oluşur.'
+    ipucu: 'Eski bir numaradır: CERT wiki''de MEM32-C ("bellek ayırma hatalarını tespit et ve işle") kaldırılmış, içeriği ERR33-C (standart kütüphane hatalarını işle) kuralına taşınmıştır. Bazı araçlar bulguları hâlâ bu numarayla raporlar; güncel karşılığı ERR33-C ve EXP34-C''dir. Kaldırılma tarihi kesin olarak bilinmiyor.'
+  - id: MSC22-C
+    grup: MSC
+    tur: oneri
+    baslik: 'setjmp ve longjmp güvenli şekilde kullanılmalı.'
+    neden: 'longjmp yığını kaba şekilde geri sarar: aradaki fonksiyonlardaki temizlik çalışmaz, alınan mutex''ler bırakılmaz, değiştirilen volatile olmayan yerel değişkenler belirsiz olur.'
+    ipucu: 'MISRA C: Rule 21.4 <setjmp.h>''ı tamamen yasaklar. Gömülü projede hata durumları dönüş kodlarıyla iletilmeli.'
+  - id: MSC24-C
+    grup: MSC
+    tur: oneri
+    baslik: 'Kullanımdan kaldırılmış (deprecated) ya da eskimiş fonksiyonlar kullanılmamalı.'
+    neden: 'gets, sprintf, strcpy, atoi, rewind, setbuf gibi fonksiyonlar boyut ya da hata kontrolü yapmaz. gets C11''de dilden tamamen çıkarılmıştır.'
+    kotu: |
+      char komut[32];
+      gets(komut);
+      int hiz = atoi(komut);
+    iyi: |
+      char komut[32];
+      if (fgets(komut, sizeof komut, stdin) != NULL) {
+          /* strtol ile çevir, bkz. ERR34-C */
+      }
+    ipucu: 'esqa bu öneriye sprintf/strcpy/strcat/atoi gibi çağrıları eşler. Sabit, kısa ve boyutu belli dizgilerde (ör. strcpy(buf, "OK")) gerçek risk yoktur; yine de snprintf''e geçmek uyarıyı kalıcı olarak kapatır.'
+  - id: STR07-C
+    grup: STR
+    tur: oneri
+    baslik: 'Dizgi işlemlerinde sınır denetimli arayüzler (strcpy_s, strcat_s gibi, Annex K) kullanılmalı.'
+    neden: 'Sınır denetimli fonksiyonlar hedef boyutunu parametre olarak alır ve taşma durumunda hata verir; strcpy gibi sessizce taşırmaz.'
+    ipucu: 'Annex K isteğe bağlıdır; newlib ve arm-none-eabi-gcc tarafından desteklenmez. Gömülüde pratik karşılık: snprintf, strncpy + elle sonlandırma ya da projeye ait güvenli kopyalama fonksiyonu.'

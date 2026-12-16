@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { ClipboardCheck, Loader2, Trash2 } from "lucide-react";
 import { api, type ComplianceCheck, type Finding, type Standard } from "../lib/api";
 import { useLocalStorage, useProjectId, useRun, useRunLink } from "../lib/hooks";
@@ -156,7 +156,7 @@ function MisraMatrix({ misra }: { misra: NonNullable<ReturnType<typeof useRun>["
           <tbody>{rules.map((r) => (
             <tr key={r.rule}>
               <td className="mono text-[12px]"><Link className="text-accent hover:underline" title="Kural açıklaması ve kararlar"
-                to={link(`/p/${pid}/misra`, { rule: r.rule })}>{r.rule}</Link></td>
+                to={link(`/p/${pid}/rules`, { std: "MISRA-C:2012", rule: r.rule })}>{r.rule}</Link></td>
               <td className="text-[12px] text-ink-2">{r.original_category && r.original_category !== r.category
                 ? <span title="Guideline Re-categorization Plan">{r.original_category} → <b>{r.category}</b></span> : r.category}</td>
               <td className="text-[12.5px] text-ink-2">{r.summary}</td>
@@ -187,7 +187,8 @@ function MisraMatrix({ misra }: { misra: NonNullable<ReturnType<typeof useRun>["
 export default function Standards() {
   const { rid, result: run, isLoading, error } = useRun();
   const [tab, setTab] = useState<"standards" | "misra">("standards");
-  const [sel, setSel] = useState<string | null>(null);
+  const [sp] = useSearchParams();
+  const [sel, setSel] = useState<string | null>(sp.get("std"));
   const [open, setOpen] = useState<Finding | null>(null);
   if (isLoading) return <Loading />;
   if (error) return <ErrorBox error={error} />;

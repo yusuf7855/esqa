@@ -1,0 +1,1105 @@
+# Süreç ve kalite standartları için Türkçe gereksinim rehberi ("Standart Kuralları" sayfası).
+#
+# Bu metinler esqa için kendi sözlerimizle yazılmış özetlerdir; standartların resmî metni DEĞİLDİR.
+# Resmî metinler telif hakkıyla korunur ve lisanslı kopyalardan okunmalıdır. Madde/tablo numaraları
+# catalog.yaml'daki 'edition' alanında yazan sürümlere göredir; 'dogrula: true' olan maddelerin numarası
+# veya ayrıntısı resmî belgeyle karşılaştırılmalıdır. Numarası kesin olmayan maddelerde 'madde: null'.
+#
+# Alanlar:
+#   standard : catalog.yaml'daki standart kimliği
+#   tanim    : standardın ne olduğu (başlangıç seviyesi)
+#   groups   : maddelerin gruplandığı başlıklar
+#   items    : gereksinimler
+#     id, madde, grup, baslik
+#     ozet     : ne isteniyor
+#     neden    : neden isteniyor
+#     kanit    : proje bunu hangi belge/kayıtla gösterir
+#     otomatik : tam | kismi | yok - statik analiz aracının ne kadarını gösterebileceği
+#     esqa     : bu maddeyi karşılayan catalog.yaml kontrol kimlikleri
+#     esqa_not : (isteğe bağlı) esqa'nın gösterdiği / gösteremediği
+#     dogrula  : (isteğe bağlı) numara veya ayrıntı resmî belgeyle doğrulanmalı
+
+standards:
+  - standard: ISO-IEC-12207
+    tanim: 'Yazılımın baştan sona (sipariş, geliştirme, teslim, bakım, emekliye ayırma) hangi süreçlerle yönetileceğini tanımlayan uluslararası bir çerçevedir. Kodun nasıl yazılacağını söylemez; ekibin planlama, doğrulama, konfigürasyon yönetimi gibi işleri düzenli ve kayıtlı yaptığını görmek ister. Savunma ve kamu sözleşmeleri (AQAP-2210 gibi) sık sık bu standarda atıf yapar; bu yüzden firmware ekibi denetimde ''hangi süreci nasıl uyguluyorsunuz, kanıtı nerede?'' sorusuyla karşılaşır.'
+    groups:
+      - {id: yonetim, baslik: 'Teknik yönetim süreçleri (6.3)'}
+      - {id: teknik, baslik: 'Teknik süreçler (6.4)'}
+      - {id: kurumsal, baslik: 'Anlaşma ve kurumsal süreçler (6.1, 6.2)'}
+    items:
+      - id: '6.1 Anlaşma süreçleri'
+        madde: '6.1'
+        grup: kurumsal
+        baslik: 'Edinim ve tedarik'
+        ozet: 'Müşteri ile yüklenici arasındaki işin kapsamı, teslimatlar ve kabul ölçütleri bir anlaşmaya bağlanmalı; tedarikçi bu anlaşmaya göre ürün teslim etmeli.'
+        neden: 'Firmware''in neyi, hangi kalite seviyesinde ve hangi belgelerle teslim edeceği baştan belli değilse proje sonunda kabul tartışmaya döner.'
+        kanit: 'Sözleşme veya iş tanımı, teslimat listesi, kabul ölçütleri ve kabul tutanakları.'
+        otomatik: yok
+        esqa: []
+      - id: '6.2.5 Kalite yönetimi'
+        madde: '6.2.5'
+        grup: kurumsal
+        baslik: 'Kalite yönetimi (kurum seviyesi)'
+        ozet: 'Kurumun kalite politikası ve hedefleri olmalı; projeler bu hedeflere göre yürütülmeli ve sonuçlar kurum seviyesinde değerlendirilmeli.'
+        neden: 'Proje seviyesindeki kalite güvence (6.3.8) ancak kurumun ortak bir kalite çerçevesi varsa tutarlı olur.'
+        kanit: 'Kalite el kitabı / politikası, kurum içi kalite hedefleri, yönetim gözden geçirme kayıtları.'
+        otomatik: yok
+        esqa: []
+      - id: '6.3.1 Proje planlama'
+        madde: '6.3.1'
+        grup: yonetim
+        baslik: 'Proje planlama'
+        ozet: 'İşin kapsamı, faaliyetler, takvim, roller, kaynaklar ve kullanılacak yaşam döngüsü modeli plana yazılmalı.'
+        neden: 'Plansız projede neyin ne zaman doğrulanacağı ve kimin onaylayacağı belirsiz kalır; denetçi ilk olarak planı ister.'
+        kanit: 'Yazılım geliştirme planı (SDP), doğrulama planı, konfigürasyon yönetimi planı ve bunların onay kayıtları.'
+        otomatik: yok
+        esqa: [12207.plans]
+        esqa_not: 'Planların varlığı ve uygulanması manuel inceleme olarak kaydedilir; esqa planı değerlendiremez.'
+      - id: '6.3.2 Proje değerlendirme ve kontrol'
+        madde: '6.3.2'
+        grup: yonetim
+        baslik: 'Proje izleme ve kontrol'
+        ozet: 'Projenin plana göre nerede olduğu düzenli ölçülmeli, sapma varsa düzeltici adım atılmalı.'
+        neden: 'İlerleme izlenmezse sorunlar ancak teslimata yakın fark edilir.'
+        kanit: 'İlerleme raporları, toplantı tutanakları, düzeltici faaliyet kayıtları.'
+        otomatik: yok
+        esqa: []
+      - id: '6.3.4 Risk yönetimi'
+        madde: '6.3.4'
+        grup: yonetim
+        baslik: 'Risk yönetimi'
+        ozet: 'Projeyi ve ürünü tehdit eden riskler belirlenmeli, değerlendirilmeli, izlenmeli ve azaltma adımları kaydedilmeli.'
+        neden: 'Gömülü projede donanım gecikmesi, bellek yetersizliği, araç zinciri sorunu gibi riskler erken görülmezse proje durur.'
+        kanit: 'Risk kaydı (risk listesi), risk gözden geçirme tutanakları.'
+        otomatik: yok
+        esqa: []
+      - id: '6.3.5 Konfigürasyon yönetimi'
+        madde: '6.3.5'
+        grup: yonetim
+        baslik: 'Konfigürasyon yönetimi'
+        ozet: 'Kaynak kod, belgeler, araç sürümleri ve teslim edilen ikili dosyalar tanımlanmalı, sürüm kontrolünde tutulmalı; her değişiklik izlenebilir olmalı.'
+        neden: 'Sahadaki cihazda hangi kodun çalıştığını ve hangi analiz/testin o koda yapıldığını kanıtlayamayan proje denetimden geçemez.'
+        kanit: 'Konfigürasyon yönetimi planı, git geçmişi, sürüm etiketleri, değişiklik talepleri, sürüm notları.'
+        otomatik: kismi
+        esqa: [12207.cm]
+        esqa_not: 'esqa her analizi bir commit/dal kimliğine bağlar; değişiklik onay süreci ve sürüm politikası manueldir.'
+      - id: '6.3.7 Ölçüm'
+        madde: '6.3.7'
+        grup: yonetim
+        baslik: 'Ölçüm'
+        ozet: 'Projenin ve ürünün durumunu gösteren ölçütler seçilmeli, düzenli toplanmalı ve kararlarda kullanılmalı.'
+        neden: 'Ölçülmeyen kalite yönetilemez; karmaşıklığın veya hata sayısının arttığı ancak ölçümle görülür.'
+        kanit: 'Ölçüm planı (hangi metrik, neden, eşik), metrik raporları, eğilim grafikleri.'
+        otomatik: kismi
+        esqa: [12207.measurement]
+        esqa_not: 'esqa karmaşıklık, tekrar, bellek ve bulgu yoğunluğunu toplar; metriklerin neden seçildiği ve nasıl kullanıldığı manueldir.'
+      - id: '6.3.8 Kalite güvence'
+        madde: '6.3.8'
+        grup: yonetim
+        baslik: 'Kalite güvence'
+        ozet: 'Ürünün ve süreçlerin tanımlı kalite ölçütlerine uyduğu bağımsız bir gözle kontrol edilmeli; uygunsuzluklar kaydedilip kapatılmalı.'
+        neden: 'Geliştiricinin kendi işini onaylaması yeterli değildir; kalite kurallarının gerçekten uygulandığı gösterilmelidir.'
+        kanit: 'Kalite güvence planı, denetim/inceleme kayıtları, kalite kapısı tanımı ve sonuçları, uygunsuzluk kayıtları.'
+        otomatik: kismi
+        esqa: [12207.qa]
+        esqa_not: 'esqa''da tanımlı kalite kapısının uygulandığı görülür; bağımsız kalite denetimi manueldir.'
+      - id: '6.4.3 Gereksinim tanımı'
+        madde: '6.4.3'
+        grup: teknik
+        baslik: 'Sistem / yazılım gereksinimlerinin tanımı'
+        ozet: 'Yazılımın ne yapması gerektiği doğrulanabilir gereksinimler olarak yazılmalı ve üst seviye ihtiyaçlara bağlanmalı.'
+        neden: 'Gereksinimi olmayan özellik test edilemez; gereksinime bağlanmayan kod denetimde açıklanamaz.'
+        kanit: 'Yazılım gereksinim belgesi (SRS), izlenebilirlik matrisi, gereksinim gözden geçirme kayıtları.'
+        otomatik: yok
+        esqa: []
+      - id: '6.4.4 Mimari tanımı'
+        madde: '6.4.4'
+        grup: teknik
+        baslik: 'Mimari tanımı'
+        ozet: 'Yazılım modüllere ayrılmalı, modüllerin görevleri ve aralarındaki arayüzler tanımlanmalı.'
+        neden: 'İyi ayrılmış modüller ayrı ayrı test edilip değiştirilebilir; birbirine dolanmış modüller her değişiklikte beklenmedik hata üretir.'
+        kanit: 'Mimari tasarım belgesi, modül/arayüz listesi, mimari gözden geçirme kaydı; koddaki gerçek bağımlılıkların mimariyle uyumu.'
+        otomatik: kismi
+        esqa: [12207.architecture]
+        esqa_not: 'esqa döngüsel modül bağımlılıklarını bulur; kodun belgedeki mimariye uyup uymadığına insan karar verir.'
+      - id: '6.4.5 Tasarım ve 6.4.7 gerçekleştirme'
+        madde: '6.4.7'
+        grup: teknik
+        baslik: 'Ayrıntılı tasarım ve kodlama'
+        ozet: 'Modüllerin ayrıntılı tasarımı yapılmalı ve kod, kabul edilmiş kurallara (ör. kodlama standardı) göre yazılmalı.'
+        neden: 'Tasarım ile kod arasındaki kopukluk, belgelerin güncelliğini kaybetmesine ve gözden kaçan hatalara yol açar.'
+        kanit: 'Ayrıntılı tasarım belgesi, kodlama standardı, kod inceleme kayıtları.'
+        otomatik: kismi
+        esqa: []
+        esqa_not: 'Kodlama standardı ihlalleri esqa''nın MISRA/CERT sonuçlarında görülür; bu standardın katalogunda ayrı bir kontrol yoktur.'
+      - id: '6.4.8 Entegrasyon'
+        madde: '6.4.8'
+        grup: teknik
+        baslik: 'Entegrasyon'
+        ozet: 'Modüller plana göre birleştirilmeli ve birleşik yapının arayüzleri test edilmeli.'
+        neden: 'Tek başına çalışan modüller birlikte çalışırken zamanlama, paylaşılan veri ve arayüz uyumsuzluğu hataları çıkar.'
+        kanit: 'Entegrasyon planı, entegrasyon test kayıtları, yapı (build) kayıtları.'
+        otomatik: yok
+        esqa: []
+      - id: '6.4.9 Doğrulama'
+        madde: '6.4.9'
+        grup: teknik
+        baslik: 'Doğrulama'
+        ozet: 'Her ara ürünün (gereksinim, tasarım, kod) kendisinden beklenen şartları karşıladığı inceleme, analiz ve testle gösterilmeli; sonuçlar kaydedilmeli.'
+        neden: 'Doğrulama ''ürünü doğru mu yaptık?'' sorusunun cevabıdır; kaydı olmayan doğrulama denetimde yapılmamış sayılır.'
+        kanit: 'Doğrulama planı, kod inceleme kayıtları, statik analiz raporları, birim test sonuçları.'
+        otomatik: kismi
+        esqa: [12207.verification]
+        esqa_not: 'esqa statik analizin her değişiklikte çalıştığını ve sonuçları kaydeder; inceleme ve testler projenin kendi kaydıdır.'
+      - id: '6.4.11 Geçerleme'
+        madde: '6.4.11'
+        grup: teknik
+        baslik: 'Geçerleme'
+        ozet: 'Ürünün gerçek kullanım ortamında kullanıcının ihtiyacını karşıladığı gösterilmeli.'
+        neden: 'Geçerleme ''doğru ürünü mü yaptık?'' sorusunu cevaplar; doğru yazılmış ama yanlış şeyi yapan firmware de başarısızdır.'
+        kanit: 'Geçerleme planı, sistem/kabul test raporları, saha deneme kayıtları.'
+        otomatik: yok
+        esqa: []
+      - id: '6.4.13 Bakım'
+        madde: '6.4.13'
+        grup: teknik
+        baslik: 'Bakım'
+        ozet: 'Teslimden sonra hata düzeltmeleri ve değişiklikler kontrollü yapılmalı; her değişiklik yeniden doğrulanmalı.'
+        neden: 'Sahadaki firmware güncellemesi yeni hata getirebilir; bakım da geliştirme kadar disiplin ister.'
+        kanit: 'Problem raporları, değişiklik talepleri, regresyon analiz ve test kayıtları.'
+        otomatik: kismi
+        esqa: []
+        esqa_not: 'Bakım sırasında yapılan her değişiklikte esqa yeniden çalıştırılırsa eski/yeni bulgu karşılaştırması kanıt olur.'
+      - id: 'Uyarlama (tailoring)'
+        madde: 'Ek A'
+        grup: kurumsal
+        baslik: 'Süreçlerin projeye uyarlanması'
+        ozet: 'Standardın süreçleri projeye göre uyarlanabilir; neyin çıkarıldığı veya değiştirildiği gerekçesiyle yazılmalıdır.'
+        neden: 'Küçük bir firmware projesi bütün süreçleri aynı ağırlıkla uygulamaz; ama hangi süreci neden atladığını açıklayabilmelidir.'
+        kanit: 'Uyarlama kaydı (genellikle SDP içinde), müşteri onayı.'
+        otomatik: yok
+        esqa: []
+        dogrula: true
+
+  - standard: ISO-IEC-25010
+    tanim: 'Bir yazılımın ''kaliteli'' olmasının ne demek olduğunu dokuz ana karakteristik ve bunların alt karakteristikleriyle tanımlayan bir kalite modelidir. Kendi başına bir şey zorunlu kılmaz; proje hangi kalite özelliklerinin önemli olduğunu seçer, bunlar için ölçülebilir hedef koyar ve ölçer. Firmware projesinde özellikle bakım yapılabilirlik, kaynak kullanımı, güvenilirlik ve güvenlik karakteristikleri ölçüm çerçevesi olarak kullanılır.'
+    groups:
+      - {id: bakim, baslik: 'Bakım yapılabilirlik'}
+      - {id: performans, baslik: 'Performans verimliliği'}
+      - {id: guvenilirlik, baslik: 'Güvenilirlik'}
+      - {id: guvenlik, baslik: 'Güvenlik'}
+      - {id: diger, baslik: 'Diğer karakteristikler'}
+    items:
+      - id: 'Bakım yapılabilirlik → Analiz edilebilirlik'
+        madde: null
+        grup: bakim
+        baslik: 'Analiz edilebilirlik'
+        ozet: 'Bir hata ya da değişiklik ihtiyacında kodun hangi kısmının etkileneceği kolayca anlaşılabilmeli.'
+        neden: 'Çok dallanan, uzun fonksiyonlarda hatanın yerini bulmak ve değişikliğin etkisini kestirmek zorlaşır.'
+        kanit: 'Fonksiyon başına döngüsel karmaşıklık (CCN) hedefi ve ölçüm sonuçları; hedefi aşan fonksiyonlar için gerekçe.'
+        otomatik: tam
+        esqa: [25010.analysability]
+        esqa_not: 'esqa en yüksek CCN değerini eşikle karşılaştırır; eşiğin proje için uygun seçildiği manueldir.'
+      - id: 'Bakım yapılabilirlik → Değiştirilebilirlik'
+        madde: null
+        grup: bakim
+        baslik: 'Değiştirilebilirlik'
+        ozet: 'Kod, yeni hata eklemeden ve kaliteyi düşürmeden değiştirilebilmeli.'
+        neden: 'Kopyala-yapıştır kodda bir hata düzeltildiğinde diğer kopyalar unutulur.'
+        kanit: 'Kod tekrarı oranı ve hedefi, değişiklik sonrası regresyon sonuçları.'
+        otomatik: tam
+        esqa: [25010.modifiability]
+        esqa_not: 'esqa kod tekrarı oranını ölçer (hedef %5 altı).'
+      - id: 'Bakım yapılabilirlik → Modülerlik'
+        madde: null
+        grup: bakim
+        baslik: 'Modülerlik'
+        ozet: 'Yazılım, birindeki değişikliğin diğerlerini en az etkileyeceği bağımsız parçalardan oluşmalı.'
+        neden: 'Döngüsel bağımlılıklı modüller birlikte değişmek zorundadır; ayrı test edilemez.'
+        kanit: 'Modül bağımlılık grafiği, döngüsel bağımlılık sonucu, mimari belge.'
+        otomatik: tam
+        esqa: [25010.modularity]
+      - id: 'Bakım yapılabilirlik → Test edilebilirlik'
+        madde: null
+        grup: bakim
+        baslik: 'Test edilebilirlik'
+        ozet: 'Kod için test ölçütleri belirlenebilmeli ve testler etkili biçimde yazılıp çalıştırılabilmeli.'
+        neden: 'Donanıma sıkı bağlı, global değişkenle konuşan kod birim testine sokulamaz.'
+        kanit: 'Birim test altyapısı, kapsam (coverage) raporu, donanım soyutlama katmanının varlığı.'
+        otomatik: kismi
+        esqa: []
+        esqa_not: 'esqa karmaşıklık ve global değişken kullanımı gibi dolaylı göstergeler verir; test kapsamını ölçmez.'
+      - id: 'Bakım yapılabilirlik → Yeniden kullanılabilirlik'
+        madde: null
+        grup: bakim
+        baslik: 'Yeniden kullanılabilirlik'
+        ozet: 'Bir parça başka bir üründe veya kartta yeniden kullanılabilmeli.'
+        neden: 'Sürücü ve protokol katmanları farklı projelerde tekrar kullanılırsa doğrulama emeği de tekrar kullanılır.'
+        kanit: 'Modül arayüz belgeleri, donanım bağımlılığının ayrıldığını gösteren mimari.'
+        otomatik: yok
+        esqa: []
+      - id: 'Performans verimliliği → Kaynak kullanımı'
+        madde: null
+        grup: performans
+        baslik: 'Kaynak kullanımı'
+        ozet: 'Yazılımın kullandığı RAM, stack ve işlemci kaynakları belirlenen sınırlar içinde kalmalı.'
+        neden: 'Mikrodenetleyicide RAM sınırlıdır; stack taşması ancak sahada, rastgele çökme olarak görülür.'
+        kanit: 'Linker map dosyası, RAM/stack bütçesi ve ölçüm sonuçları, görev başına stack analizi.'
+        otomatik: kismi
+        esqa: [25010.resource]
+        esqa_not: 'esqa RAM ve stack kullanımını eşikle karşılaştırır; işlemci yükü ölçmez.'
+      - id: 'Performans verimliliği → Kapasite'
+        madde: null
+        grup: performans
+        baslik: 'Kapasite'
+        ozet: 'Ürünün azami sınırları (ör. Flash boyutu, kuyruk uzunluğu) gereksinimleri karşılamalı ve gelecekteki güncellemelere pay bırakmalı.'
+        neden: 'Flash dolarsa yeni özellik ya da güvenlik yaması eklenemez.'
+        kanit: 'Flash bütçesi, sürümden sürüme boyut eğilimi.'
+        otomatik: kismi
+        esqa: [25010.resource-flash]
+        esqa_not: 'esqa Flash kullanımını eşikle karşılaştırır.'
+      - id: 'Performans verimliliği → Zaman davranışı'
+        madde: null
+        grup: performans
+        baslik: 'Zaman davranışı'
+        ozet: 'Yanıt süreleri ve işlem süreleri gereksinimlerde belirlenen sınırları aşmamalı.'
+        neden: 'Gerçek zamanlı sistemde geç gelen doğru cevap da hatadır.'
+        kanit: 'Zamanlama ölçümleri (osiloskop, trace), WCET analizi, zamanlama testleri.'
+        otomatik: yok
+        esqa: []
+        esqa_not: 'esqa zamanlama ölçmez; yalnız karmaşıklık gibi dolaylı göstergeler verir.'
+      - id: 'Güvenilirlik → Hatasızlık'
+        madde: null
+        grup: guvenilirlik
+        baslik: 'Hatasızlık'
+        ozet: 'Yazılım normal çalışma koşullarında hatasız çalışmalı (2023 sürümünde eski ''olgunluk'' yerine gelmiştir).'
+        neden: 'Taşma, NULL erişimi, başlatılmamış değişken gibi hatalar firmware''in yanlış davranmasının en yaygın nedenidir.'
+        kanit: 'Açık hata sayısı ve önemleri, statik analiz sonuçları, test sonuçları, sahadan gelen hata raporları.'
+        otomatik: kismi
+        esqa: [25010.faultlessness]
+        esqa_not: 'esqa yüksek önemli açık hata bulgularını sayar; bulgu yokluğu hata yokluğu değildir.'
+      - id: 'Güvenilirlik → Hata toleransı ve kurtarılabilirlik'
+        madde: null
+        grup: guvenilirlik
+        baslik: 'Hata toleransı ve kurtarılabilirlik'
+        ozet: 'Donanım veya yazılım hatası olduğunda sistem çalışmaya devam edebilmeli ya da güvenli biçimde toparlanabilmeli.'
+        neden: 'Watchdog, hata durumunda güvenli konuma geçme gibi önlemler tasarım kararıdır, kendiliğinden oluşmaz.'
+        kanit: 'Tasarım belgesindeki hata işleme stratejisi, hata enjeksiyonu testleri.'
+        otomatik: yok
+        esqa: []
+      - id: 'Güvenlik → Bütünlük ve gizlilik'
+        madde: null
+        grup: guvenlik
+        baslik: 'Bütünlük ve gizlilik'
+        ozet: 'Veri ve kod yetkisiz kişilerce değiştirilememeli ve okunamamalı.'
+        neden: 'Tampon taşması ve sabit kodlanmış anahtar gibi hatalar saldırganın cihazı ele geçirmesine yol açar.'
+        kanit: 'Güvenlik bulguları raporu, güvenlik gereksinimleri, sızma testi sonuçları.'
+        otomatik: kismi
+        esqa: [25010.integrity]
+        esqa_not: 'esqa yüksek önemli açık güvenlik bulgularını sayar; tasarım seviyesindeki güvenlik önlemlerini değerlendiremez.'
+      - id: 'Güvenlik → Özgünlük ve direnç'
+        madde: null
+        grup: guvenlik
+        baslik: 'Özgünlük, hesap verebilirlik, direnç'
+        ozet: 'Cihaz ve kullanıcının kimliği kanıtlanabilmeli, yapılan işlemler kayda geçmeli, saldırı altında hizmet sürmeli (direnç 2023 sürümünde eklenmiştir).'
+        neden: 'Kimlik doğrulaması olmayan bir bakım arayüzü herkese açık kapıdır.'
+        kanit: 'Güvenlik tasarımı, kimlik doğrulama ve kayıt (log) mekanizmaları, test sonuçları.'
+        otomatik: yok
+        esqa: []
+        dogrula: true
+      - id: 'İşlevsel uygunluk, uyumluluk, etkileşim'
+        madde: null
+        grup: diger
+        baslik: 'İşlevsel uygunluk, uyumluluk ve etkileşim yeteneği'
+        ozet: 'Yazılım istenen işlevleri eksiksiz ve doğru yapmalı, diğer sistemlerle birlikte çalışmalı, kullanıcının işini kolaylaştırmalı.'
+        neden: 'Bu özellikler kodun yapısından değil davranışından anlaşılır; ancak testle gösterilir.'
+        kanit: 'Gereksinim-test izlenebilirliği, işlevsel test ve birlikte çalışabilirlik test raporları.'
+        otomatik: yok
+        esqa: [25010.functional]
+        esqa_not: 'Manuel inceleme olarak kaydedilir.'
+      - id: 'Esneklik ve emniyet'
+        madde: null
+        grup: diger
+        baslik: 'Esneklik ve emniyet (2023 sürümünde yeni)'
+        ozet: 'Esneklik: yazılımın farklı donanım veya ortama uyarlanabilmesi. Emniyet: sistemin insan, mal ve çevreye zarar vermeyecek şekilde çalışması ve tehlikede güvenli duruma geçmesi.'
+        neden: 'Emniyet karakteristiği bu modelde genel bir başlıktır; emniyet kritik projelerde ayrıntı IEC 61508 / EN 50716 gibi standartlardan gelir.'
+        kanit: 'Taşıma (port) kayıtları; emniyet için tehlike analizi ve emniyet gereksinimleri.'
+        otomatik: yok
+        esqa: []
+
+  - standard: EN-50716
+    tanim: 'Demiryolu uygulamalarında (sinyalizasyon ve araç üstü) emniyetle ilgili yazılımın nasıl geliştirileceğini tanımlayan Avrupa standardıdır; EN 50128 ve EN 50657''nin yerini almıştır. Gereksinimlerin sıkılığı yazılımın emniyet bütünlük seviyesine (Temel bütünlük, SIL 1–4) göre artar ve Ek A tablolarında her teknik için ''zorunlu / şiddetle önerilir / önerilir'' derecesi verilir. Demiryolu projesine firmware yazan ekip; rolleri, belgeleri, kodlama kurallarını ve doğrulama kayıtlarını bağımsız değerlendiriciye göstermek zorundadır.'
+    groups:
+      - {id: organizasyon, baslik: 'Organizasyon ve roller'}
+      - {id: yasam-dongusu, baslik: 'Yaşam döngüsü ve belgeler'}
+      - {id: teknik, baslik: 'Ek A teknikleri'}
+      - {id: guvence, baslik: 'Yazılım güvencesi'}
+    items:
+      - id: 'Yazılım SIL'
+        madde: null
+        grup: organizasyon
+        baslik: 'Yazılım emniyet bütünlük seviyesinin belirlenmesi'
+        ozet: 'Yazılımın emniyet bütünlük seviyesi sistem seviyesindeki emniyet analizinden gelir ve hangi tekniklerin zorunlu olduğunu belirler.'
+        neden: 'Aynı kural SIL 4 yazılımda zorunlu, temel bütünlük seviyesinde isteğe bağlı olabilir; seviye bilinmeden neyin uygulanacağı bilinemez.'
+        kanit: 'Sistem emniyet gereksinimlerinden gelen SIL tahsisi, yazılım gereksinim belgesinde belirtilen seviye.'
+        otomatik: yok
+        esqa: []
+        dogrula: true
+      - id: 'Roller ve bağımsızlık'
+        madde: null
+        grup: organizasyon
+        baslik: 'Roller, yetkinlik ve bağımsızlık'
+        ozet: 'Gereksinim yöneticisi, tasarımcı, kodlayıcı, test eden, doğrulayıcı, entegre eden, geçerleyici ve değerlendirici rolleri atanmalı; yüksek SIL''lerde doğrulayıcı ve geçerleyici tasarım ekibinden bağımsız olmalıdır.'
+        neden: 'Kendi kodunu doğrulayan kişi aynı hatayı tekrar gözden kaçırır; bağımsızlık bunu önler.'
+        kanit: 'Organizasyon şeması, rol atamaları, kişilerin yetkinlik kayıtları (özgeçmiş/eğitim).'
+        otomatik: yok
+        esqa: []
+        dogrula: true
+      - id: 'Yaşam döngüsü ve belgeler'
+        madde: null
+        grup: yasam-dongusu
+        baslik: 'Yaşam döngüsü ve belge seti'
+        ozet: 'Projenin yaşam döngüsü (planlama, gereksinim, mimari, tasarım, kodlama, test, doğrulama, geçerleme, bakım) tanımlanmalı ve her fazın belgeleri üretilmeli.'
+        neden: 'Değerlendirici uygunluğu belgeler üzerinden görür; faz belgesi olmayan iş yapılmamış sayılır.'
+        kanit: 'Yazılım kalite güvence planı, doğrulama planı, gereksinim/mimari/tasarım şartnameleri, test şartname ve raporları.'
+        otomatik: yok
+        esqa: []
+        dogrula: true
+      - id: 'Gereksinimler ve izlenebilirlik'
+        madde: null
+        grup: yasam-dongusu
+        baslik: 'Yazılım gereksinimleri ve izlenebilirlik'
+        ozet: 'Yazılım gereksinimleri sistem gereksinimlerinden türetilmeli; gereksinimden tasarıma, koda ve teste iki yönlü izlenebilirlik kurulmalı.'
+        neden: 'İzlenebilirlik, her emniyet gereksiniminin gerçekleştirildiğini ve test edildiğini gösterir.'
+        kanit: 'Yazılım gereksinim şartnamesi, izlenebilirlik matrisi.'
+        otomatik: yok
+        esqa: []
+        dogrula: true
+      - id: 'Ek A – Tablo A.4 / A.12 kodlama standardı'
+        madde: 'Ek A – Tablo A.4 / A.12'
+        grup: teknik
+        baslik: 'Kodlama standardı'
+        ozet: 'Kodlama standardı (C için genellikle MISRA C) seçilmeli, uygulanmalı ve uygunluğu kontrol edilmeli.'
+        neden: 'C dilinin tanımsız davranışlarından kaçınmanın en etkili yolu kısıtlı bir dil alt kümesi kullanmaktır.'
+        kanit: 'Kodlama standardı belgesi, statik analiz raporu, sapma kayıtları.'
+        otomatik: kismi
+        esqa: [en50716.coding-standard]
+        esqa_not: 'esqa MISRA zorunlu kural ihlallerini sayar; sapma onayları manueldir.'
+        dogrula: true
+      - id: 'Ek A – Tablo A.12 dinamik nesne yok'
+        madde: 'Ek A – Tablo A.12'
+        grup: teknik
+        baslik: 'Dinamik bellek kullanılmaması'
+        ozet: 'Çalışma sırasında bellek ayırma (malloc/free) kullanılmamalı veya sıkı kontrol altında tutulmalı.'
+        neden: 'Dinamik bellek parçalanma ve tahmin edilemeyen zamanlama yaratır; bellek bitmesi sahada çökme demektir.'
+        kanit: 'Kodlama standardındaki yasak, statik analiz sonucu.'
+        otomatik: tam
+        esqa: [en50716.no-dynamic]
+        dogrula: true
+      - id: 'Ek A – Tablo A.12 sınırlı özyineleme'
+        madde: 'Ek A – Tablo A.12'
+        grup: teknik
+        baslik: 'Özyinelemenin sınırlanması'
+        ozet: 'Fonksiyonların kendilerini doğrudan veya dolaylı çağırması kullanılmamalı ya da sınırlanmalı.'
+        neden: 'Özyinelemede stack derinliği statik olarak hesaplanamaz.'
+        kanit: 'Çağrı grafiği analizi sonucu.'
+        otomatik: tam
+        esqa: [en50716.no-recursion]
+        dogrula: true
+      - id: 'Ek A – Tablo A.5 / A.19 statik analiz'
+        madde: 'Ek A – Tablo A.5 / A.19'
+        grup: teknik
+        baslik: 'Statik analiz'
+        ozet: 'Kod; kontrol akışı, veri akışı, sınır değer analizi ve kod incelemesi gibi statik tekniklerle doğrulanmalı.'
+        neden: 'Bazı hatalar (başlatılmamış değişken, ulaşılamaz kod) testle değil analizle bulunur.'
+        kanit: 'Statik analiz raporları, kod inceleme kayıtları, açık bulguların kapanış kayıtları.'
+        otomatik: kismi
+        esqa: [en50716.static-analysis]
+        esqa_not: 'esqa statik analizin çalıştığını kanıtlar; kod incelemesi (walkthrough / Fagan) manueldir.'
+        dogrula: true
+      - id: 'Ek A – Tablo A.20 / A.23 modüler yaklaşım'
+        madde: 'Ek A – Tablo A.20 / A.23'
+        grup: teknik
+        baslik: 'Bileşen boyutu ve karmaşıklığının sınırlanması'
+        ozet: 'Yazılım bileşenlerinin boyutu, karmaşıklığı ve arayüzleri sınırlı tutulmalı.'
+        neden: 'Küçük, tek işi olan bileşenler hem test edilebilir hem incelenebilir.'
+        kanit: 'Karmaşıklık ve boyut metrikleri, tasarım belgesi.'
+        otomatik: tam
+        esqa: [en50716.complexity]
+        dogrula: true
+      - id: 'Ek A – Tablo A.18 performans'
+        madde: 'Ek A – Tablo A.18'
+        grup: teknik
+        baslik: 'Performans ve kaynak analizi'
+        ozet: 'Bellek, stack ve yanıt süresi gibi kaynakların gereksinimleri karşıladığı analiz ve testle gösterilmeli.'
+        neden: 'Kaynak yetersizliği emniyet fonksiyonunun zamanında çalışmamasına yol açabilir.'
+        kanit: 'Bellek/stack bütçesi, performans test raporları.'
+        otomatik: kismi
+        esqa: [en50716.resources]
+        esqa_not: 'esqa bellek ve stack kullanımını gösterir; yanıt süresi testi manueldir.'
+        dogrula: true
+      - id: 'Test kapsamı'
+        madde: null
+        grup: teknik
+        baslik: 'Test ve kod kapsamı'
+        ozet: 'Bileşen ve entegrasyon testleri yapılmalı; SIL''e göre kod kapsamı (deyim, dal, koşul) ölçülmeli.'
+        neden: 'Hiç çalıştırılmamış kod satırının doğru olduğu bilinemez.'
+        kanit: 'Test şartnameleri, test raporları, kapsam raporları.'
+        otomatik: yok
+        esqa: []
+        dogrula: true
+      - id: '§6.7 Destek araçları'
+        madde: '6.7'
+        grup: guvence
+        baslik: 'Araç sınıflandırması (T1/T2/T3)'
+        ozet: 'Kullanılan her araç sınıflandırılmalı: T1 çıktıya etki etmez, T2 doğrulama aracıdır (hatayı kaçırabilir ama koda sokamaz), T3 çıktıya doğrudan etki eder (derleyici gibi). T2 ve T3 araçlar için uygunluk kanıtı gerekir.'
+        neden: 'Derleyici hata eklerse ya da analiz aracı hata kaçırırsa bütün doğrulama boşa gider.'
+        kanit: 'Araç listesi, sınıflandırma ve gerekçesi, araç sürümleri, araç doğrulama kanıtları.'
+        otomatik: yok
+        esqa: [en50716.tool-qualification]
+        esqa_not: 'esqa''nın kendisi T2 aracıdır; doğruluk raporu kanıtın bir parçası olabilir, onayı bağımsız doğrulayıcı verir.'
+        dogrula: true
+      - id: '§6.2 Yazılım doğrulama'
+        madde: '6.2'
+        grup: guvence
+        baslik: 'Yazılım doğrulama ve doğrulama raporu'
+        ozet: 'Her faz çıktısı doğrulanmalı ve doğrulayıcı bulgularını bir doğrulama raporuyla kayda geçirmeli.'
+        neden: 'Doğrulama raporu, değerlendiricinin bakacağı ana kanıttır.'
+        kanit: 'Doğrulama planı, faz bazında doğrulama raporları ve onayları.'
+        otomatik: yok
+        esqa: [en50716.verification-report]
+        esqa_not: 'Manuel inceleme olarak kaydedilir; esqa raporları bu raporun eki olabilir.'
+        dogrula: true
+      - id: 'Geçerleme ve değerlendirme'
+        madde: null
+        grup: guvence
+        baslik: 'Geçerleme ve bağımsız değerlendirme'
+        ozet: 'Bütün yazılımın gereksinimleri karşıladığı geçerleyici tarafından gösterilmeli; bağımsız değerlendirici süreç ve ürünün standarda uygunluğunu değerlendirmeli.'
+        neden: 'Son kararı geliştirme ekibinden bağımsız biri vermelidir.'
+        kanit: 'Geçerleme raporu, değerlendirme raporu.'
+        otomatik: yok
+        esqa: []
+        dogrula: true
+      - id: 'Değişiklik kontrolü ve bakım'
+        madde: null
+        grup: guvence
+        baslik: 'Değişiklik kontrolü ve bakım'
+        ozet: 'Her değişiklik etki analizinden geçmeli; etkilenen belgeler, doğrulama ve testler yeniden yapılmalı.'
+        neden: 'Küçük görünen bir değişiklik emniyet fonksiyonunu bozabilir.'
+        kanit: 'Değişiklik talepleri, etki analizleri, regresyon test kayıtları, konfigürasyon kayıtları.'
+        otomatik: kismi
+        esqa: []
+        esqa_not: 'Değişiklikten önce ve sonraki esqa analizleri karşılaştırılarak yeni bulgu olmadığı gösterilebilir.'
+        dogrula: true
+
+  - standard: EN-50126
+    tanim: 'Demiryolu sistemlerinde Güvenilirlik, Kullanılabilirlik, Bakım yapılabilirlik ve Emniyet (RAMS) yönetimini tanımlayan Avrupa standardıdır. Sistem seviyesindedir: yaşam döngüsü fazlarını, RAMS planını, tehlike kaydını ve emniyet hedeflerinin alt sistemlere dağıtılmasını anlatır. Yazılım ayrıntısı EN 50716''ya bırakılır; firmware ekibinden beklenen, yazılımın RAMS hedeflerine katkısını göstermesi ve yazılım kaynaklı tehlikeleri tehlike kaydına bildirmesidir.'
+    groups:
+      - {id: surec, baslik: 'RAMS süreci'}
+      - {id: emniyet, baslik: 'Emniyet ve risk'}
+      - {id: yazilim, baslik: 'Yazılımın katkısı'}
+    items:
+      - id: 'RAMS yaşam döngüsü'
+        madde: null
+        grup: surec
+        baslik: 'RAMS yaşam döngüsü fazları'
+        ozet: 'Proje; kavramdan hizmetten çıkarmaya kadar tanımlı fazlarla (kavram, sistem tanımı, risk analizi, gereksinimler, tahsis, tasarım, üretim, entegrasyon, geçerleme, kabul, işletme, hizmetten çıkarma) yürütülmeli ve her fazın çıktısı belli olmalı.'
+        neden: 'Faz yapısı, emniyet faaliyetlerinin unutulmadan ve doğru sırayla yapılmasını sağlar.'
+        kanit: 'Yaşam döngüsü tanımı (RAMS planında), faz geçiş gözden geçirme kayıtları.'
+        otomatik: yok
+        esqa: []
+        dogrula: true
+      - id: 'RAMS planı'
+        madde: null
+        grup: surec
+        baslik: 'RAMS yönetimi ve planı'
+        ozet: 'RAMS faaliyetleri, sorumluları ve takvimi bir planla tanımlanmalı ve proje boyunca güncel tutulmalı.'
+        neden: 'Plan, kimin hangi analizi ne zaman yapacağını belirler; denetimin başlangıç noktasıdır.'
+        kanit: 'RAMS planı (veya emniyet planı), rol atamaları.'
+        otomatik: yok
+        esqa: []
+      - id: 'RAMS gereksinimleri'
+        madde: null
+        grup: surec
+        baslik: 'RAMS gereksinimlerinin belirlenmesi ve dağıtılması'
+        ozet: 'Sistem için güvenilirlik, kullanılabilirlik, bakım ve emniyet hedefleri sayısal/ölçülebilir biçimde konmalı ve alt sistemlere (yazılım dahil) dağıtılmalı.'
+        neden: 'Yazılımın neyi ne kadar güvenilir yapması gerektiği bu dağıtımdan öğrenilir.'
+        kanit: 'RAMS gereksinim şartnamesi, tahsis belgesi.'
+        otomatik: kismi
+        esqa: [en50126.reliability]
+        esqa_not: 'esqa çökme/taşma/kilitlenme riski taşıyan kritik yazılım hatalarını gösterir; hedefin karşılandığını kanıtlamaz.'
+        dogrula: true
+      - id: 'Tehlike kaydı'
+        madde: null
+        grup: emniyet
+        baslik: 'Tehlike kaydı (hazard log)'
+        ozet: 'Belirlenen her tehlike, nedeni, alınan önlem, kalan risk ve kapanış durumuyla merkezi bir kayıtta izlenmeli.'
+        neden: 'Tehlike kaydı, emniyetin proje boyunca nasıl yönetildiğini gösteren canlı belgedir; yazılım kaynaklı tehlikeler de buraya girmelidir.'
+        kanit: 'Tehlike kaydı, yazılım tehlike analizinden gelen girdiler, kapanış kanıtları.'
+        otomatik: yok
+        esqa: [en50126.hazard-log]
+        esqa_not: 'Manuel inceleme olarak kaydedilir; kritik esqa bulguları tehlike analizine girdi olabilir.'
+        dogrula: true
+      - id: 'Risk analizi ve değerlendirme'
+        madde: null
+        grup: emniyet
+        baslik: 'Risk analizi ve kabul ilkeleri'
+        ozet: 'Tehlikeler tanımlanmalı, riskleri değerlendirilmeli ve kabul edilebilirliğine kabul görmüş bir ilkeye göre karar verilmeli.'
+        neden: 'Hangi riskin kabul edildiği ve neden kabul edildiği yazılı olmalıdır.'
+        kanit: 'Tehlike tanımlama çalışmaları (ör. HAZOP), risk değerlendirme raporu.'
+        otomatik: yok
+        esqa: []
+        dogrula: true
+      - id: 'Emniyet gereksinimleri ve SIL tahsisi'
+        madde: null
+        grup: emniyet
+        baslik: 'Emniyet gereksinimleri ve bütünlük seviyesi tahsisi'
+        ozet: 'Emniyet fonksiyonları için tolere edilebilir tehlike oranları belirlenmeli ve bunlardan alt sistemlerin, yazılım dahil, emniyet bütünlük seviyesi çıkarılmalı.'
+        neden: 'Yazılım SIL''i buradan gelir; yanlış tahsis ya gereksiz maliyet ya da yetersiz emniyet demektir.'
+        kanit: 'Emniyet gereksinim şartnamesi, SIL tahsis kaydı.'
+        otomatik: yok
+        esqa: []
+        esqa_not: 'Ayrıntısı EN 50126-2''dedir.'
+        dogrula: true
+      - id: 'Güvenilirlik ve kullanılabilirlik analizleri'
+        madde: null
+        grup: emniyet
+        baslik: 'Güvenilirlik, kullanılabilirlik ve bakım analizleri'
+        ozet: 'Arıza türleri ve etkileri analizi (FMECA), güvenilirlik tahminleri gibi analizlerle hedeflerin tutturulacağı gösterilmeli.'
+        neden: 'Hedefin karşılandığı ancak analizle ya da sahada toplanan verilerle gösterilebilir.'
+        kanit: 'FMECA, güvenilirlik blok diyagramları, bakım analizleri.'
+        otomatik: yok
+        esqa: []
+      - id: 'Emniyet marjları'
+        madde: null
+        grup: yazilim
+        baslik: 'Kaynak ve emniyet marjları'
+        ozet: 'Sistemin kaynak kullanımı (yazılım için bellek ve stack) tanımlanmış sınırlarla ve pay bırakılarak tasarlanmalı.'
+        neden: 'Marjı olmayan bir sistemde küçük bir değişiklik ya da beklenmedik yük arızaya dönüşür.'
+        kanit: 'Bellek/stack bütçesi ve ölçümleri, marj hedefleri.'
+        otomatik: kismi
+        esqa: [en50126.margins]
+        esqa_not: 'esqa RAM/Flash ve görev stack kullanımını gösterir.'
+        dogrula: true
+      - id: 'Doğrulama, geçerleme ve kabul'
+        madde: null
+        grup: surec
+        baslik: 'Doğrulama, geçerleme ve sistem kabulü'
+        ozet: 'Her fazın çıktısı doğrulanmalı; sistemin RAMS gereksinimlerini karşıladığı geçerlenmeli ve kabul edilmeli.'
+        neden: 'Kabul, sistemin işletmeye alınabileceğine dair resmî karardır.'
+        kanit: 'Doğrulama ve geçerleme raporları, kabul belgeleri.'
+        otomatik: yok
+        esqa: []
+      - id: 'Emniyet vakası'
+        madde: null
+        grup: surec
+        baslik: 'Emniyet vakası (safety case)'
+        ozet: 'Sistemin emniyetli olduğuna dair gerekçeli argüman ve kanıtlar tek bir belgede toplanmalı.'
+        neden: 'Onay makamı kararını emniyet vakasına göre verir; yazılım kanıtları da burada yer alır.'
+        kanit: 'Emniyet vakası ve ekleri (yazılım doğrulama raporları dahil).'
+        otomatik: yok
+        esqa: []
+        esqa_not: 'Emniyet vakasının ayrıntılı yapısı EN 50129''dadır.'
+        dogrula: true
+      - id: 'İşletme ve değişiklik'
+        madde: null
+        grup: surec
+        baslik: 'İşletme, izleme ve değişiklik yönetimi'
+        ozet: 'İşletmede arızalar kaydedilip analiz edilmeli; değişiklikler RAMS etkisi açısından değerlendirilmeli.'
+        neden: 'Sahadaki gerçek arıza verisi, tahminlerin doğruluğunu sınar.'
+        kanit: 'Arıza raporlama ve düzeltici faaliyet kayıtları (FRACAS), değişiklik etki analizleri.'
+        otomatik: yok
+        esqa: []
+
+  - standard: IEC-61508
+    tanim: 'Elektrik, elektronik ve programlanabilir elektronik emniyet sistemleri için temel fonksiyonel emniyet standardıdır; otomotiv (ISO 26262), demiryolu (EN 50716) ve medikal (IEC 62304) standartları bundan türemiştir. 3. bölümü yazılımla ilgilidir: yazılım yaşam döngüsünü ve emniyet bütünlük seviyesine (SIL 1–4) göre hangi tekniklerin önerildiğini Ek A ve Ek B tablolarıyla verir. Emniyet fonksiyonu taşıyan bir firmware, uygulanan teknikleri ve doğrulama kanıtlarını bağımsız değerlendirmeye sunmak zorundadır.'
+    groups:
+      - {id: yasam-dongusu, baslik: 'Yazılım yaşam döngüsü'}
+      - {id: teknik, baslik: 'Teknik ve ölçüt tabloları'}
+      - {id: dogrulama, baslik: 'Doğrulama ve değerlendirme'}
+    items:
+      - id: '61508-3 6 Kalite yönetimi'
+        madde: '6'
+        grup: yasam-dongusu
+        baslik: 'Yazılım kalite yönetimi ve fonksiyonel emniyet yönetimi'
+        ozet: 'Emniyetle ilgili yazılım, tanımlı bir kalite ve emniyet yönetim sistemi içinde geliştirilmeli; sorumluluklar ve konfigürasyon yönetimi belirlenmeli.'
+        neden: 'Teknikler ne kadar iyi olursa olsun, yönetimi olmayan bir süreçte tutarlı uygulanmaz.'
+        kanit: 'Fonksiyonel emniyet yönetim planı, kalite sistemi, konfigürasyon yönetimi kayıtları.'
+        otomatik: yok
+        esqa: []
+        dogrula: true
+      - id: 'SIL''e göre teknik seçimi'
+        madde: null
+        grup: yasam-dongusu
+        baslik: 'SIL''e göre teknik seçimi'
+        ozet: 'Ek A tablolarındaki teknikler yazılımın SIL''ine göre ''şiddetle önerilir / önerilir / önerilmez'' derecelidir; proje hangi teknikleri uyguladığını ve uygulamadıklarının gerekçesini belirtmelidir.'
+        neden: 'Standart tek bir yol dayatmaz; seçilen teknik kombinasyonunun SIL için yeterli olduğu gösterilmelidir.'
+        kanit: 'Teknik seçim tablosu (genellikle doğrulama veya emniyet planında), gerekçeler.'
+        otomatik: kismi
+        esqa: []
+        esqa_not: 'esqa bazı tekniklerin (statik analiz, kodlama standardı) uygulandığını gösterir; seçimin yeterliliğine değerlendirici karar verir.'
+      - id: '61508-3 7.2 Emniyet gereksinimleri'
+        madde: '7.2'
+        grup: yasam-dongusu
+        baslik: 'Yazılım emniyet gereksinimleri şartnamesi'
+        ozet: 'Yazılımın gerçekleştireceği emniyet fonksiyonları ve bütünlük gereksinimleri açık, doğrulanabilir biçimde yazılmalı (Tablo A.1).'
+        neden: 'Emniyet gereksinimi net değilse ne tasarlanacağı ne de test edileceği bilinir.'
+        kanit: 'Yazılım emniyet gereksinimleri şartnamesi, gözden geçirme kayıtları.'
+        otomatik: yok
+        esqa: []
+      - id: '61508-3 7.4.3 Mimari'
+        madde: '7.4.3'
+        grup: yasam-dongusu
+        baslik: 'Yazılım mimarisi tasarımı'
+        ozet: 'Mimari; emniyetle ilgili ve ilgisiz kısımları ayırmalı, hata algılama ve hataya dayanıklılık önlemlerini tanımlamalı (Tablo A.2).'
+        neden: 'Emniyetle ilgisiz kodun emniyet fonksiyonunu bozamayacağı mimaride gösterilir.'
+        kanit: 'Mimari tasarım belgesi, mimari gözden geçirme kaydı.'
+        otomatik: yok
+        esqa: []
+      - id: '61508-3 7.4.4 Araç seçimi'
+        madde: '7.4.4'
+        grup: yasam-dongusu
+        baslik: 'Destek araçları ve programlama dili (T1/T2/T3)'
+        ozet: 'Araçlar sınıflandırılmalı (T1: çıktıya etkisiz, T2: doğrulama aracı, T3: çıktıyı doğrudan üreten derleyici gibi) ve T2/T3 araçlar için güven kanıtı sunulmalı; dil ve dil alt kümesi uygun seçilmeli (Tablo A.3).'
+        neden: 'Derleyici veya analiz aracı hatası bütün doğrulamayı geçersiz kılabilir.'
+        kanit: 'Araç listesi ve sınıfları, araç sürümleri, araç doğrulama/kullanım geçmişi kanıtları, dil seçim gerekçesi.'
+        otomatik: yok
+        esqa: []
+        esqa_not: 'esqa T2 aracıdır; doğruluk raporu araç güveni için kanıt olabilir. Bu standart katalogunda ayrı bir araç kontrolü yoktur.'
+      - id: '61508-3 7.4.6 Kodlama'
+        madde: '7.4.6'
+        grup: yasam-dongusu
+        baslik: 'Kod gerçekleştirme'
+        ozet: 'Kod okunabilir, test edilebilir olmalı ve kodlama standardına uymalı; her modül incelenmeli.'
+        neden: 'Kod incelemesi, analiz araçlarının göremediği mantık hatalarını yakalar.'
+        kanit: 'Kaynak kod, kod inceleme kayıtları, statik analiz sonuçları.'
+        otomatik: kismi
+        esqa: []
+        esqa_not: 'Kodlama standardı uygunluğu aşağıdaki Tablo B.1 maddelerinde ölçülür.'
+      - id: 'Tablo A.4 / B.1-1 kodlama standardı'
+        madde: 'Tablo A.4 / B.1'
+        grup: teknik
+        baslik: 'Kodlama standardı kullanımı'
+        ozet: 'Proje bir kodlama standardı (C için genellikle MISRA C) kullanmalı ve uyumu kontrol etmeli.'
+        neden: 'Kodlama standardı dilin tehlikeli özelliklerini dışarıda bırakır.'
+        kanit: 'Kodlama standardı belgesi, uyum raporu, sapma kayıtları.'
+        otomatik: kismi
+        esqa: [61508.b1-coding-standard]
+      - id: 'Tablo B.1-2/3 dinamik nesne yok'
+        madde: 'Tablo B.1'
+        grup: teknik
+        baslik: 'Dinamik nesne ve değişken kullanılmaması'
+        ozet: 'Çalışma sırasında bellek ayırma ve boyutu çalışma anında belirlenen değişkenler kullanılmamalı veya kontrollü olmalı.'
+        neden: 'Dinamik bellek, bellek tükenmesi ve tahmin edilemeyen zamanlama riski getirir.'
+        kanit: 'Statik analiz sonucu, kodlama standardındaki ilgili yasak.'
+        otomatik: tam
+        esqa: [61508.b1-dynamic]
+      - id: 'Tablo B.1-4 kesmeler'
+        madde: 'Tablo B.1'
+        grup: teknik
+        baslik: 'Sınırlı kesme kullanımı'
+        ozet: 'Kesme (interrupt) kullanımı sınırlı ve gerekçeli olmalı; kesme ile ana kod arasında paylaşılan veri korunmalı.'
+        neden: 'Kesme ile görev aynı değişkene korumasız eriştiğinde ender ve tekrar üretilemeyen hatalar çıkar.'
+        kanit: 'Kesme listesi ve öncelikleri, paylaşılan veri analizi.'
+        otomatik: kismi
+        esqa: [61508.b1-interrupts]
+        esqa_not: 'esqa ISR ile görev arasında korumasız paylaşılan verileri bulur; kesme tasarımının yeterliliği manueldir.'
+      - id: 'Tablo B.1-5 işaretçiler'
+        madde: 'Tablo B.1'
+        grup: teknik
+        baslik: 'Sınırlı işaretçi kullanımı'
+        ozet: 'İşaretçi kullanımı sınırlı olmalı; NULL ve sınır dışı işaretçi hataları bulunmamalı.'
+        neden: 'İşaretçi hataları belleği bozar ve hata yerinden çok uzakta belirti verir.'
+        kanit: 'Statik analiz sonucu, kod incelemesi.'
+        otomatik: kismi
+        esqa: [61508.b1-pointers]
+      - id: 'Tablo B.1-6 özyineleme'
+        madde: 'Tablo B.1'
+        grup: teknik
+        baslik: 'Sınırlı özyineleme'
+        ozet: 'Özyineleme kullanılmamalı ya da derinliği kesin sınırlanmalı.'
+        neden: 'Özyinelemede stack kullanımı önceden hesaplanamaz.'
+        kanit: 'Çağrı grafiği analizi sonucu.'
+        otomatik: tam
+        esqa: [61508.b1-recursion]
+      - id: 'Tablo B.1-8 tip dönüşümü'
+        madde: 'Tablo B.1'
+        grup: teknik
+        baslik: 'Otomatik tip dönüşümünün önlenmesi'
+        ozet: 'Derleyicinin kendiliğinden yaptığı tip dönüşümlerine dayanılmamalı; dönüşümler açık yazılmalı.'
+        neden: 'Örtük dönüşüm işaret kaybına, değer kırpılmasına ve beklenmeyen sonuçlara yol açar.'
+        kanit: 'MISRA essential type kuralları ve derleyici dönüşüm uyarılarının sonucu.'
+        otomatik: tam
+        esqa: [61508.b1-conversion]
+      - id: 'Tablo A.9 / B.8 statik analiz'
+        madde: 'Tablo A.9 / B.8'
+        grup: teknik
+        baslik: 'Statik analiz'
+        ozet: 'Kontrol akışı, veri akışı, sınır değer ve çalışma zamanı hata davranışı gibi statik analizler uygulanmalı.'
+        neden: 'Statik analiz, testte tetiklenmesi zor hataları kod çalışmadan bulur.'
+        kanit: 'Statik analiz raporları, bulguların kapanış kayıtları.'
+        otomatik: kismi
+        esqa: [61508.b8-static]
+        esqa_not: 'esqa analizin yapıldığını ve sonuçlarını kaydeder.'
+      - id: 'Tablo B.8 WCET'
+        madde: 'Tablo B.8'
+        grup: teknik
+        baslik: 'En kötü durum çalışma süresi ve kaynak analizi'
+        ozet: 'Emniyet fonksiyonlarının zaman sınırını aşmayacağı en kötü durum çalışma süresi (WCET) analizi veya ölçümüyle gösterilmeli.'
+        neden: 'Gerçek zamanlı emniyet fonksiyonu geç kalırsa doğru sonuç da işe yaramaz.'
+        kanit: 'WCET analiz raporu veya zamanlama ölçümleri.'
+        otomatik: yok
+        esqa: [61508.wcet]
+        esqa_not: 'esqa yalnız yapısal göstergeler verir; WCET için ölçüm veya özel araç gerekir.'
+        dogrula: true
+      - id: 'Tablo B.9 modüler yaklaşım'
+        madde: 'Tablo B.9'
+        grup: teknik
+        baslik: 'Modüler yaklaşım'
+        ozet: 'Modül boyutu, karmaşıklığı ve parametre sayısı sınırlanmalı; modüller tek bir görev üstlenmeli.'
+        neden: 'Küçük ve basit modüller hem incelenebilir hem test edilebilir.'
+        kanit: 'Karmaşıklık, boyut ve parametre metrikleri; tasarım kuralları.'
+        otomatik: tam
+        esqa: [61508.b9-modular]
+      - id: '61508-3 7.4.7 / 7.4.8 test'
+        madde: '7.4.7'
+        grup: dogrulama
+        baslik: 'Modül ve entegrasyon testi'
+        ozet: 'Her modül ve entegrasyon adımı test edilmeli; SIL''e göre yapısal test kapsamı ölçülmeli (Tablo A.5, B.2).'
+        neden: 'Test, statik analizin göremediği işlevsel hataları bulur.'
+        kanit: 'Test şartnameleri, test sonuçları, kapsam raporları.'
+        otomatik: yok
+        esqa: []
+        dogrula: true
+      - id: '61508-3 7.9 Doğrulama'
+        madde: '7.9'
+        grup: dogrulama
+        baslik: 'Yazılım doğrulama'
+        ozet: 'Her faz çıktısının girdileriyle tutarlı ve doğru olduğu planlı biçimde doğrulanmalı.'
+        neden: 'Doğrulama kaydı, her adımın kontrol edildiğinin kanıtıdır.'
+        kanit: 'Doğrulama planı, doğrulama raporları.'
+        otomatik: kismi
+        esqa: [61508.fsa]
+        esqa_not: 'Doğrulama planının varlığı manuel kontrolde kaydedilir; statik analiz bölümünü esqa raporları destekler.'
+      - id: '61508-1 8 Fonksiyonel emniyet değerlendirmesi'
+        madde: '61508-1 §8'
+        grup: dogrulama
+        baslik: 'Fonksiyonel emniyet değerlendirmesi (FSA)'
+        ozet: 'Bağımsız bir kişi veya kurum, SIL''e göre gereken bağımsızlık seviyesinde, emniyetin sağlandığını değerlendirmeli.'
+        neden: 'Değerlendirme, uygulanan sürecin ve kanıtların yeterli olduğuna dair son bağımsız karardır.'
+        kanit: 'FSA planı ve raporu, değerlendiricinin bağımsızlık kaydı.'
+        otomatik: yok
+        esqa: [61508.fsa]
+        esqa_not: 'Manuel inceleme olarak kaydedilir.'
+
+  - standard: AQAP-2210
+    tanim: 'NATO''nun savunma sözleşmelerinde, AQAP-2110 kalite gereksinimlerine ek olarak yazılım için koyduğu kalite güvence şartlarıdır. Yükleniciden plan (geliştirme, kalite güvence, konfigürasyon yönetimi), doğrulama kayıtları, metrikler, hazır/üçüncü taraf yazılım kontrolü ve problem çözme kayıtları ister. Devlet kalite güvence temsilcisi bu kayıtları denetler; bu yüzden firmware ekibinin her işi kayıtlı ve geri izlenebilir yapması gerekir.'
+    groups:
+      - {id: planlama, baslik: 'Planlama'}
+      - {id: kayit, baslik: 'Kayıt ve kontrol'}
+      - {id: urun, baslik: 'Ürün ve tedarik'}
+    items:
+      - id: 'Yazılım geliştirme planı'
+        madde: null
+        grup: planlama
+        baslik: 'Yazılım geliştirme planı (SDP)'
+        ozet: 'Geliştirme yaşam döngüsü, faaliyetler, yöntemler, araçlar, standartlar ve teslimatlar bir planla tanımlanmalı.'
+        neden: 'Plan, müşterinin ve kalite temsilcisinin işi neye göre denetleyeceğini belirler.'
+        kanit: 'Onaylı SDP ve revizyon geçmişi.'
+        otomatik: yok
+        esqa: [aqap.plans]
+        esqa_not: 'Manuel inceleme olarak kaydedilir.'
+      - id: 'Yazılım kalite güvence planı'
+        madde: null
+        grup: planlama
+        baslik: 'Yazılım kalite güvence planı (SQAP)'
+        ozet: 'Kalite güvence faaliyetleri (incelemeler, denetimler, ölçüm, kayıtlar) ve sorumluları tanımlanmalı.'
+        neden: 'Kalite güvence, geliştirmeden ayrı bir gözle yapılmalıdır; plan bunun nasıl olacağını yazar.'
+        kanit: 'Onaylı SQAP, kalite denetim kayıtları.'
+        otomatik: yok
+        esqa: [aqap.plans]
+      - id: 'Konfigürasyon yönetimi'
+        madde: null
+        grup: planlama
+        baslik: 'Konfigürasyon yönetimi planı ve uygulaması (SCMP)'
+        ozet: 'Konfigürasyon öğeleri tanımlanmalı, sürüm kontrolü, değişiklik kontrolü, durum kaydı ve denetimi yapılmalı.'
+        neden: 'Teslim edilen firmware''in tam olarak hangi koddan ve araçlarla üretildiği her zaman gösterilebilmelidir.'
+        kanit: 'SCMP, sürüm etiketleri, değişiklik kontrol kurulu kayıtları, konfigürasyon denetim raporları.'
+        otomatik: kismi
+        esqa: [aqap.plans, aqap.verification-records]
+        esqa_not: 'esqa analizleri commit kimliğine bağlar; CM süreci manueldir.'
+      - id: 'Gereksinim yönetimi'
+        madde: null
+        grup: planlama
+        baslik: 'Gereksinim yönetimi ve izlenebilirlik'
+        ozet: 'Yazılım gereksinimleri belgelenmeli, değişiklikleri kontrol edilmeli ve tasarıma, koda, teste kadar izlenebilmeli.'
+        neden: 'Sözleşmede istenen her yeteneğin teslim edildiği izlenebilirlikle gösterilir.'
+        kanit: 'Gereksinim belgesi, izlenebilirlik matrisi.'
+        otomatik: yok
+        esqa: []
+      - id: 'Doğrulama ve geçerleme kayıtları'
+        madde: null
+        grup: kayit
+        baslik: 'Doğrulama ve geçerleme kayıtları'
+        ozet: 'İnceleme, analiz ve test faaliyetlerinin sonuçları, hangi sürüme yapıldığıyla birlikte kaydedilmeli.'
+        neden: 'Kayıt yoksa faaliyet yapılmamış sayılır; hangi sürüme yapıldığı belli değilse kayıt işe yaramaz.'
+        kanit: 'Test ve analiz raporları (sürüm kimliğiyle), inceleme tutanakları.'
+        otomatik: kismi
+        esqa: [aqap.verification-records]
+        esqa_not: 'esqa her analizi bir revizyona bağlar ve raporu arşivlenebilir verir.'
+      - id: 'Yazılım kalite kayıtları'
+        madde: null
+        grup: kayit
+        baslik: 'Kalite kayıtlarının tutulması'
+        ozet: 'Kalite faaliyetlerinin kayıtları saklanmalı, erişilebilir olmalı ve müşteri temsilcisinin denetimine açık tutulmalı.'
+        neden: 'Denetçi geçmişe dönük kanıt ister; kayıtlar kaybolmamalıdır.'
+        kanit: 'Kayıt saklama prosedürü, arşiv.'
+        otomatik: kismi
+        esqa: [aqap.verification-records]
+        esqa_not: 'esqa analiz geçmişini ve triage kararlarını saklar; kurumun kayıt prosedürü manueldir.'
+      - id: 'Yazılım metrikleri'
+        madde: null
+        grup: kayit
+        baslik: 'Yazılım ürün ve süreç metrikleri'
+        ozet: 'Ürün kalitesini ve süreç durumunu gösteren metrikler toplanmalı ve değerlendirilmeli.'
+        neden: 'Metrikler sorunların büyümeden görülmesini sağlar.'
+        kanit: 'Metrik raporları, eğilim grafikleri.'
+        otomatik: kismi
+        esqa: [aqap.metrics]
+        esqa_not: 'esqa karmaşıklık, tekrar, bellek ve bulgu yoğunluğunu toplar.'
+      - id: 'Problem raporlama ve düzeltici faaliyet'
+        madde: null
+        grup: kayit
+        baslik: 'Problem raporlama ve düzeltici faaliyet'
+        ozet: 'Bulunan her problem kaydedilmeli, analiz edilmeli, çözümü izlenmeli; tekrar etmemesi için kök neden önlemi alınmalı.'
+        neden: 'Kayıtsız düzeltilen hata, aynı hatanın tekrar yapılmasını engellemez.'
+        kanit: 'Problem raporları, düzeltici faaliyet kayıtları, kapanış onayları.'
+        otomatik: kismi
+        esqa: [aqap.problem-reporting]
+        esqa_not: 'esqa kritik bulguların durumunu ve triage geçmişini (kim, ne zaman, gerekçe) gösterir.'
+      - id: 'İncelemeler ve denetimler'
+        madde: null
+        grup: kayit
+        baslik: 'Ortak incelemeler ve denetimler'
+        ozet: 'Proje kilometre taşlarında müşteriyle ortak teknik incelemeler yapılmalı; iç kalite denetimleri planlanmalı.'
+        neden: 'İnceleme, sorunların teslimattan önce müşteriyle birlikte görülmesini sağlar.'
+        kanit: 'İnceleme tutanakları, aksiyon listeleri, denetim raporları.'
+        otomatik: yok
+        esqa: []
+      - id: 'COTS ve yeniden kullanılan yazılım'
+        madde: null
+        grup: urun
+        baslik: 'Hazır, açık kaynak ve yeniden kullanılan yazılımın kontrolü'
+        ozet: 'Projeye giren hazır/üçüncü taraf yazılımlar (RTOS, HAL, kütüphaneler) belirlenmeli, uygunlukları değerlendirilmeli ve sürümleri kontrol edilmeli.'
+        neden: 'Kendi yazmadığınız kod da sizin ürününüzün parçasıdır; hatası ve açığı sizin sorumluluğunuzdur.'
+        kanit: 'Yazılım envanteri (SBOM), değerlendirme kayıtları, lisans ve zafiyet kontrolü.'
+        otomatik: kismi
+        esqa: [aqap.cots]
+        esqa_not: 'esqa CycloneDX SBOM çıkarır ve bilinen zafiyetleri tarar; uygunluk değerlendirmesi manueldir.'
+      - id: 'Alt yüklenici kontrolü'
+        madde: null
+        grup: urun
+        baslik: 'Alt yüklenici yönetimi'
+        ozet: 'Alt yükleniciye verilen yazılım işine de aynı kalite gereksinimleri aktarılmalı ve izlenmeli.'
+        neden: 'Alt yüklenicinin zayıf süreci ana yüklenicinin teslimatını etkiler.'
+        kanit: 'Alt yüklenici sözleşmeleri, gereksinim aktarım kayıtları, alt yüklenici denetimleri.'
+        otomatik: yok
+        esqa: []
+      - id: 'Geliştirme ortamı ve araçlar'
+        madde: null
+        grup: urun
+        baslik: 'Geliştirme ve test ortamının kontrolü'
+        ozet: 'Derleyici, analiz ve test araçları tanımlanmalı, sürümleri sabitlenmeli ve uygunlukları gösterilmeli.'
+        neden: 'Farklı derleyici sürümü farklı ikili dosya üretir; ortam kontrol edilmezse sonuçlar tekrarlanamaz.'
+        kanit: 'Araç listesi ve sürümleri, yapı ortamı tanımı (ör. Docker imajı).'
+        otomatik: kismi
+        esqa: []
+        esqa_not: 'esqa analizde kullanılan araç sürümlerini kaydeder.'
+      - id: 'Teslimat ve kabul'
+        madde: null
+        grup: urun
+        baslik: 'Teslimat ve ürün kabulü'
+        ozet: 'Teslim edilen yazılımın içeriği, sürümü ve belgeleri tanımlanmalı; kabul testleri müşteriyle yapılmalı.'
+        neden: 'Kabul, sözleşme yükümlülüğünün yerine getirildiğinin resmî kanıtıdır.'
+        kanit: 'Sürüm tanım belgesi, kabul test raporları.'
+        otomatik: yok
+        esqa: []
+
+  - standard: IEC-62443
+    tanim: 'Endüstriyel otomasyon ve kontrol sistemleri için siber güvenlik standart serisidir. 4-1 bölümü ürün üreticisinin güvenli geliştirme sürecini (8 pratik: SM, SR, SD, SI, SVV, DM, SUM, SG), 4-2 bölümü ise bileşenin taşıması gereken teknik güvenlik özelliklerini (CR gereksinimleri; gömülü cihazlar için ek EDR gereksinimleri) tanımlar. Ağa bağlanan bir endüstriyel cihazın firmware''i; güvenli kodlama, bağımlılık zafiyet takibi, güncelleme ve kimlik bilgisi yönetimi konularında kanıt göstermelidir.'
+    groups:
+      - {id: gelistirme, baslik: '4-1 Güvenli geliştirme süreci'}
+      - {id: bilesen, baslik: '4-2 Bileşen gereksinimleri'}
+    items:
+      - id: '4-1 SM'
+        madde: 'SM-1…SM-13'
+        grup: gelistirme
+        baslik: 'Güvenlik yönetimi (SM)'
+        ozet: 'Güvenli geliştirme süreci tanımlanmalı; sorumluluklar, geliştirme ortamının güvenliği, özel anahtarların korunması ve süreçteki zayıflıkların iyileştirilmesi yönetilmeli.'
+        neden: 'Güvenlik ürüne sonradan eklenemez; sürecin her adımında yer almalıdır.'
+        kanit: 'Güvenli geliştirme yaşam döngüsü belgesi, rol atamaları, imza anahtarı yönetim prosedürü.'
+        otomatik: yok
+        esqa: []
+        dogrula: true
+      - id: '4-1 SM-9 / SM-10'
+        madde: 'SM-9, SM-10'
+        grup: gelistirme
+        baslik: 'Dışarıdan sağlanan bileşenler'
+        ozet: 'Projede kullanılan üçüncü taraf bileşenler (açık kaynak kütüphane, RTOS, yığın) listelenmeli ve güvenlik riskleri değerlendirilmeli.'
+        neden: 'Firmware''deki açıkların büyük kısmı kullanılan hazır kütüphanelerden gelir.'
+        kanit: 'SBOM, bileşen değerlendirme kayıtları, tedarikçi güvenlik gereksinimleri.'
+        otomatik: kismi
+        esqa: [62443.sbom, 62443.svv3]
+        esqa_not: 'esqa CycloneDX SBOM çıkarır ve bilinen zafiyetleri tarar.'
+      - id: '4-1 SR-2'
+        madde: 'SR-2'
+        grup: gelistirme
+        baslik: 'Tehdit modeli'
+        ozet: 'Ürünün hangi saldırılara açık olduğu, saldırı yüzeyi ve veri akışları üzerinden tehdit modeliyle analiz edilmeli.'
+        neden: 'Hangi tehdide karşı korunduğunu bilmeyen ürün yanlış yere yatırım yapar.'
+        kanit: 'Tehdit modeli belgesi ve güncelleme kayıtları.'
+        otomatik: yok
+        esqa: [62443.threat-model]
+        esqa_not: 'Manuel inceleme olarak kaydedilir.'
+      - id: '4-1 SR'
+        madde: 'SR-1, SR-3…SR-5'
+        grup: gelistirme
+        baslik: 'Güvenlik bağlamı ve güvenlik gereksinimleri'
+        ozet: 'Ürünün kullanılacağı ortam tanımlanmalı ve güvenlik gereksinimleri yazılıp gözden geçirilmeli.'
+        neden: 'Güvenlik gereksinimi olmadan tasarım ve test neye göre yapılacağını bilemez.'
+        kanit: 'Ürün güvenlik bağlamı, güvenlik gereksinimleri, gözden geçirme kayıtları.'
+        otomatik: yok
+        esqa: []
+        dogrula: true
+      - id: '4-1 SD'
+        madde: 'SD-1…SD-4'
+        grup: gelistirme
+        baslik: 'Güvenli tasarım (SD)'
+        ozet: 'Tasarım, katmanlı savunma ve en az yetki gibi güvenli tasarım ilkelerine göre yapılmalı ve güvenlik açısından incelenmeli.'
+        neden: 'Tasarım hatası kodla düzeltilemez; tasarımda yakalanmalıdır.'
+        kanit: 'Güvenlik mimarisi, tasarım inceleme kayıtları.'
+        otomatik: yok
+        esqa: []
+        dogrula: true
+      - id: '4-1 SI-1'
+        madde: 'SI-1'
+        grup: gelistirme
+        baslik: 'Güvenlik gerçekleştirme incelemesi'
+        ozet: 'Kod, güvenlik açısından incelenmeli; statik analiz bu incelemenin parçasıdır ve kod deposunda gizli bilgi (parola, anahtar) bırakılmamalı.'
+        neden: 'Gerçekleştirme hataları en çok kullanılan saldırı yoludur.'
+        kanit: 'Kod inceleme kayıtları, statik analiz raporları, gizli bilgi taraması sonuçları.'
+        otomatik: kismi
+        esqa: [62443.secrets-scan]
+        esqa_not: 'esqa depoda gizli bilgi taraması ve statik analiz yapar; insan incelemesi manueldir.'
+      - id: '4-1 SI-2'
+        madde: 'SI-2'
+        grup: gelistirme
+        baslik: 'Güvenli kodlama standardı'
+        ozet: 'Güvenli kodlama standardı (CERT C, MISRA C gibi) seçilmeli ve uygulandığı gösterilmeli.'
+        neden: 'Bilinen hatalı kodlama kalıplarından kaçınmak, açıkların çoğunu baştan engeller.'
+        kanit: 'Kodlama standardı belgesi, uyum raporları.'
+        otomatik: kismi
+        esqa: [62443.si2]
+        esqa_not: 'esqa yüksek önemli güvenlik ihlallerini sayar.'
+      - id: '4-1 SVV'
+        madde: 'SVV-1…SVV-5'
+        grup: gelistirme
+        baslik: 'Güvenlik doğrulama ve geçerleme testleri (SVV)'
+        ozet: 'Güvenlik gereksinimleri test edilmeli, tehditlere karşı önlemler denenmeli, zafiyet taraması (SVV-3) ve sızma testi (SVV-4) yapılmalı; testi yapanlar SL''e göre bağımsız olmalı.'
+        neden: 'Güvenlik önleminin çalıştığı ancak saldırgan gözüyle yapılan testle görülür.'
+        kanit: 'Güvenlik test raporları, zafiyet tarama sonuçları, sızma testi raporu.'
+        otomatik: kismi
+        esqa: [62443.svv3, 62443.threat-model]
+        esqa_not: 'esqa bilinen bağımlılık zafiyetlerini tarar; sızma testi manueldir.'
+      - id: '4-1 DM'
+        madde: 'DM-1…DM-6'
+        grup: gelistirme
+        baslik: 'Güvenlik sorunlarının yönetimi (DM)'
+        ozet: 'Dışarıdan bildirilen veya içeride bulunan güvenlik açıkları alınmalı, değerlendirilmeli, çözülmeli ve gerektiğinde kamuya duyurulmalı.'
+        neden: 'Açık bulunduğunda ne yapılacağı önceden belli değilse cevap gecikir.'
+        kanit: 'Zafiyet bildirim kanalı, zafiyet kayıtları, güvenlik bültenleri.'
+        otomatik: kismi
+        esqa: []
+        esqa_not: 'esqa''daki bulgu triage geçmişi iç bulgular için kayıt olabilir.'
+        dogrula: true
+      - id: '4-1 SUM'
+        madde: 'SUM-1…SUM-5'
+        grup: gelistirme
+        baslik: 'Güvenlik güncellemeleri (SUM)'
+        ozet: 'Güvenlik yamaları test edilmeli, belgelenmeli ve kullanıcıya güvenli ve zamanında ulaştırılmalı.'
+        neden: 'Sahada güncellenemeyen cihaz, bulunan her açıkla sonsuza kadar yaşar.'
+        kanit: 'Güncelleme prosedürü, sürüm notları, yama teslim kayıtları.'
+        otomatik: yok
+        esqa: []
+        dogrula: true
+      - id: '4-1 SG'
+        madde: 'SG-1…SG-7'
+        grup: gelistirme
+        baslik: 'Güvenlik kılavuzları (SG)'
+        ozet: 'Kullanıcıya ürünün güvenli kurulumu, sıkılaştırılması, işletilmesi ve güvenli elden çıkarılması için kılavuz verilmeli.'
+        neden: 'Güvenli ürün yanlış yapılandırılırsa güvensiz çalışır.'
+        kanit: 'Güvenlik kılavuzu, sıkılaştırma rehberi.'
+        otomatik: yok
+        esqa: []
+        dogrula: true
+      - id: '4-2 CR 1.5'
+        madde: 'CR 1.5'
+        grup: bilesen
+        baslik: 'Kimlik doğrulayıcı yönetimi'
+        ozet: 'Parola, anahtar gibi kimlik doğrulayıcılar güvenli biçimde üretilmeli, saklanmalı ve değiştirilebilmeli; kodun içine sabit yazılmamalı.'
+        neden: 'Firmware içine gömülü parola, aynı modeldeki bütün cihazların ortak anahtarı olur.'
+        kanit: 'Kimlik bilgisi yönetim tasarımı, sabit kimlik bilgisi taraması sonucu.'
+        otomatik: kismi
+        esqa: [62443.cr15]
+        esqa_not: 'esqa koddaki sabit kimlik bilgisi ve anahtarları bulur; anahtar yönetim tasarımı manueldir.'
+      - id: '4-2 CR 3.4 / EDR 3.14'
+        madde: 'CR 3.4, EDR 3.14'
+        grup: bilesen
+        baslik: 'Yazılım bütünlüğü ve güvenli önyükleme'
+        ozet: 'Cihaz, çalıştırdığı yazılımın değiştirilmediğini doğrulayabilmeli; gömülü cihazda önyükleme zinciri bütünlüğü kontrol edilmeli.'
+        neden: 'İmzası doğrulanmayan firmware''e saldırgan kendi kodunu yükleyebilir.'
+        kanit: 'Güvenli önyükleme tasarımı, imza doğrulama testleri.'
+        otomatik: yok
+        esqa: []
+        dogrula: true
+      - id: '4-2 CR 3.5'
+        madde: 'CR 3.5'
+        grup: bilesen
+        baslik: 'Girdi doğrulama'
+        ozet: 'Dışarıdan gelen her veri (protokol çerçevesi, komut, parametre) kullanılmadan önce biçim ve sınır açısından doğrulanmalı.'
+        neden: 'Doğrulanmayan uzunluk alanı, en yaygın tampon taşması nedenidir.'
+        kanit: 'Girdi doğrulama tasarımı, statik analiz sonuçları, fuzz test sonuçları.'
+        otomatik: kismi
+        esqa: [62443.cr35]
+        esqa_not: 'esqa protokol çerçevesi doğrulama eksiklerini bulur; fuzz testi yapmaz.'
+      - id: '4-2 CR 4.3'
+        madde: 'CR 4.3'
+        grup: bilesen
+        baslik: 'Kriptografi kullanımı'
+        ozet: 'Kriptografi gerekiyorsa kabul görmüş algoritmalar, yeterli anahtar uzunlukları ve güvenli rastgele sayı üreteci kullanılmalı.'
+        neden: 'Zayıf algoritma veya tahmin edilebilir rastgele sayı, şifrelemeyi anlamsız kılar.'
+        kanit: 'Kriptografi tasarımı, kullanılan algoritma listesi, statik analiz sonucu.'
+        otomatik: kismi
+        esqa: [62443.cr43]
+        esqa_not: 'esqa zayıf rastgele sayı ve zayıf algoritma kullanımını bulur.'
+      - id: '4-2 CR 7.1 / CR 7.2'
+        madde: 'CR 7.1, CR 7.2'
+        grup: bilesen
+        baslik: 'Hizmet reddine karşı koruma ve kaynak yönetimi'
+        ozet: 'Cihaz, yoğun trafik veya saldırı altında temel işlevini sürdürebilmeli; bellek ve stack gibi kaynakların tükenmesi engellenmeli.'
+        neden: 'Kaynağı tükenen kontrol cihazı durur; bu da üretimi veya emniyeti etkiler.'
+        kanit: 'Kaynak bütçesi, yük/DoS test sonuçları, bellek/stack analizi.'
+        otomatik: kismi
+        esqa: [62443.cr72]
+        esqa_not: 'esqa bellek ve stack tükenmesi risklerini gösterir; yük testi manueldir.'
+      - id: '4-2 EDR 3.10'
+        madde: 'EDR 3.10'
+        grup: bilesen
+        baslik: 'Güncelleme desteği'
+        ozet: 'Gömülü cihaz, güvenlik güncellemelerinin güvenli biçimde yüklenebilmesini desteklemeli.'
+        neden: 'Güncelleme mekanizması yoksa 4-1 SUM pratiği uygulanamaz.'
+        kanit: 'Güncelleme (bootloader) tasarımı, güncelleme testleri.'
+        otomatik: yok
+        esqa: []
+        dogrula: true
+

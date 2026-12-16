@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -95,3 +96,73 @@ def test_misra_rules_endpoint(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
         assert len(body) == 175 and {x["rule"] for x in body} == set(MISRA_RULES)
         assert next(x for x in body if x["rule"] == "15.6")["ozet"].startswith("Döngü")
         c.app.state.esqa.store.engine.dispose()
+
+
+# --------------------------------------------------------------------------- all standards ("Standart Kuralları")
+def test_rule_reference_covers_every_catalog_standard() -> None:
+    from esqa.standards.compliance import load_catalog
+    from esqa.standards.reference import cert_checked_rules, cwe_checked, rule_reference
+
+    catalog = load_catalog()
+    ref = rule_reference()
+    assert [s["id"] for s in ref["standards"]] == [s["id"] for s in catalog["standards"]]
+    by = {s["id"]: s for s in ref["standards"]}
+    for s in ref["standards"]:
+        assert s["items"], f"{s['id']}: no items"
+        ids = [it["id"] for it in s["items"]]
+        assert len(ids) == len(set(ids)), f"{s['id']}: duplicate ids"
+        groups = {g["id"] for g in s["groups"]}
+        for it in s["items"]:
+            assert it.get("grup") in groups, f"{s['id']} {it['id']}: unknown group {it.get('grup')}"
+            assert it.get("baslik"), f"{s['id']} {it['id']}: no title"
+            assert it.get("neden") or it.get("ozet"), f"{s['id']} {it['id']}: no explanation"
+
+    assert by["MISRA-C:2012"]["kind"] == "misra" and len(by["MISRA-C:2012"]["items"]) == 175
+
+    cert = by["CERT-C"]["items"]
+    cert_ids = {it["id"] for it in cert}
+    assert all(re.fullmatch(r"[A-Z]{3}\d{2}-C", i) for i in cert_ids)
+    assert len([it for it in cert if it.get("tur") == "kural"]) >= 90
+    # every CERT id esqa attaches to a finding has an explanation, and is flagged as checked
+    assert not cert_checked_rules() - cert_ids, sorted(cert_checked_rules() - cert_ids)
+    assert next(it for it in cert if it["id"] == "ARR30-C")["denetleyen"]
+
+    cwe = by["CWE"]["items"]
+    cwe_ids = {it["id"] for it in cwe}
+    views = {"658", "937", "1000", "699"}       # CWE views/categories are not weaknesses
+    missing = sorted(cwe_checked() - cwe_ids - views, key=int)
+    assert not missing, f"CWE ids esqa reports without an explanation: {missing}"
+    assert all(it.get("resmi_ad") for it in cwe)
+    assert sum(1 for it in cwe if it.get("top25")) == 25
+
+    for s in ref["standards"]:
+        if s["kind"] != "process":
+            continue
+        cat = next(c for c in catalog["standards"] if c["id"] == s["id"])
+        check_ids = {c["id"] for c in cat.get("checks", [])}
+        linked = {c for it in s["items"] for c in it.get("esqa", [])}
+        assert linked <= check_ids
+        assert check_ids <= linked, f"{s['id']}: checks without a requirement item: {sorted(check_ids - linked)}"
+        assert s["tanim"], f"{s['id']}: no beginner description"
+        assert all(it.get("otomatik") in ("tam", "kismi", "yok") for it in s["items"])
+
+
+def test_rules_endpoint_and_cert_filter(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("ESQA_DB_URL", f"sqlite:///{tmp_path / 'esqa.db'}")
+    with TestClient(create_app()) as c:
+        body = c.get("/api/rules").json()
+        assert len(body["standards"]) == 10 and body["disclaimer"]
+        c.app.state.esqa.store.engine.dispose()
+
+    store = Store(f"sqlite:///{tmp_path / 's.db'}")
+    store.upsert_project("p", "P", str(tmp_path))
+    a = mk("cppcheck:arrayIndexOutOfBounds", line=1, standards={"CERT C": ["ARR30-C"]}, cwe=[787])
+    b = mk("esqa:api.strcpy", line=2, standards={"CERT C": ["STR31-C", "ARR30-C"]})
+    cc = mk("esqa:api.rand", line=3, standards={"CERT C": ["MSC30-C"]})
+    for i, f in enumerate((a, b, cc)):
+        f.fingerprint = f"c{i}"
+    store.save_run(RunResult(run_id="r", project_id="p", project_name="P", project_root=str(tmp_path),
+                             status="completed", findings=[a, b, cc]), trigger="cli")
+    assert sorted(f["location"]["line"] for f in store.query_findings("r", cert="arr30-c", state="all")[1]) == [1, 2]
+    assert [f["location"]["line"] for f in store.query_findings("r", cert="MSC30-C")[1]] == [3]
+    store.engine.dispose()

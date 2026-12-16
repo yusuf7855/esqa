@@ -260,13 +260,17 @@ export function FindingDrawer({ finding, onClose }: { finding: Finding | null; o
             ...(f.cwe?.length ? [["CWE", (
               <span className="flex flex-wrap gap-1.5">
                 {f.cwe.map((c) => (
-                  <a key={c} href={cweUrl(c)} target="_blank" rel="noreferrer" className="chip hover:text-ink">CWE-{c}<ExternalLink size={10} /></a>
+                  <span key={c} className="inline-flex items-center gap-1">
+                    <Link className="chip text-accent hover:underline" title="Zayıflığın açıklaması ve projedeki bulguları"
+                      to={link(`/p/${pid}/rules`, { std: "CWE", rule: String(c) })}>CWE-{c}</Link>
+                    <a href={cweUrl(c)} target="_blank" rel="noreferrer" className="text-muted hover:text-ink" title="MITRE sayfası"><ExternalLink size={11} /></a>
+                  </span>
                 ))}
               </span>
             )] as [string, ReactNode]] : []),
-            ...stds.map(([k, v]) => [k, <span className="flex flex-wrap gap-1.5">{v.map((r) => k === "MISRA C:2012" ? (
+            ...stds.map(([k, v]) => [k, <span className="flex flex-wrap gap-1.5">{v.map((r) => k === "MISRA C:2012" || k === "CERT C" ? (
               <Link key={r} className="chip text-accent hover:underline" title="Kuralın açıklaması ve projedeki kararlar"
-                to={link(`/p/${pid}/misra`, { rule: r.replace(/^Rule\s+/, "") })}>{r}</Link>
+                to={link(`/p/${pid}/rules`, k === "MISRA C:2012" ? { std: "MISRA-C:2012", rule: r.replace(/^Rule\s+/, "") } : { std: "CERT-C", rule: r })}>{r}</Link>
             ) : <span key={r} className="chip">{r}</span>)}</span>] as [string, ReactNode]),
             ["Parmak izi", <span className="mono text-[12px] text-muted">{f.fingerprint}</span>],
           ]} />

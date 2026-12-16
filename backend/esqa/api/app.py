@@ -45,6 +45,7 @@ from ..pipeline import slugify
 from ..service import AnalysisRequest, refresh_run
 from ..standards.compliance import load_catalog
 from ..standards.misra import misra_rule_reference
+from ..standards.reference import rule_reference
 from ..storage.db import Store, default_data_dir
 from .jobs import JobManager, checkout_revision, remote_check, valid_ref
 
@@ -211,6 +212,10 @@ def create_app() -> FastAPI:
     @app.get("/api/misra/rules")
     def misra_rules() -> list[dict]:
         return misra_rule_reference()
+
+    @app.get("/api/rules")
+    def rules() -> dict:
+        return rule_reference()
 
     # ------------------------------------------------------------------ projects
     def _project_out(p) -> dict:
@@ -460,13 +465,13 @@ def create_app() -> FastAPI:
     def findings(run_id: str, severity: str | None = None, category: str | None = None, tool: str | None = None,
                  kind: str | None = None, file: str | None = None, q: str | None = None, state: str = "active",
                  baseline: str | None = None, triage: str | None = None, cwe: int | None = None,
-                 standard: str | None = None, misra: str | None = None, fp: str | None = None, sort: str = "severity",
+                 standard: str | None = None, misra: str | None = None, cert: str | None = None, fp: str | None = None, sort: str = "severity",
                  limit: int = Query(100, ge=1, le=5000), offset: int = Query(0, ge=0), facets: bool = True) -> dict:
         if st.store.get_run_row(run_id) is None:
             raise HTTPException(404, "run not found")
         total, items = st.store.query_findings(
             run_id, severity=_csv(severity), category=_csv(category), tool=_csv(tool), kind=_csv(kind), file=file,
-            search=q, state=state, baseline=baseline, triage=_csv(triage), cwe=cwe, standard=standard, misra=misra,
+            search=q, state=state, baseline=baseline, triage=_csv(triage), cwe=cwe, standard=standard, misra=misra, cert=cert,
             fingerprints=_csv(fp), sort=sort, limit=limit, offset=offset)
         out: dict[str, Any] = {"total": total, "items": items}
         if facets:

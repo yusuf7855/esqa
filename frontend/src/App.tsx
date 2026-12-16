@@ -12,13 +12,21 @@ const Architecture = lazy(() => import("./pages/Architecture"));
 const Memory = lazy(() => import("./pages/Memory"));
 const Security = lazy(() => import("./pages/Security"));
 const Standards = lazy(() => import("./pages/Standards"));
-const MisraRules = lazy(() => import("./pages/MisraRules"));
+const StandardRules = lazy(() => import("./pages/StandardRules"));
 const Findings = lazy(() => import("./pages/Findings"));
 const Source = lazy(() => import("./pages/Source"));
 const History = lazy(() => import("./pages/History"));
 const Reports = lazy(() => import("./pages/Reports"));
 const Settings = lazy(() => import("./pages/Settings"));
 const TokenGate = lazy(() => import("./pages/TokenGate"));
+
+/** Old /misra?rule=8.4 links -> /rules?std=MISRA-C:2012&rule=8.4 */
+function MisraRedirect() {
+  const loc = useLocation();
+  const sp = new URLSearchParams(loc.search);
+  sp.set("std", "MISRA-C:2012");
+  return <Navigate to={`../rules?${sp.toString()}`} replace />;
+}
 
 function Page({ children }: { children: ReactNode }) {
   return <Suspense fallback={<Loading />}>{children}</Suspense>;
@@ -49,7 +57,8 @@ export default function App() {
         <Route path="memory" element={<Page><Memory /></Page>} />
         <Route path="security" element={<Page><Security /></Page>} />
         <Route path="standards" element={<Page><Standards /></Page>} />
-        <Route path="misra" element={<Page><MisraRules /></Page>} />
+        <Route path="rules" element={<Page><StandardRules /></Page>} />
+        <Route path="misra" element={<MisraRedirect />} />
         <Route path="findings" element={<Page><Findings /></Page>} />
         <Route path="source" element={<Page><Source /></Page>} />
         <Route path="history" element={<Page><History /></Page>} />

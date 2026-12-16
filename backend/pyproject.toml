@@ -34,7 +34,7 @@ esqa = "esqa.cli:main"
 include = ["esqa*"]
 
 [tool.setuptools.package-data]
-esqa = ["standards/*.yaml", "rules/**/*", "reporting/templates/*", "data/*", "web/**/*"]
+esqa = ["standards/*.yaml", "standards/rules/*.yaml", "rules/**/*", "reporting/templates/*", "data/*", "web/**/*"]
 
 [tool.ruff]
 line-length = 130
