@@ -147,6 +147,7 @@ suppressions:
 | `thresholds.*` | yukarıdaki gibi | Karmaşıklık, fonksiyon uzunluğu (`nloc_warning`), parametre (`params_warning`), iç içe derinlik, tekrar (`duplication_min_tokens/lines`), stack, RAM/Flash, fan-out, global erişim eşikleri. |
 | `analyzers.<ad>` | hepsi açık | `true/false` veya `{enabled, options, timeout_s}`. |
 | `standards` | hepsi | Değerlendirilecek standartlar (rapor ve skor). |
+| `misra.notes` | `{}` | Kural bazında proje kararları (uyum yöntemi ya da sapma izni); *MISRA Kuralları* sayfasında gösterilir, bkz. [8.7](#87-misra-kural-kararları-misranotes). |
 | `misra.recategorization` | `{}` | MISRA Compliance:2020 kural yeniden kategorilendirme planı (GRP), bkz. [8.6](#86-misra-kural-yeniden-kategorilendirme-planı-grp). |
 | `components` | `[]` | SBOM'a elle eklenecek bileşenler: `{name, version, supplier, license, path, purl}`. |
 
@@ -691,6 +692,43 @@ misra:
 * Plan, uygunluk beyanının bir parçasıdır: raporlarda (HTML/PDF, arayüzdeki MISRA matrisi) listelenir. MISRA'yı hiç
   hedeflemeyen bir projede `analyzers.misra: false` ile eklenti tamamen kapatılabilir. Eklenti kapatıldığında veya seçenekleri değiştiğinde cppcheck önbelleği
   yeniden kullanılmaz (önbellek anahtarı tüm analiz seçeneklerini içerir); önceki yapılandırmanın MISRA bulguları geri gelmez.
+
+### 8.7 MISRA kural kararları (`misra.notes`)
+
+Arayüzdeki **MISRA Kuralları** sayfası 175 MISRA C:2012 kuralının her birini Türkçe açıklama, gerekçe ve (sık
+görülen kurallarda) kurala aykırı / uygun örnek kodla gösterir. Seçili analizde kuralın durumu, açık ihlalleri ve
+projede alınan kararlar da aynı sayfadadır. Bulgu ayrıntısındaki MISRA etiketleri ve Standartlar → MISRA matrisindeki
+kural numaraları bu sayfaya bağlantıdır.
+
+Kararlar üç kaynaktan gelir:
+
+| Kaynak | Ne kaydeder | Nerede yazılır |
+|---|---|---|
+| **Kural kararı** | Kurala projede nasıl uyulduğu ya da hangi koşulda sapıldığı (MISRA Compliance:2020 *deviation permit*) | `esqa.yml` → `misra.notes` |
+| **Kategori değişikliği (GRP)** | Kuralın sıkılaştırılması ya da Advisory kuralın kapsam dışı bırakılması | `esqa.yml` → `misra.recategorization` (bkz. [8.6](#86-misra-kural-yeniden-kategorilendirme-planı-grp)) |
+| **Bulgu bazında karar** | Tek bir ihlal için sapma, bastırma ya da değerlendirme (kabul edilen risk, yanlış pozitif …) | `esqa-deviation(...)` yorumu, `suppressions`, bulgu ayrıntısındaki değerlendirme |
+
+```yaml
+misra:
+  notes:
+    "11.4":
+      note: >-
+        Donanım yazmaçlarına CMSIS adres makrolarıyla erişiliyor; tamsayı adresin işaretçiye dönüştürülmesi
+        kaçınılmaz. Sapma yalnız CMSIS/HAL yazmaç makrolarını kapsar.
+      approved_by: "A. Yılmaz – yazılım kalite sorumlusu"
+      date: "2026-12-16"
+    "15.5": "Erken dönüş yalnız parametre doğrulamasında kullanılır (kod inceleme kuralı KR-7)."
+```
+
+* Değer ya düz metin ya da `note` (zorunlu), `approved_by`, `date` alanlarıdır. Kural numaraları tırnak içinde
+  yazılır (`"20.10"`); bilinmeyen kural ya da belirsiz numara yapılandırma hatasıdır.
+* Not **bulguları kapatmaz**: yalnızca kararın kendisini belgeler. Kapsamındaki ihlaller için ayrıca
+  `esqa-deviation(11.4): …` yorumu, `suppressions` kaydı ya da bulgu değerlendirmesi girilir; bunlar sayfadaki
+  "Bulgu bazında kararlar" listesinde gerekçe, kişi ve tarihle görünür.
+* Notlar analiz sırasında yapılandırmanın kopyasıyla saklanır; `esqa.yml` değiştikten sonra yeni bir analiz
+  çalıştırılmalıdır. Notlar `esqa.yml` ile git'te tutulduğu için kim, ne zaman, neyi değiştirdi izlenebilir.
+* Sayfadaki açıklamalar esqa'nın kendi ifadesidir, MISRA'nın resmî metni değildir. Resmî metin lisanslı MISRA C:2012
+  belgesinde aynı numarayla bulunur.
 
 ---
 

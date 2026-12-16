@@ -12,6 +12,7 @@ const Architecture = lazy(() => import("./pages/Architecture"));
 const Memory = lazy(() => import("./pages/Memory"));
 const Security = lazy(() => import("./pages/Security"));
 const Standards = lazy(() => import("./pages/Standards"));
+const MisraRules = lazy(() => import("./pages/MisraRules"));
 const Findings = lazy(() => import("./pages/Findings"));
 const Source = lazy(() => import("./pages/Source"));
 const History = lazy(() => import("./pages/History"));
@@ -48,6 +49,7 @@ export default function App() {
         <Route path="memory" element={<Page><Memory /></Page>} />
         <Route path="security" element={<Page><Security /></Page>} />
         <Route path="standards" element={<Page><Standards /></Page>} />
+        <Route path="misra" element={<Page><MisraRules /></Page>} />
         <Route path="findings" element={<Page><Findings /></Page>} />
         <Route path="source" element={<Page><Source /></Page>} />
         <Route path="history" element={<Page><History /></Page>} />

@@ -158,8 +158,49 @@ class SuppressionRule(_ConfigModel):
         return v
 
 
+class MisraRuleNote(_ConfigModel):
+    """A project decision about one guideline (how it is complied with, or the deviation permit behind it)."""
+
+    note: str
+    approved_by: str | None = None
+    date: str | None = None
+
+    @field_validator("date", mode="before")
+    @classmethod
+    def _date_to_iso(cls, v: object) -> object:
+        if isinstance(v, (date, datetime)):
+            return v.isoformat()[:10]
+        return v
+
+
+def _misra_rule_key(k: Any, field: str) -> str:
+    from .standards.misra import MISRA_RULES, normalize_misra_id
+
+    key = str(k)
+    if isinstance(k, float) and f"{key}0" in MISRA_RULES:
+        # YAML reads an unquoted 20.10 as the float 20.1: the rule number is ambiguous
+        raise ValueError(f"misra.{field}: '{key}' belirsiz ({key} mi {key}0 mı?); "
+                         "kural numaralarını tırnak içinde yazın, ör. \"20.10\"")
+    rid = normalize_misra_id(key)
+    if rid not in MISRA_RULES:
+        raise ValueError(f"misra.{field}: '{key}': bilinmeyen MISRA C:2012 kuralı")
+    return rid
+
+
 class MisraConfig(_ConfigModel):
     """MISRA Compliance:2020 settings of the project."""
+
+    # Rule-level decisions shown on the MISRA rules page: rule -> note text or {note, approved_by, date}
+    notes: dict[str, MisraRuleNote] = Field(default_factory=dict)
+
+    @field_validator("notes", mode="before")
+    @classmethod
+    def _check_notes(cls, v: Any) -> Any:
+        if v is None:
+            return {}
+        if not isinstance(v, dict):
+            raise ValueError("misra.notes bir eşleme olmalıdır (kural: not)")
+        return {_misra_rule_key(k, "notes"): ({"note": val} if isinstance(val, str) else val) for k, val in v.items()}
 
     # Guideline Re-categorization Plan (GRP): rule -> Mandatory | Required | Advisory | Disapplied
     recategorization: dict[str, str] = Field(default_factory=dict)

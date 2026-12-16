@@ -1,0 +1,739 @@
+# MISRA C:2012 kuralları için Türkçe açıklamalar.
+#
+# Bu metinler esqa için yazılmış açıklamalardır; MISRA'nın resmî kural başlıkları ya da metinleri DEĞİLDİR.
+# Resmî metin MISRA C:2012 belgesindedir (lisanslı). Kural numarası belgedeki numarayla aynıdır.
+#
+# Alanlar:
+#   ozet  : kuralın ne istediği (tek cümle)
+#   neden : kuralın neden var olduğu, ihlal edilirse ne olabileceği
+#   kotu / iyi : (isteğe bağlı) kısa örnek kod
+#   ipucu : (isteğe bağlı) gömülü projelerde sık görülen durum / sapma notu
+
+Dir 1.1:
+  ozet: 'Programın dayandığı, derleyiciye göre değişen (implementation-defined) davranışlar belgelenmiş olmalı.'
+  neden: 'int''in kaç bit olduğu, sağa kaydırmanın işaretli sayıda nasıl davrandığı gibi şeyler derleyiciden derleyiciye değişir. Belgelenmezse kod başka derleyicide sessizce farklı çalışır.'
+Dir 2.1:
+  ozet: 'Tüm kaynak dosyalar hatasız derlenmeli.'
+  neden: 'Derlenemeyen dosya analiz edilemez, test edilemez; projede "ölü" ve güncelliğini yitirmiş kod olarak kalır.'
+Dir 3.1:
+  ozet: 'Tüm kod, belgelenmiş bir gereksinime bağlanabilmeli (izlenebilirlik).'
+  neden: 'Hiçbir gereksinime karşılık gelmeyen kod ya gereksizdir ya da belgelenmemiş bir davranıştır; emniyet denetiminde açıklanamaz.'
+Dir 4.1:
+  ozet: 'Çalışma zamanı hataları (taşma, sıfıra bölme, geçersiz işaretçi) en aza indirilmeli.'
+  neden: 'C bu hataları kendisi yakalamaz; program çökmez, yanlış değerle çalışmaya devam eder. Statik analiz, sınır kontrolleri ve savunmacı kod beklenir.'
+Dir 4.2:
+  ozet: 'Assembly kodu belgelenmeli.'
+  neden: 'Assembly okunması ve gözden geçirilmesi zor koddur; neden kullanıldığı ve ne yaptığı yazılı olmalı.'
+Dir 4.3:
+  ozet: 'Assembly kodu ayrı fonksiyon/makro içinde, C kodundan yalıtılmış olmalı.'
+  neden: 'C fonksiyonlarının arasına serpiştirilmiş satır içi assembly, derleyicinin optimizasyonlarıyla beklenmedik şekilde etkileşir ve taşınabilirliği bozar.'
+  ipucu: 'CMSIS''in __DSB(), __WFI() gibi hazır fonksiyonları zaten yalıtılmış sayılır.'
+Dir 4.4:
+  ozet: 'Kod parçaları yorum satırı içine alınarak "kapatılmamalı".'
+  neden: 'Yorumdaki kod derlenmez, güncellenmez; okuyan kişi çalışıp çalışmadığını bilemez. Gerekirse #if 0 veya sürüm kontrolü kullanılmalı.'
+  kotu: |
+    // HAL_GPIO_WritePin(LED_GPIO_Port, LED_Pin, GPIO_PIN_SET);
+Dir 4.5:
+  ozet: 'Aynı ad alanındaki tanımlayıcılar birbirine görsel olarak benzememeli.'
+  neden: '"l1" ile "ll", "O0" ile "OO" gibi adlar okurken karıştırılır ve yanlış değişken kullanılır.'
+Dir 4.6:
+  ozet: 'int, short, long gibi temel tipler yerine boyutu belli tipler (uint8_t, int32_t …) kullanılmalı.'
+  neden: 'int bir işlemcide 16, diğerinde 32 bittir. Boyutu belli tip kullanılınca taşma sınırları her platformda aynı olur.'
+  kotu: |
+    unsigned int sayac;
+    int sicaklik;
+  iyi: |
+    uint32_t sayac;
+    int16_t sicaklik;
+  ipucu: 'Projede en sık görülen MISRA bulgularından biridir; çoğu zaman toplu ve mekanik olarak düzeltilir.'
+Dir 4.7:
+  ozet: 'Hata bilgisi döndüren bir fonksiyonun dönüş değeri kontrol edilmeli.'
+  neden: 'HAL_UART_Transmit gibi fonksiyonlar HAL_ERROR döndürebilir. Kontrol edilmezse hata sessizce yutulur ve sistem yanlış durumda devam eder.'
+  kotu: |
+    HAL_UART_Transmit(&huart3, buf, len, 100);
+  iyi: |
+    if (HAL_UART_Transmit(&huart3, buf, len, 100) != HAL_OK) {
+        hata_say++;
+    }
+Dir 4.8:
+  ozet: 'İçeriğine hiç erişilmeyen yapıların gövdesi başlık dosyasında gizlenmeli (opak tip).'
+  neden: 'Yapının içi gerekmeyen modüllere açılırsa o modüller iç alanlara dokunur; kapsülleme bozulur.'
+Dir 4.9:
+  ozet: 'Fonksiyon gibi davranan makrolar yerine fonksiyon tercih edilmeli.'
+  neden: 'Makro argümanları birden fazla kez değerlendirilir (KARE(i++) gibi), tip denetimi yoktur ve hata ayıklayıcıda görünmez. static inline fonksiyon aynı hızı verir.'
+  kotu: |
+    #define KARE(x) ((x) * (x))
+  iyi: |
+    static inline int32_t kare(int32_t x) { return x * x; }
+Dir 4.10:
+  ozet: 'Başlık dosyaları iki kez eklenmeye karşı korunmalı (include guard).'
+  neden: 'Aynı başlık iki kez eklenirse tipler iki kez tanımlanır, derleme hatası ya da gizli tutarsızlık olur.'
+  iyi: |
+    #ifndef SENSOR_H
+    #define SENSOR_H
+    /* ... */
+    #endif
+Dir 4.11:
+  ozet: 'Kütüphane fonksiyonlarına verilen değerlerin geçerli olduğu kontrol edilmeli.'
+  neden: 'sqrt''a negatif sayı, strlen''e NULL gibi geçersiz girdiler tanımsız davranışa yol açar.'
+Dir 4.12:
+  ozet: 'Dinamik bellek ayırma (malloc/free) kullanılmamalı.'
+  neden: 'Heap parçalanabilir, ayırma süresi belirsizdir, bellek sızıntısı ve "boşaltılmış belleği kullanma" hataları olur. Gömülü sistemde bellek sınırlı ve uzun süre çalışmak zorunda.'
+  ipucu: 'FreeRTOS''ta static ayırma (xTaskCreateStatic) kullanılarak bu kurala uyulabilir.'
+Dir 4.13:
+  ozet: 'Bir kaynağı kullanan fonksiyonlar doğru sırayla çağrılmalı (aç → kullan → kapat).'
+  neden: 'Kilidi almadan bırakmak, açılmamış dosyaya yazmak gibi sıra hataları sistem durumunu bozar.'
+Dir 4.14:
+  ozet: 'Dış kaynaktan (UART, CAN, ağ, sensör) gelen değerler kullanılmadan önce doğrulanmalı.'
+  neden: 'Dışarıdan gelen veri bozuk ya da kötü niyetli olabilir. Dizi indeksi ya da uzunluk olarak doğrudan kullanılırsa bellek taşar.'
+  kotu: |
+    uint8_t idx = rx_buf[0];
+    tablo[idx] = rx_buf[1];
+  iyi: |
+    uint8_t idx = rx_buf[0];
+    if (idx < TABLO_BOYUTU) { tablo[idx] = rx_buf[1]; }
+
+'1.1':
+  ozet: 'Kod standart C söz dizimine ve derleyicinin çeviri sınırlarına uymalı.'
+  neden: 'Standart dışı kod başka derleyicide derlenmeyebilir ya da farklı çalışabilir.'
+'1.2':
+  ozet: 'Dil eklentileri (derleyiciye özel uzantılar) kullanılmamalı.'
+  neden: '__attribute__, typeof, ifade içinde blok gibi GCC uzantıları başka derleyicide yoktur ya da farklıdır.'
+  ipucu: 'Gömülü projelerde __attribute__((section)) gibi kullanımlar kaçınılmazdır; bunlar için yazılı sapma kaydı yaygındır.'
+'1.3':
+  ozet: 'Tanımsız davranış ya da kritik belirsiz davranış oluşmamalı.'
+  neden: 'Tanımsız davranışta derleyici her şeyi yapabilir; kod testte çalışıp sahada farklı davranabilir.'
+'1.4':
+  ozet: 'C11''in yeni özellikleri (_Generic, _Noreturn, _Atomic, _Thread_local …) kullanılmamalı.'
+  neden: 'Bu özellikler MISRA C:2012 yazılırken yeterince olgunlaşmamıştı; derleyici desteği tutarsızdı.'
+'2.1':
+  ozet: 'Projede erişilemeyen kod bulunmamalı.'
+  neden: 'Hiçbir yoldan çalışamayan kod ya bir mantık hatasının işaretidir ya da gereksizdir; test edilemez.'
+  kotu: |
+    return sonuc;
+    sayac++;   /* asla çalışmaz */
+'2.2':
+  ozet: 'Ölü kod olmamalı (çalışan ama sonucu hiçbir şeyi değiştirmeyen işlemler).'
+  neden: 'Etkisiz bir işlem genelde yazarın başka bir şey kastettiğini gösterir (yanlış değişken, eksik atama).'
+  kotu: |
+    x + 1;        /* sonuç kullanılmıyor */
+'2.3':
+  ozet: 'Kullanılmayan tip tanımı (typedef) olmamalı.'
+  neden: 'Kullanılmayan tanımlar kodu kalabalıklaştırır; okuyan kişi bunun nerede kullanıldığını arar.'
+'2.4':
+  ozet: 'Kullanılmayan etiket (struct/enum/union adı) olmamalı.'
+  neden: 'Kullanılmayan bildirimler kodu kalabalıklaştırır ve güncelliğini yitirmiş tasarımın işaretidir.'
+'2.5':
+  ozet: 'Kullanılmayan makro tanımı olmamalı.'
+  neden: 'Kullanılmayan makrolar yanlış olanın seçilmesine ve kafa karışıklığına yol açar.'
+  ipucu: 'Üretici başlık dosyalarındaki yüzlerce kullanılmayan makro bu kurala takılır; bu dosyalar genelde üçüncü taraf sayılır.'
+'2.6':
+  ozet: 'Fonksiyon içinde kullanılmayan goto etiketi olmamalı.'
+  neden: 'Kullanılmayan etiket ya silinmiş bir goto''dan kalmıştır ya da yanlış etikete atlandığını gösterir.'
+'2.7':
+  ozet: 'Fonksiyonun kullanılmayan parametresi olmamalı.'
+  neden: 'Kullanılmayan parametre, fonksiyonun yarım yazıldığını ya da yanlış değişkenin kullanıldığını gösterebilir.'
+  kotu: |
+    void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart) {
+        veri_hazir = 1U;
+    }
+  iyi: |
+    void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart) {
+        (void)huart;   /* bilinçli olarak kullanılmıyor */
+        veri_hazir = 1U;
+    }
+'3.1':
+  ozet: 'Yorumun içinde /* veya // dizisi geçmemeli.'
+  neden: 'İç içe yorum açılışı, yorumun nerede bittiği konusunda yanılgıya ve yanlışlıkla kodun yorum içinde kalmasına yol açar.'
+'3.2':
+  ozet: '// yorumunun sonunda satır birleştirme (\) olmamalı.'
+  neden: 'Satır sonundaki \ bir sonraki satırı da yoruma katar; o satırdaki kod sessizce kaybolur.'
+'4.1':
+  ozet: 'Sekizlik ve onaltılık kaçış dizileri (\x, \0…) açıkça sonlandırılmalı.'
+  neden: '"\x1Fabc" gibi bir dizide derleyici kaçışın nerede bittiğini farklı yorumlayabilir; beklenmeyen karakter oluşur.'
+'4.2':
+  ozet: 'Üçlü karakterler (trigraph, ??= gibi) kullanılmamalı.'
+  neden: '"??)" gibi diziler derleyici tarafından başka karaktere çevrilir; metin dizilerinde beklenmeyen içerik oluşur.'
+'5.1':
+  ozet: 'Dış bağlantılı tanımlayıcılar, derleyicinin ayırt ettiği ilk karakterler içinde birbirinden farklı olmalı.'
+  neden: 'Eski bağlayıcılar adın yalnızca ilk 31 karakterine bakar; uzun ve benzer adlar aynı sembol sayılabilir.'
+'5.2':
+  ozet: 'Aynı kapsam ve ad alanındaki tanımlayıcılar birbirinden ayırt edilebilir olmalı.'
+  neden: 'Yalnızca sondaki karakterlerle ayrılan uzun adlar, bazı derleyicilerde aynı ad sayılır.'
+'5.3':
+  ozet: 'İç kapsamdaki bir ad, dış kapsamdaki aynı adı gizlememeli.'
+  neden: 'Fonksiyon içinde global değişkenle aynı adlı yerel değişken tanımlanınca hangisinin değiştiği karışır.'
+  kotu: |
+    uint32_t sayac;
+    void f(void) {
+        uint32_t sayac = 0U;   /* global sayac gizlendi */
+        sayac++;
+    }
+'5.4':
+  ozet: 'Makro adları birbirinden ayırt edilebilir olmalı.'
+  neden: 'Yalnızca 31. karakterden sonra farklılaşan makro adları bazı ön işlemcilerde çakışır.'
+'5.5':
+  ozet: 'Tanımlayıcılar makro adlarıyla aynı olmamalı.'
+  neden: 'Değişkenle aynı adlı makro varsa, ön işlemci değişkenin adını sessizce değiştirir.'
+'5.6':
+  ozet: 'Bir typedef adı projede yalnızca bir kez tanımlanmalı.'
+  neden: 'Aynı ad farklı dosyalarda farklı tiplere karşılık gelirse modüller birbirini yanlış anlar.'
+'5.7':
+  ozet: 'Bir yapı/enum etiket adı projede tek olmalı.'
+  neden: 'Aynı etiket adıyla farklı yapılar tanımlanırsa modüller aynı adla farklı veri düzenine erişir.'
+'5.8':
+  ozet: 'Dış bağlantılı (global) tanımlayıcı adları projede tek olmalı.'
+  neden: 'Aynı ad başka bir yerde yerel olarak da kullanılırsa hangi nesnenin kastedildiği karışır.'
+'5.9':
+  ozet: 'İç bağlantılı (static) tanımlayıcı adları da projede tek olmalı.'
+  neden: 'İki dosyada aynı adlı static değişken olunca, kodu okuyan kişi aynı değişken sanabilir.'
+'6.1':
+  ozet: 'Bit alanları (bit-field) yalnızca uygun tiplerle (unsigned int, signed int, _Bool) tanımlanmalı.'
+  neden: 'char veya enum tipli bit alanlarının davranışı derleyiciye göre değişir.'
+'6.2':
+  ozet: 'Tek bitlik bit alanları işaretli (signed) olmamalı.'
+  neden: 'Tek bitlik işaretli alan yalnızca 0 ve -1 değerini alabilir; 1 yazmak beklenmedik sonuç verir.'
+'7.1':
+  ozet: 'Sekizlik (0 ile başlayan) sabitler kullanılmamalı.'
+  neden: '010 yazan biri genelde 10 kastetmiştir ama C bunu 8 olarak okur.'
+  kotu: |
+    uint8_t kod = 010;   /* 8'dir, 10 değil */
+'7.2':
+  ozet: 'İşaretsiz tipteki tamsayı sabitlerinin sonuna ''U'' eklenmeli.'
+  neden: 'Sabitin tipi açık olunca işaretli/işaretsiz karışık işlemlerdeki beklenmedik dönüşümler önlenir.'
+  kotu: |
+    uint32_t maske = 0x80000000;
+  iyi: |
+    uint32_t maske = 0x80000000U;
+'7.3':
+  ozet: 'Küçük harf ''l'' soneki kullanılmamalı.'
+  neden: '10l ile 101 neredeyse aynı görünür. Büyük ''L'' kullanılmalı.'
+'7.4':
+  ozet: 'Metin sabitleri yalnızca const char işaretçisine atanmalı.'
+  neden: 'Metin sabitleri salt okunur bellektedir (Flash). const olmayan işaretçiyle değiştirilmeye çalışılırsa program çöker ya da bir şey olmaz.'
+  kotu: |
+    char *mesaj = "Merhaba";
+  iyi: |
+    const char *mesaj = "Merhaba";
+'8.1':
+  ozet: 'Tipler her zaman açıkça yazılmalı (örtük int kullanılmamalı).'
+  neden: 'Eski C''de tip yazılmazsa int sayılırdı; bu, hatalı bildirimleri gizler.'
+'8.2':
+  ozet: 'Fonksiyon bildirimleri prototip biçiminde ve parametre adlarıyla yazılmalı.'
+  neden: '"void f();" bildirimi parametreleri belirtmez; yanlış sayıda veya tipte argüman verilse derleyici uyarmaz.'
+  kotu: |
+    void sensor_oku();
+  iyi: |
+    void sensor_oku(void);
+'8.3':
+  ozet: 'Bir nesnenin ya da fonksiyonun tüm bildirimleri aynı ad ve tip niteleyicilerini kullanmalı.'
+  neden: 'Başlıkta ve tanımda farklı parametre adları ya da tipleri, yanlış kullanıma ve gizli uyumsuzluğa yol açar.'
+'8.4':
+  ozet: 'Dışarıya açık (global) bir nesne ya da fonksiyon tanımlanırken, uyumlu bir bildirimi görünür olmalı.'
+  neden: 'Fonksiyon bir .c dosyasında tanımlanır ama ilgili başlık dahil edilmezse, başlıktaki bildirimle tanım arasındaki farkı derleyici yakalayamaz.'
+  kotu: |
+    /* motor.c – motor.h dahil edilmemiş */
+    void motor_baslat(uint8_t hiz) { ... }
+  iyi: |
+    #include "motor.h"   /* void motor_baslat(uint8_t hiz); */
+    void motor_baslat(uint8_t hiz) { ... }
+  ipucu: 'Yalnızca bu dosyada kullanılan fonksiyonlar static yapılırsa kural da kalkar (bkz. 8.7).'
+'8.5':
+  ozet: 'Dışarıya açık bir nesne ya da fonksiyon yalnızca bir dosyada bildirilmeli.'
+  neden: 'Aynı bildirim birden çok yerde olursa biri güncellenip diğeri unutulabilir.'
+'8.6':
+  ozet: 'Dışarıya açık bir tanımlayıcının tam olarak bir tanımı olmalı.'
+  neden: 'Hiç tanımı yoksa bağlama hatası olur; birden fazla tanımı varsa hangisinin kullanılacağı belirsizleşir.'
+'8.7':
+  ozet: 'Yalnızca bir dosyada kullanılan fonksiyon ve değişkenler static (iç bağlantılı) olmalı.'
+  neden: 'Gereksiz yere dışarı açılan semboller başka modüllerin yanlışlıkla erişmesine ve ad çakışmasına yol açar.'
+  kotu: |
+    uint8_t tampon[64];          /* yalnız bu dosyada kullanılıyor */
+  iyi: |
+    static uint8_t tampon[64];
+'8.8':
+  ozet: 'İç bağlantılı nesne ve fonksiyonların tüm bildirimlerinde static yazılmalı.'
+  neden: 'static yalnız bir yerde yazılırsa, bağlantı türü okuyucu için belirsiz kalır.'
+'8.9':
+  ozet: 'Yalnızca bir fonksiyonda kullanılan nesne o fonksiyonun içinde tanımlanmalı.'
+  neden: 'Kapsamı gereğinden geniş değişken, başka fonksiyonlar tarafından yanlışlıkla değiştirilebilir.'
+'8.10':
+  ozet: 'inline fonksiyonlar static olarak bildirilmeli.'
+  neden: 'static olmayan inline fonksiyonun davranışı C standardında karmaşıktır; tanımsız davranışa açıktır.'
+'8.11':
+  ozet: 'Dışarıya açık bir dizi bildirilirken boyutu açıkça yazılmalı.'
+  neden: '"extern uint8_t tablo[];" bildiriminde boyut bilinmez; sınır kontrolü yapılamaz.'
+'8.12':
+  ozet: 'Bir enum listesinde örtük değer alan sabitler birbirinin tekrarı olmamalı.'
+  neden: 'Bir sabit elle 2 yapılıp sonraki örtük olarak 2 olursa, iki farklı ad aynı değeri taşır.'
+'8.13':
+  ozet: 'Gösterdiği veriyi değiştirmeyen işaretçiler const olmalı.'
+  neden: 'const, fonksiyonun veriyi değiştirmeyeceğini hem okuyucuya hem derleyiciye söyler; yanlışlıkla yazma derleme hatası olur.'
+  kotu: |
+    uint16_t crc_hesapla(uint8_t *veri, uint16_t uzunluk);
+  iyi: |
+    uint16_t crc_hesapla(const uint8_t *veri, uint16_t uzunluk);
+'8.14':
+  ozet: 'restrict niteleyicisi kullanılmamalı.'
+  neden: 'restrict yanlış kullanıldığında derleyici hatalı optimizasyon yapar ve bunu tespit etmek çok zordur.'
+'9.1':
+  ozet: 'Otomatik (yerel) değişkenler değer atanmadan okunmamalı.'
+  neden: 'Atanmamış yerel değişken o an stack''te ne varsa onu içerir; sonuç her çalıştırmada değişebilir.'
+  kotu: |
+    uint32_t toplam;
+    for (i = 0U; i < n; i++) { toplam += veri[i]; }
+  iyi: |
+    uint32_t toplam = 0U;
+'9.2':
+  ozet: 'Dizi ve yapı başlatıcıları süslü parantezlerle iç içe düzgün yazılmalı.'
+  neden: 'Parantezsiz başlatmada hangi değerin hangi elemana gittiği kolayca karışır.'
+'9.3':
+  ozet: 'Diziler kısmen başlatılmamalı.'
+  neden: 'Bazı elemanlar yazılıp diğerleri unutulursa, unutulanların bilinçli olarak 0 bırakıldığı anlaşılmaz. Tamamı ya da yalnızca {0} yazılmalı.'
+'9.4':
+  ozet: 'Bir eleman birden fazla kez başlatılmamalı.'
+  neden: 'Atanmış başlatıcılarla (designated initializer) aynı elemana iki değer verilirse hangisinin geçerli olduğu gözden kaçar.'
+'9.5':
+  ozet: 'Atanmış başlatıcı kullanılan dizilerin boyutu açıkça yazılmalı.'
+  neden: 'Boyut yazılmazsa en büyük indeks diziyi belirler; yanlış indeks diziyi sessizce büyütür.'
+'10.1':
+  ozet: 'İşlenenler, işleme uygun "temel tip"te olmalı (ör. bool ile aritmetik, işaretli sayıyla bit işlemi yapılmamalı).'
+  neden: 'MISRA''nın "temel tip" (essential type) modeli C''nin örtük dönüşümlerinin sürprizlerini önler. İşaretli sayıyla bit kaydırma ya da boolean''la toplama genelde hatadır.'
+  kotu: |
+    int16_t x = -4;
+    int16_t y = x >> 1;     /* işaretli sağa kaydırma derleyiciye bağlı */
+  iyi: |
+    uint16_t x = 4U;
+    uint16_t y = x >> 1U;
+'10.2':
+  ozet: 'Karakter tipindeki ifadeler aritmetikte uygunsuz kullanılmamalı.'
+  neden: 'Karakterle yalnızca ''0'' + rakam gibi anlamlı işlemler yapılmalı; diğerleri genelde hatadır.'
+'10.3':
+  ozet: 'Bir değer daha dar bir tipe ya da farklı bir tip kategorisine atanmamalı.'
+  neden: 'uint32_t bir değeri uint8_t değişkene atamak üst bitleri sessizce atar. İşaretli/işaretsiz arasında atama değeri değiştirebilir.'
+  kotu: |
+    uint32_t okunan = ADC1->DR;
+    uint8_t deger = okunan;      /* üst 24 bit kayboldu */
+  iyi: |
+    uint8_t deger = (uint8_t)(okunan & 0xFFU);   /* bilinçli kırpma */
+'10.4':
+  ozet: 'Aritmetik işlemin iki işleneni aynı temel tip kategorisinde olmalı (ikisi de işaretli ya da ikisi de işaretsiz).'
+  neden: 'İşaretli ile işaretsiz karşılaştırılınca işaretli değer işaretsize dönüşür; -1 çok büyük bir sayı olur.'
+  kotu: |
+    int32_t a = -1;
+    uint32_t b = 1U;
+    if (a < b) { ... }   /* yanlış: a büyük bir sayıya dönüşür */
+'10.5':
+  ozet: 'Bir değer uygun olmayan temel tipe dönüştürülmemeli (cast).'
+  neden: 'Örneğin bool''u sayıya ya da sayıyı enum''a cast etmek anlam kaybına yol açar.'
+'10.6':
+  ozet: 'Bileşik ifadenin sonucu daha geniş bir tipe atanmamalı.'
+  neden: '"uint32_t s = a16 * b16;" çarpım 16 bitte yapılır ve taşar, sonra 32 bite genişletilir. Yazan kişi 32 bitte hesaplandığını sanır.'
+  kotu: |
+    uint16_t a = 300U, b = 300U;
+    uint32_t c = a * b;            /* 16 bit platformda taşar */
+  iyi: |
+    uint32_t c = (uint32_t)a * b;
+'10.7':
+  ozet: 'Bileşik ifade, daha geniş tipte bir işlenenle aynı işlemde karıştırılmamalı.'
+  neden: '10.6 ile aynı sorun: iç işlem dar tipte taşar, dış işlem geniş tipte yapılır.'
+'10.8':
+  ozet: 'Bileşik ifadenin sonucu farklı kategoriye ya da daha geniş tipe cast edilmemeli.'
+  neden: '"(uint32_t)(a + b)" yazıldığında toplama zaten dar tipte yapılmış ve taşmış olabilir; cast bunu düzeltmez.'
+  kotu: |
+    uint32_t c = (uint32_t)(a16 + b16);
+  iyi: |
+    uint32_t c = (uint32_t)a16 + (uint32_t)b16;
+'11.1':
+  ozet: 'Fonksiyon işaretçileri başka tiplere ya da başka tiplerden dönüştürülmemeli.'
+  neden: 'Yanlış tipte fonksiyon işaretçisiyle çağrı yapmak tanımsız davranıştır; yığın bozulabilir.'
+'11.2':
+  ozet: 'Tamamlanmamış (opak) tipe işaretçi başka tiplere dönüştürülmemeli.'
+  neden: 'Opak tipin amacı içeriğini gizlemektir; dönüştürmek kapsüllemeyi ve hizalama garantilerini bozar.'
+'11.3':
+  ozet: 'Farklı nesne tiplerine işaretçiler arasında cast yapılmamalı.'
+  neden: 'uint8_t tamponu uint32_t* olarak okumak hizalama hatasına (Cortex-M''de HardFault) ve tip takma ad (aliasing) sorununa yol açar.'
+  kotu: |
+    uint8_t rx[8];
+    uint32_t id = *(uint32_t *)rx;
+  iyi: |
+    uint32_t id;
+    (void)memcpy(&id, rx, sizeof id);
+  ipucu: 'Donanım yazmaç erişimi (ör. (GPIO_TypeDef *)GPIOA_BASE) bu kurala takılır; gömülü projelerde genelde sapma kaydıyla kabul edilir (11.4 ile birlikte).'
+'11.4':
+  ozet: 'Nesne işaretçisi ile tamsayı arasında dönüşüm yapılmamalı.'
+  neden: 'Adresi sayıya çevirmek taşınabilir değildir ve hizalama hatası riski taşır.'
+  ipucu: 'Yazmaç adreslerine erişim (#define GPIOA ((GPIO_TypeDef *)0x40020000UL)) bu kuralın bilinen istisnasıdır; Advisory olduğu için gerekçeyle sapma yazılır.'
+'11.5':
+  ozet: 'void* işaretçisi nesne işaretçisine dönüştürülmemeli.'
+  neden: 'void* her şeyi gösterebilir; yanlış tipe dönüştürülürse hizalama ve tip hatası oluşur.'
+'11.6':
+  ozet: 'void* işaretçisi ile aritmetik tip (sayı) arasında cast yapılmamalı.'
+  neden: 'Adresin sayıya ya da sayının adrese çevrilmesi taşınabilir değildir.'
+'11.7':
+  ozet: 'Nesne işaretçisi tamsayı olmayan aritmetik tipe (float, bool…) dönüştürülmemeli.'
+  neden: 'Böyle bir dönüşümün anlamlı bir sonucu yoktur; tanımsız davranıştır.'
+'11.8':
+  ozet: 'Cast işlemi bir işaretçinin const veya volatile niteliğini kaldırmamalı.'
+  neden: 'const veriyi değiştirmek tanımsız davranıştır (veri Flash''ta olabilir). volatile''ı kaldırmak, derleyicinin donanım yazmacı okumalarını optimize edip silmesine yol açar.'
+  kotu: |
+    const uint8_t ayar[4] = {1U, 2U, 3U, 4U};
+    uint8_t *p = (uint8_t *)ayar;   /* const kaldırıldı */
+'11.9':
+  ozet: 'Tamsayı olarak yalnızca NULL makrosu boş işaretçi sabiti olarak kullanılmalı.'
+  neden: '"p = 0" ile "p = NULL" aynı işi yapar ama ikincisi işaretçi olduğunu açıkça gösterir.'
+'12.1':
+  ozet: 'İşlem önceliği parantezlerle açık hale getirilmeli.'
+  neden: 'C''de & ve | önceliği karşılaştırmadan düşüktür; "if (x & MASKE == 0)" aslında "x & (MASKE == 0)" olarak çalışır.'
+  kotu: |
+    if (durum & BAYRAK == 0U) { ... }
+  iyi: |
+    if ((durum & BAYRAK) == 0U) { ... }
+'12.2':
+  ozet: 'Kaydırma miktarı 0 ile (bit genişliği - 1) arasında olmalı.'
+  neden: '32 bitlik değeri 32 veya daha fazla kaydırmak tanımsız davranıştır; işlemcide farklı sonuç verir.'
+  kotu: |
+    uint32_t m = 1U << kanal;   /* kanal 32 ise tanımsız */
+'12.3':
+  ozet: 'Virgül operatörü kullanılmamalı.'
+  neden: 'Virgül operatörü birden fazla işlemi tek ifadeye sıkıştırır ve okunurluğu düşürür; sıkça yanlış anlaşılır.'
+'12.4':
+  ozet: 'Sabit ifadelerin hesaplanması işaretsiz taşmaya (wrap-around) yol açmamalı.'
+  neden: 'Derleme zamanında sessizce taşan sabit, yazarın beklediği değeri taşımaz.'
+'12.5':
+  ozet: 'sizeof, fonksiyon parametresi olarak gelen dizi üzerinde kullanılmamalı.'
+  neden: 'Parametredeki dizi aslında işaretçidir; sizeof dizinin değil işaretçinin boyutunu (4 bayt) verir.'
+  kotu: |
+    void temizle(uint8_t tampon[64]) {
+        (void)memset(tampon, 0, sizeof(tampon));   /* 4 bayt siler */
+    }
+'13.1':
+  ozet: 'Başlatıcı listelerinde kalıcı yan etkisi olan ifade olmamalı.'
+  neden: '{i++, i++} gibi başlatıcılarda değerlendirme sırası belirsizdir.'
+'13.2':
+  ozet: 'Bir ifadenin değeri, işlemlerin değerlendirilme sırasından bağımsız olmalı.'
+  neden: '"a[i] = i++;" gibi ifadelerde C hangi tarafın önce hesaplanacağını garanti etmez; sonuç derleyiciye bağlıdır.'
+  kotu: |
+    x = f() + g();   /* f ve g aynı global değişkeni değiştiriyorsa sonuç belirsiz */
+'13.3':
+  ozet: '++ veya -- içeren bir ifadede başka yan etki olmamalı.'
+  neden: '"x = y++ + z--;" gibi ifadeler okuyanın hata yapmasına açıktır. ++ ayrı satırda yazılmalı.'
+'13.4':
+  ozet: 'Atama işleminin sonucu başka bir ifadede kullanılmamalı.'
+  neden: '"if (x = 5)" yazan kişi büyük ihtimalle "if (x == 5)" kastetmiştir.'
+  kotu: |
+    if ((veri = uart_oku()) != 0U) { ... }
+  iyi: |
+    veri = uart_oku();
+    if (veri != 0U) { ... }
+'13.5':
+  ozet: '&& ve || operatörlerinin sağ tarafında kalıcı yan etki olmamalı.'
+  neden: 'Sağ taraf sol tarafa göre çalışmayabilir (kısa devre). Orada yapılan bir artırma ya da fonksiyon çağrısı bazen olur bazen olmaz.'
+  kotu: |
+    if ((hazir != 0U) && (sayac++ < 10U)) { ... }
+'13.6':
+  ozet: 'sizeof işleneninde yan etkili ifade olmamalı.'
+  neden: 'sizeof içindeki ifade çalıştırılmaz; "sizeof(i++)" yazılınca i artmaz.'
+'14.1':
+  ozet: 'Döngü sayacı kayan noktalı (float/double) olmamalı.'
+  neden: 'Kayan noktalı sayılarda yuvarlama hataları birikir; döngü beklenenden bir eksik ya da fazla döner.'
+'14.2':
+  ozet: 'for döngüleri düzgün yazılmalı (tek sayaç, sayaç gövdede değiştirilmez).'
+  neden: 'Gövdede sayacı değiştirmek ya da for başlığına ilgisiz işlemler koymak döngünün kaç kez döneceğini öngörülemez kılar.'
+'14.3':
+  ozet: 'Koşul ifadeleri her zaman aynı sonucu veren (değişmeyen) ifadeler olmamalı.'
+  neden: 'Her zaman doğru ya da yanlış olan koşul genelde bir hatadır (ör. uint8_t < 256). Bilinçli sonsuz döngü (while(1)) istisnadır.'
+  kotu: |
+    uint8_t i;
+    for (i = 0U; i < 300U; i++) { ... }   /* i hiçbir zaman 300 olamaz: sonsuz döngü */
+'14.4':
+  ozet: 'if, while gibi koşul ifadeleri "temel olarak boolean" olmalı.'
+  neden: '"if (sayac)" yerine "if (sayac != 0U)" yazmak niyeti açık eder ve işaretçi/sayı karışıklığını önler.'
+  kotu: |
+    if (HAL_GPIO_ReadPin(BTN_GPIO_Port, BTN_Pin)) { ... }
+  iyi: |
+    if (HAL_GPIO_ReadPin(BTN_GPIO_Port, BTN_Pin) == GPIO_PIN_SET) { ... }
+'15.1':
+  ozet: 'goto kullanılmamalı.'
+  neden: 'goto kontrol akışını takip etmeyi zorlaştırır. Advisory''dir; hata temizliği gibi durumlarda gerekçeyle kullanılabilir.'
+'15.2':
+  ozet: 'goto yalnızca aynı fonksiyonda ileriye doğru atlamalı.'
+  neden: 'Geriye doğru goto gizli bir döngü oluşturur.'
+'15.3':
+  ozet: 'goto''nun atladığı etiket aynı blokta ya da onu kapsayan blokta olmalı.'
+  neden: 'Bir bloğun ortasına atlamak, oradaki değişkenlerin başlatılmasını atlar.'
+'15.4':
+  ozet: 'Bir döngüyü sonlandırmak için en fazla bir break ya da goto kullanılmalı.'
+  neden: 'Döngüden çok sayıda çıkış noktası, döngünün neden bittiğini anlamayı zorlaştırır.'
+'15.5':
+  ozet: 'Fonksiyonun tek bir çıkış noktası olmalı ve bu nokta fonksiyonun sonunda olmalı.'
+  neden: 'Tek çıkış, kaynakların (kilit, kesme) her yolda serbest bırakıldığını denetlemeyi kolaylaştırır. Advisory''dir; erken dönüş tercih eden ekipler sapma ya da GRP ile kapsam dışı bırakır.'
+  kotu: |
+    if (p == NULL) { return HATA; }
+    ...
+    return TAMAM;
+  iyi: |
+    durum_t s = TAMAM;
+    if (p == NULL) { s = HATA; } else { ... }
+    return s;
+'15.6':
+  ozet: 'Döngü ve if/else gövdeleri her zaman süslü parantez içinde yazılmalı.'
+  neden: 'Parantezsiz gövdeye ikinci satır eklenince o satır koşulun dışında kalır; görünüşte içeride olduğu sanılır.'
+  kotu: |
+    if (hata != 0U)
+        led_yak();
+        sistem_durdur();   /* her zaman çalışır! */
+  iyi: |
+    if (hata != 0U) {
+        led_yak();
+        sistem_durdur();
+    }
+'15.7':
+  ozet: 'if … else if zinciri bir else ile bitmeli.'
+  neden: 'Son else, "hiçbiri tutmazsa ne olur" sorusunun düşünüldüğünü gösterir; boşsa bile bir yorum yazılmalı.'
+  iyi: |
+    if (mod == 1U) { ... }
+    else if (mod == 2U) { ... }
+    else { /* beklenmeyen mod: bir şey yapma */ }
+'16.1':
+  ozet: 'switch ifadeleri MISRA''nın tarif ettiği düzgün yapıda yazılmalı.'
+  neden: '16.2–16.7 kurallarının hepsine uyan switch''ler okunur ve hataya kapalıdır.'
+'16.2':
+  ozet: 'case etiketleri yalnızca switch gövdesinin en dış seviyesinde olmalı.'
+  neden: 'Bir bloğun içine gömülü case (Duff''s device gibi) kontrol akışını anlaşılmaz kılar.'
+'16.3':
+  ozet: 'Her case bloğu koşulsuz bir break ile bitmeli.'
+  neden: 'break unutulursa bir sonraki case''in kodu da çalışır (fall-through); en sık yapılan switch hatasıdır.'
+  kotu: |
+    case KOMUT_BASLA:
+        motor_baslat();
+    case KOMUT_DUR:        /* break yok: motor hemen durur */
+        motor_durdur();
+        break;
+'16.4':
+  ozet: 'Her switch''te bir default etiketi olmalı.'
+  neden: 'default, beklenmeyen değerin (bozuk veri, yeni eklenen enum) düşünüldüğünü gösterir.'
+  iyi: |
+    default:
+        /* bilinmeyen komut: yok say */
+        break;
+'16.5':
+  ozet: 'default etiketi ilk ya da son etiket olmalı.'
+  neden: 'Ortaya konmuş default kolayca gözden kaçar.'
+'16.6':
+  ozet: 'Her switch''in en az iki case bloğu olmalı.'
+  neden: 'Tek seçenekli switch aslında bir if''tir; switch kullanmak gereksiz karmaşıklık ekler.'
+'16.7':
+  ozet: 'switch ifadesi temel olarak boolean olmamalı.'
+  neden: 'İki değerli bir koşul için if-else daha açıktır.'
+'17.1':
+  ozet: '<stdarg.h> (değişken sayıda argüman, va_arg) kullanılmamalı.'
+  neden: 'Değişken argümanlı fonksiyonlarda tip denetimi yoktur; yanlış tipte argüman stack''i bozar.'
+  ipucu: 'printf benzeri log fonksiyonları bu kurala takılır; genelde sapma kaydı yazılır ya da log modülü ayrı tutulur.'
+'17.2':
+  ozet: 'Fonksiyonlar kendilerini doğrudan ya da dolaylı olarak çağırmamalı (özyineleme yasak).'
+  neden: 'Özyinelemede stack kullanımı önceden hesaplanamaz; sınırlı stack''i olan gömülü sistemde taşma olur.'
+'17.3':
+  ozet: 'Fonksiyonlar örtük olarak (bildirimi görülmeden) çağrılmamalı.'
+  neden: 'Bildirim yoksa derleyici dönüş tipini int ve parametreleri rastgele kabul eder; yanlış çağrı fark edilmez.'
+'17.4':
+  ozet: 'void olmayan bir fonksiyonun her çıkış yolu bir değer döndürmeli.'
+  neden: 'Değer döndürmeden biten yolda çağıran taraf rastgele bir değer okur.'
+'17.5':
+  ozet: 'Dizi parametresi olan fonksiyona verilen dizi, beklenen sayıda elemana sahip olmalı.'
+  neden: 'Fonksiyon 16 elemanlı dizi beklerken 8 elemanlı dizi verilirse sınır dışına yazılır.'
+'17.6':
+  ozet: 'Dizi parametresinin köşeli parantezleri içinde static kullanılmamalı.'
+  neden: '"int a[static 10]" sözdizimi derleyiciye söz verir; söz tutulmazsa tanımsız davranış oluşur.'
+'17.7':
+  ozet: 'void olmayan fonksiyonların döndürdüğü değer kullanılmalı (kullanılmayacaksa (void) ile belirtilmeli).'
+  neden: 'Dönüş değeri genelde hata kodudur; görmezden gelmek hatayı yutar.'
+  kotu: |
+    memcpy(hedef, kaynak, n);
+  iyi: |
+    (void)memcpy(hedef, kaynak, n);   /* dönüş değeri bilinçli olarak kullanılmıyor */
+'17.8':
+  ozet: 'Fonksiyon parametreleri fonksiyon içinde değiştirilmemeli.'
+  neden: 'Parametreyi değiştirmek, fonksiyonun ilerisinde parametrenin orijinal değerini kullandığını sanan kişiyi yanıltır.'
+'18.1':
+  ozet: 'İşaretçi aritmetiğinin sonucu aynı dizinin içinde (ya da hemen bir sonrasında) kalmalı.'
+  neden: 'Dizinin dışını gösteren işaretçiyle okuma/yazma başka değişkenleri bozar (tampon taşması).'
+'18.2':
+  ozet: 'İki işaretçi yalnızca aynı diziyi gösteriyorlarsa birbirinden çıkarılmalı.'
+  neden: 'Farklı nesneleri gösteren işaretçilerin farkı anlamsızdır ve tanımsız davranıştır.'
+'18.3':
+  ozet: '<, > gibi karşılaştırmalar yalnızca aynı nesneyi gösteren işaretçiler arasında yapılmalı.'
+  neden: 'Farklı nesnelerin bellekteki sırası garanti değildir.'
+'18.4':
+  ozet: 'İşaretçilere +, -, +=, -= uygulanmamalı; dizi indeksi kullanılmalı.'
+  neden: '"p + 3" yerine "p[3]" yazmak hangi diziye erişildiğini açık eder ve sınır denetimini kolaylaştırır.'
+'18.5':
+  ozet: 'İşaretçi en fazla iki seviye iç içe olmalı (int ** tamam, int *** değil).'
+  neden: 'Üç ve daha fazla seviyeli işaretçi okunması ve doğrulanması çok zor koddur.'
+'18.6':
+  ozet: 'Yerel bir değişkenin adresi, değişkenin ömrü bittikten sonra kullanılmamalı.'
+  neden: 'Fonksiyon dönünce yerel değişkenin stack''teki yeri başka şeylere verilir; o adresi kullanmak rastgele veri okur ya da başka veriyi bozar.'
+  kotu: |
+    uint8_t *tampon_al(void) {
+        uint8_t tampon[32];
+        return tampon;   /* fonksiyon dönünce geçersiz */
+    }
+'18.7':
+  ozet: 'Esnek dizi üyesi (yapının sonunda boyutsuz dizi) tanımlanmamalı.'
+  neden: 'Esnek dizi üyeleri genelde dinamik bellekle kullanılır ve kopyalanınca veri kaybolur.'
+'18.8':
+  ozet: 'Değişken uzunluklu dizi (VLA) kullanılmamalı.'
+  neden: 'Boyutu çalışma zamanında belirlenen yerel dizi stack''in ne kadar kullanılacağını öngörülemez kılar; stack taşabilir.'
+  kotu: |
+    void isle(uint32_t n) {
+        uint8_t tampon[n];   /* VLA */
+    }
+'19.1':
+  ozet: 'Bir nesne, kendisiyle çakışan bir bellek bölgesine kopyalanmamalı.'
+  neden: 'memcpy kaynak ve hedef çakışırsa tanımsız davranır; çakışma mümkünse memmove kullanılmalı.'
+'19.2':
+  ozet: 'union kullanılmamalı.'
+  neden: 'Bir alana yazıp diğerinden okumak tip dönüşümünü gizler ve bayt sırasına bağlıdır. Advisory''dir; protokol çözümlemede gerekçeyle kullanılır.'
+'20.1':
+  ozet: '#include satırlarından önce yalnızca ön işlemci yönergeleri ya da yorumlar olmalı.'
+  neden: 'Kodun ortasındaki #include, eklenen dosyanın neye bağlı olduğunu belirsizleştirir.'
+'20.2':
+  ozet: 'Başlık dosyası adında '', ", \, /* veya // karakterleri olmamalı.'
+  neden: 'Bu karakterlerin dosya adında anlamı tanımsızdır.'
+'20.3':
+  ozet: '#include yönergesinden sonra <dosya> ya da "dosya" gelmeli.'
+  neden: 'Makroyla oluşturulan include yolları okunması zor ve hataya açıktır.'
+'20.4':
+  ozet: 'Makrolar C anahtar kelimeleriyle aynı adda tanımlanmamalı.'
+  neden: '"#define int long" gibi tanımlar dilin anlamını gizlice değiştirir.'
+'20.5':
+  ozet: '#undef kullanılmamalı.'
+  neden: '#undef bir makronun anlamını dosyanın ortasında değiştirir; aynı adın iki yerde farklı anlamı olur.'
+'20.6':
+  ozet: 'Makro argümanlarında ön işlemci yönergesine benzeyen satırlar olmamalı.'
+  neden: 'Makro çağrısının içine #ifdef koymak tanımsız davranıştır.'
+'20.7':
+  ozet: 'Makro parametreleri, genişletildiği yerde parantez içine alınmalı.'
+  neden: '"#define CIFT(x) x * 2" tanımında CIFT(a + 1) aslında a + 1 * 2 olur.'
+  kotu: |
+    #define CIFT(x) x * 2
+  iyi: |
+    #define CIFT(x) ((x) * 2)
+'20.8':
+  ozet: '#if ve #elif ifadeleri yalnızca 0 ya da 1 değerini vermeli.'
+  neden: 'Boolean olmayan değerle koşullu derleme, yazarın niyetini belirsizleştirir.'
+'20.9':
+  ozet: '#if ifadelerinde kullanılan tanımlayıcılar tanımlı olmalı.'
+  neden: 'Tanımsız makro #if içinde sessizce 0 sayılır; yazım hatası fark edilmez.'
+'20.10':
+  ozet: '# ve ## ön işlemci operatörleri kullanılmamalı.'
+  neden: 'Değerlendirme sırası belirsizdir ve oluşan kod okunmaz hale gelir. Advisory''dir.'
+'20.11':
+  ozet: '# operatöründen hemen sonra gelen parametre ## operatöründe kullanılmamalı.'
+  neden: '# ve ##''nin birlikte değerlendirme sırası belirsizdir.'
+'20.12':
+  ozet: '# ya da ## ile kullanılan makro parametresi başka yerde makro olarak genişletilmemeli.'
+  neden: 'Aynı parametre bir yerde genişletilip bir yerde genişletilmeyince sonuç kafa karıştırır.'
+'20.13':
+  ozet: '# ile başlayan satırlar geçerli bir ön işlemci yönergesi olmalı.'
+  neden: 'Geçersiz yönerge (#yazim_hatasi) bazı derleyicilerde sessizce yok sayılır.'
+'20.14':
+  ozet: '#else, #elif ve #endif, ait oldukları #if ile aynı dosyada olmalı.'
+  neden: 'Koşullu derleme bloğu dosyalar arasında bölünürse yapı okunmaz ve kolay bozulur.'
+'21.1':
+  ozet: 'Ayrılmış tanımlayıcılar (__ ile ya da _Büyükharf ile başlayanlar, standart kütüphane adları) #define/#undef ile tanımlanmamalı.'
+  neden: 'Bu adlar derleyiciye ve kütüphaneye ayrılmıştır; yeniden tanımlamak kütüphaneyi bozar.'
+'21.2':
+  ozet: 'Ayrılmış tanımlayıcı ya da makro adları bildirilmemeli.'
+  neden: 'Kendi değişkenine "_Veri" ya da "errno" adını vermek kütüphaneyle çakışır.'
+'21.3':
+  ozet: '<stdlib.h>''in bellek ayırma fonksiyonları (malloc, calloc, realloc, free) kullanılmamalı.'
+  neden: 'Dir 4.12 ile aynı gerekçe: parçalanma, belirsiz süre, sızıntı ve boşaltılmış belleği kullanma riskleri.'
+'21.4':
+  ozet: '<setjmp.h> (setjmp/longjmp) kullanılmamalı.'
+  neden: 'longjmp normal fonksiyon dönüşünü atlar; kaynaklar serbest bırakılmaz, kod akışı izlenemez.'
+'21.5':
+  ozet: '<signal.h> kullanılmamalı.'
+  neden: 'Sinyal işleme davranışı büyük ölçüde derleyici ve işletim sistemine bağlıdır.'
+'21.6':
+  ozet: 'Standart giriş/çıkış fonksiyonları (printf, scanf, fopen …) kullanılmamalı.'
+  neden: 'Bu fonksiyonlar çok sayıda tanımsız/belirsiz davranış içerir, büyük stack ve Flash kullanır.'
+  ipucu: 'Hata ayıklama için printf kullanılıyorsa sürüm derlemesinde kapatılmalı ya da gerekçeli sapma yazılmalı.'
+'21.7':
+  ozet: 'atof, atoi, atol, atoll kullanılmamalı.'
+  neden: 'Bu fonksiyonlar dönüşüm hatasını bildiremez; "abc" girdisi sessizce 0 olur. strtol ailesi kullanılmalı.'
+'21.8':
+  ozet: 'abort, exit, getenv ve system kullanılmamalı.'
+  neden: 'Gömülü sistemde bu fonksiyonların anlamı belirsizdir; program kontrolsüz biçimde sonlanabilir.'
+'21.9':
+  ozet: 'bsearch ve qsort kullanılmamalı.'
+  neden: 'qsort özyinelemeli olabilir, stack kullanımı ve süresi öngörülemez; karşılaştırma fonksiyonu hataları zor fark edilir.'
+'21.10':
+  ozet: 'Standart saat ve tarih fonksiyonları (<time.h>) kullanılmamalı.'
+  neden: 'Bu fonksiyonların davranışı platforma bağlıdır ve gömülü sistemde genelde desteklenmez.'
+'21.11':
+  ozet: '<tgmath.h> kullanılmamalı.'
+  neden: 'Tip-genel makrolar hangi fonksiyonun çağrıldığını gizler.'
+'21.12':
+  ozet: '<fenv.h>''in kayan nokta istisna fonksiyonları kullanılmamalı.'
+  neden: 'Kayan nokta istisna yönetimi platforma bağlıdır ve bazı durumlarda tanımsızdır.'
+'21.13':
+  ozet: '<ctype.h> fonksiyonlarına (isdigit, toupper…) verilen değer unsigned char aralığında ya da EOF olmalı.'
+  neden: 'Negatif char değeri bu fonksiyonlara verilirse tablo dışına erişilir.'
+'21.14':
+  ozet: 'memcmp, null ile biten metinleri karşılaştırmak için kullanılmamalı.'
+  neden: 'memcmp metnin sonundaki \0''dan sonraki çöp baytları da karşılaştırır; strcmp kullanılmalı.'
+'21.15':
+  ozet: 'memcpy, memmove ve memcmp''nin işaretçi argümanları uyumlu tipleri göstermeli.'
+  neden: 'Farklı tipteki nesneler arasında bayt kopyalamak genelde bir hatanın işaretidir.'
+'21.16':
+  ozet: 'memcmp''nin argümanları işaretçi, boolean, işaretsiz/işaretli tamsayı ya da enum tiplerini göstermeli.'
+  neden: 'Yapı (struct) ya da float''ı memcmp ile karşılaştırmak dolgu baytları ve -0.0/+0.0 yüzünden yanlış sonuç verir.'
+'21.17':
+  ozet: '<string.h> fonksiyonları (strcpy, memcpy, strlen…) işaretçilerinin gösterdiği nesnenin sınırları dışına erişmemeli.'
+  neden: 'Tampon taşmasının en yaygın kaynağıdır; yanındaki değişkenleri ya da dönüş adresini bozar.'
+  kotu: |
+    char ad[8];
+    strcpy(ad, "uzun_bir_cihaz_adi");
+'21.18':
+  ozet: '<string.h> fonksiyonlarına verilen boyut (size_t) argümanı geçerli olmalı.'
+  neden: 'Hedef tampondan büyük uzunluk verilince memcpy sınır dışına yazar.'
+'21.19':
+  ozet: 'localeconv, getenv, setlocale ve strerror''ın döndürdüğü işaretçiler const olarak kullanılmalı.'
+  neden: 'Bu fonksiyonların döndürdüğü belleği değiştirmek tanımsız davranıştır.'
+'21.20':
+  ozet: 'asctime, ctime, gmtime, localtime, localeconv, getenv, setlocale, strerror''ın döndürdüğü işaretçi, aynı fonksiyon tekrar çağrıldıktan sonra kullanılmamalı.'
+  neden: 'Bu fonksiyonlar her çağrıda aynı statik tamponu yeniden yazar; eski işaretçi artık farklı veriyi gösterir.'
+'21.21':
+  ozet: '<stdlib.h>''deki system fonksiyonu kullanılmamalı.'
+  neden: 'Dış komut çalıştırmak hem güvenlik açığıdır hem de gömülü sistemde anlamsızdır.'
+'22.1':
+  ozet: 'Dinamik olarak alınan kaynaklar (bellek, dosya) serbest bırakılmalı.'
+  neden: 'Serbest bırakılmayan kaynak birikir; uzun süre çalışan sistemde bellek ya da tanıtıcı biter (sızıntı).'
+'22.2':
+  ozet: 'Yalnızca dinamik olarak ayrılmış bellek free ile serbest bırakılmalı.'
+  neden: 'Stack''teki ya da statik bir nesneyi free etmek heap''i bozar.'
+'22.3':
+  ozet: 'Aynı dosya, farklı akışlarla aynı anda hem okuma hem yazma için açılmamalı.'
+  neden: 'İki akışın tamponları birbirinden habersiz olduğu için dosya içeriği tutarsız olur.'
+'22.4':
+  ozet: 'Salt okunur açılmış bir akışa yazılmamalı.'
+  neden: 'Yazma işlemi tanımsız davranıştır.'
+'22.5':
+  ozet: 'FILE işaretçisi dereference edilmemeli (içine bakılmamalı).'
+  neden: 'FILE yapısının içeriği kütüphaneye özeldir; doğrudan erişim taşınabilir değildir.'
+'22.6':
+  ozet: 'Kapatılmış bir akışın FILE işaretçisi kullanılmamalı.'
+  neden: 'Kapatılan akışın belleği serbest bırakılmıştır; kullanmak tanımsız davranıştır.'
+'22.7':
+  ozet: 'EOF makrosu yalnızca, EOF döndürebilen bir fonksiyonun değiştirilmemiş dönüş değeriyle karşılaştırılmalı.'
+  neden: 'Dönüş değeri önce char''a atanırsa geçerli bir 0xFF baytı EOF ile karışır.'
+'22.8':
+  ozet: 'errno ayarlayan bir fonksiyon çağrılmadan önce errno sıfırlanmalı.'
+  neden: 'Sıfırlanmazsa önceki bir hatanın değeri yeni hata sanılır.'
+'22.9':
+  ozet: 'errno ayarlayan bir fonksiyon çağrıldıktan sonra errno kontrol edilmeli.'
+  neden: 'Kontrol edilmezse dönüşüm ya da matematik hatası yutulur.'
+'22.10':
+  ozet: 'errno yalnızca errno ayarlayan bir fonksiyondan hemen sonra kontrol edilmeli.'
+  neden: 'Araya başka çağrılar girerse errno değeri o çağrılara ait olabilir.'

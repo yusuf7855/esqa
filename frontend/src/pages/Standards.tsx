@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { ClipboardCheck, Loader2, Trash2 } from "lucide-react";
 import { api, type ComplianceCheck, type Finding, type Standard } from "../lib/api";
-import { useLocalStorage, useProjectId, useRun } from "../lib/hooks";
+import { useLocalStorage, useProjectId, useRun, useRunLink } from "../lib/hooks";
 import { SERIES, STATUS_COLOR, STATUS_TR, date, num, pct } from "../lib/format";
 import { Card, Collapsible, Empty, ErrorBox, Kpi, Loading, Meter, Notice, PageHeader, SegmentedBar, StatusBadge, Tabs } from "../components/ui";
 import { FindingDrawer, FindingTable } from "../components/Findings";
@@ -128,6 +129,8 @@ function MisraMatrix({ misra }: { misra: NonNullable<ReturnType<typeof useRun>["
   const statuses = ["compliant", "violated", "deviated", "disapplied", "manual", "not_evaluated"];
   const cats = (["Mandatory", "Required", "Advisory", "Disapplied"] as const).filter((c) => c !== "Disapplied" || misra.by_category[c]);
   const grp = misra.recategorization ?? [];
+  const pid = useProjectId();
+  const link = useRunLink();
   return (
     <div className="space-y-4 p-4">
       <div className={`grid grid-cols-1 gap-4 ${cats.length > 3 ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
@@ -152,7 +155,8 @@ function MisraMatrix({ misra }: { misra: NonNullable<ReturnType<typeof useRun>["
           <thead><tr><th className="w-[100px]">Kural</th><th className="w-[100px]">Kategori</th><th>Özet</th><th className="w-[90px] text-right">İhlal</th><th className="w-[90px] text-right">Sapma</th><th className="w-[120px]">Denetleyen</th><th className="w-[150px]">Durum</th></tr></thead>
           <tbody>{rules.map((r) => (
             <tr key={r.rule}>
-              <td className="mono text-[12px] text-ink">{r.rule}</td>
+              <td className="mono text-[12px]"><Link className="text-accent hover:underline" title="Kural açıklaması ve kararlar"
+                to={link(`/p/${pid}/misra`, { rule: r.rule })}>{r.rule}</Link></td>
               <td className="text-[12px] text-ink-2">{r.original_category && r.original_category !== r.category
                 ? <span title="Guideline Re-categorization Plan">{r.original_category} → <b>{r.category}</b></span> : r.category}</td>
               <td className="text-[12.5px] text-ink-2">{r.summary}</td>

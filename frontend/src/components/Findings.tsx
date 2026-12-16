@@ -264,7 +264,10 @@ export function FindingDrawer({ finding, onClose }: { finding: Finding | null; o
                 ))}
               </span>
             )] as [string, ReactNode]] : []),
-            ...stds.map(([k, v]) => [k, <span className="flex flex-wrap gap-1.5">{v.map((r) => <span key={r} className="chip">{r}</span>)}</span>] as [string, ReactNode]),
+            ...stds.map(([k, v]) => [k, <span className="flex flex-wrap gap-1.5">{v.map((r) => k === "MISRA C:2012" ? (
+              <Link key={r} className="chip text-accent hover:underline" title="Kuralın açıklaması ve projedeki kararlar"
+                to={link(`/p/${pid}/misra`, { rule: r.replace(/^Rule\s+/, "") })}>{r}</Link>
+            ) : <span key={r} className="chip">{r}</span>)}</span>] as [string, ReactNode]),
             ["Parmak izi", <span className="mono text-[12px] text-muted">{f.fingerprint}</span>],
           ]} />
 

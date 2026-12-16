@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  BookOpen,
   Activity, BarChart3, Boxes, ChevronDown, Cpu, Download, FileCode2, FileText, FolderGit2, GitBranch, GitCommit,
   History, LayoutDashboard, ListChecks, Loader2, Play, Settings, ShieldAlert, ShieldCheck, Square, X,
 } from "lucide-react";
@@ -17,6 +18,7 @@ const NAV: Array<{ to: string; label: string; icon: ReactNode }> = [
   { to: "memory", label: "Bellek Analizi", icon: <Cpu size={17} /> },
   { to: "security", label: "Güvenlik", icon: <ShieldAlert size={17} /> },
   { to: "standards", label: "Standartlar", icon: <ShieldCheck size={17} /> },
+  { to: "misra", label: "MISRA Kuralları", icon: <BookOpen size={17} /> },
   { to: "findings", label: "Bulgular", icon: <ListChecks size={17} /> },
   { to: "source", label: "Kaynak Kod", icon: <FileCode2 size={17} /> },
   { to: "history", label: "Geçmiş", icon: <History size={17} /> },

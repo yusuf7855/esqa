@@ -414,10 +414,10 @@ Baseline'da tek başına birincil olan bulgu böylece yine eşleşir.
 
 | Grup | Uç noktalar |
 |---|---|
-| Sistem | `GET /api/health`, `/api/tools`, `/api/standards` |
+| Sistem | `GET /api/health`, `/api/tools`, `/api/standards`, `/api/misra/rules` (175 kural, Türkçe açıklama ve örnek; `standards/misra_tr.yaml`) |
 | Projeler | `GET/POST /api/projects`, `GET/PATCH/DELETE /api/projects/{pid}`, `GET/PUT …/config`, `GET …/trend` |
 | Analizler | `GET/POST /api/projects/{pid}/runs`, `GET/DELETE /api/runs/{id}`, `POST …/cancel`, `GET …/events` (SSE), `GET /api/runs/active`, `POST /api/runs/import` |
-| Bulgular | `GET /api/runs/{id}/findings` (filtre, arama, facet, sayfalama), `GET …/fixed`, `GET /api/findings/{fid}` |
+| Bulgular | `GET /api/runs/{id}/findings` (filtre, arama, facet, sayfalama; `misra=8.4` bir MISRA kuralına eşlenen bulgular), `GET …/fixed`, `GET /api/findings/{fid}` |
 | Triage | `POST/GET /api/projects/{pid}/triage` (gerekçesiz dışlama → 422) |
 | Kaynak | `GET /api/runs/{id}/files`, `GET …/source` (yol geçişi engelli) |
 | Uyumluluk | `GET /api/runs/{id}/compliance`, `POST/GET/DELETE /api/projects/{pid}/reviews…` |

@@ -37,3 +37,14 @@ quality_gate:
   min_score: 40
   max_ram_pct: 90
   max_flash_pct: 90
+
+# Rule-level project decisions, shown on the "MISRA Kuralları" page (MISRA Compliance:2020 deviation permit / note)
+misra:
+  notes:
+    "11.4":
+      note: >-
+        Donanım yazmaçlarına CMSIS adres makrolarıyla (GPIOA, USART3 …) erişiliyor; tamsayı adresin işaretçiye
+        dönüştürülmesi bu erişim için kaçınılmaz. Sapma yalnız CMSIS/HAL yazmaç makrolarını kapsar; uygulama kodunda
+        adres-tamsayı dönüşümü yapılmaz.
+      approved_by: Demo – yazılım kalite sorumlusu
+      date: "2026-12-16"

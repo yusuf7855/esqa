@@ -418,7 +418,7 @@ class Store:
                        tool: Iterable[str] | None = None, kind: Iterable[str] | None = None, file: str | None = None,
                        search: str | None = None, state: str = "active", baseline: str | None = None,
                        triage: Iterable[str] | None = None, cwe: int | None = None, standard: str | None = None,
-                       fingerprints: Iterable[str] | None = None, sort: str = "severity", limit: int = 100,
+                       misra: str | None = None, fingerprints: Iterable[str] | None = None, sort: str = "severity", limit: int = 100,
                        offset: int = 0) -> tuple[int, list[dict]]:
         with self.Session() as s:
             q = select(FindingRow).where(FindingRow.run_id == run_id)
@@ -456,6 +456,11 @@ class Store:
             rows = [r for r in rows if cwe in (r.cwe or [])]
         if standard:
             rows = [r for r in rows if standard in (r.data.get("standards") or {})]
+        if misra:
+            from ..standards.misra import normalize_misra_id
+            want = normalize_misra_id(misra)
+            rows = [r for r in rows if want in {normalize_misra_id(x) for x in
+                                                 (r.data.get("standards") or {}).get("MISRA C:2012", [])}]
         keyfn = {
             "severity": lambda r: (-r.severity_rank, r.file, r.line),
             "file": lambda r: (r.file, r.line),

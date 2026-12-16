@@ -254,9 +254,11 @@ class ComplianceEvaluator:
             counts[status] += 1
             bc = by_cat.setdefault(category, {k: 0 for k in statuses})
             bc[status] += 1
+            note = self.config.misra.notes.get(rid)
             rows.append({"rule": rid, "category": category, "original_category": info["category"],
                          "summary": info["summary"], "status": status,
-                         "violations": v, "deviations": d, "automated": checked_by is not None, "checked_by": checked_by})
+                         "violations": v, "deviations": d, "automated": checked_by is not None, "checked_by": checked_by,
+                         "note": note.model_dump() if note else None})
         decided = counts["compliant"] + counts["violated"] + counts["deviated"]
         return {
             "rules": rows, "counts": counts, "by_category": by_cat,

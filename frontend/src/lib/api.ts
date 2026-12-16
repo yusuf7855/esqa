@@ -161,6 +161,22 @@ export interface MisraRule {
   deviations: number;
   automated: boolean;
   checked_by: string | null;
+  /** project decision for the guideline (esqa.yml -> misra.notes) */
+  note?: { note: string; approved_by: string | null; date: string | null } | null;
+}
+
+/** One MISRA C:2012 guideline with esqa's Turkish explanation (GET /api/misra/rules). */
+export interface MisraReference {
+  rule: string;
+  directive: boolean;
+  category: "Mandatory" | "Required" | "Advisory";
+  summary: string;
+  checked_by: string | null;
+  ozet: string | null;
+  neden: string | null;
+  kotu: string | null;
+  iyi: string | null;
+  ipucu: string | null;
 }
 
 export interface Compliance {
@@ -415,6 +431,7 @@ export const api = {
   health: () => request<{ status: string; version: string; auth: boolean; active_jobs: unknown[] }>("GET", "/api/health"),
   tools: () => request<ToolInfo[]>("GET", "/api/tools"),
   standards: () => request<Record<string, unknown>>("GET", "/api/standards"),
+  misraRules: () => request<MisraReference[]>("GET", "/api/misra/rules"),
 
   projects: () => request<Project[]>("GET", "/api/projects"),
   project: (pid: string) => request<Project>("GET", `/api/projects/${pid}`),

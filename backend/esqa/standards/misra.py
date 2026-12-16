@@ -200,6 +200,19 @@ def _parse() -> dict[str, dict[str, str]]:
 
 MISRA_RULES = _parse()
 
+
+def _load_tr() -> dict[str, dict[str, str]]:
+    """Turkish explanations (esqa's own wording, not the official MISRA texts) keyed by rule id."""
+    from pathlib import Path
+
+    import yaml
+
+    data = yaml.safe_load((Path(__file__).with_name("misra_tr.yaml")).read_text(encoding="utf-8")) or {}
+    return {str(k): {f: str(v).rstrip() for f, v in (e or {}).items()} for k, e in data.items()}
+
+
+MISRA_TR = _load_tr()
+
 # Rules checked by the cppcheck MISRA add-on (2.13) + core checks + ESQA built-ins
 MISRA_ADDON_RULES = set(
     "1.2 1.4 2.2 2.3 2.4 2.5 2.7 3.1 3.2 4.1 4.2 5.1 5.2 5.4 5.5 5.6 5.7 5.8 5.9 6.1 6.2 7.1 7.2 7.3 7.4 "
@@ -216,6 +229,28 @@ MISRA_ESQA_RULES = {"Dir 2.1", "Dir 4.10", "Dir 4.12", "Dir 4.14", "Dir 4.7", "1
 
 def misra_checked_rules() -> set[str]:
     return MISRA_ADDON_RULES | MISRA_CORE_RULES | MISRA_ESQA_RULES
+
+
+def misra_checked_by(rule: str) -> str | None:
+    if rule in MISRA_ADDON_RULES:
+        return "cppcheck MISRA add-on"
+    if rule in MISRA_CORE_RULES:
+        return "cppcheck/gcc/clang-tidy"
+    if rule in MISRA_ESQA_RULES:
+        return "esqa"
+    return None
+
+
+def misra_rule_reference() -> list[dict]:
+    """Every MISRA C:2012 guideline with its category, checker and Turkish explanation (rule reference page)."""
+    out = []
+    for rid, info in MISRA_RULES.items():
+        tr = MISRA_TR.get(rid, {})
+        out.append({"rule": rid, "directive": rid.startswith("Dir "), "category": info["category"],
+                    "summary": info["summary"], "checked_by": misra_checked_by(rid),
+                    "ozet": tr.get("ozet"), "neden": tr.get("neden"), "kotu": tr.get("kotu"),
+                    "iyi": tr.get("iyi"), "ipucu": tr.get("ipucu")})
+    return out
 
 
 CATEGORY_SEVERITY = {"Mandatory": "high", "Required": "medium", "Advisory": "low"}

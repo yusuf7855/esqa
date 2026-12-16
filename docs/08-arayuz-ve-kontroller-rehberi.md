@@ -233,7 +233,7 @@ yalnız FreeRTOS yapılandırması ve kaynak koddan çıkarılabilenler görün�
 | **Geçen / başarısız kontrol, manuel inceleme bekleyen** | Kontrol sayıları. |
 | **MISRA kural uyumu** | İhlal edilmeyen MISRA kurallarının oranı. Sapma kaydı olan ihlaller *sapma* sayılır. |
 | **Standartlar ve kontroller** | Her standardın her kontrolü, kanıt metni ve ilgili bulgularıyla. |
-| **MISRA C:2012 kural matrisi** | Her kural için kategori, ihlal sayısı, sapma ve durum. |
+| **MISRA C:2012 kural matrisi** | Her kural için kategori, ihlal sayısı, sapma ve durum. Kural numarası *MISRA Kuralları* sayfasına götürür. |
 | **Guideline Re-categorization Plan** | Projenin GRP'si; Advisory kuralların *Disapplied* yapılması gibi. |
 
 Kontrol durumları ve neden var oldukları:
@@ -247,6 +247,33 @@ Kontrol durumları ve neden var oldukları:
 * **uygulanamaz.** Kontrol projeye uymuyor; gerekçesi kaydedilir.
 
 > Bu sayfa bir **değerlendirme kanıtıdır**, sertifika ya da uygunluk beyanı değildir.
+
+---
+
+## 8a. MISRA Kuralları
+
+Sol menüdeki **MISRA Kuralları** sayfası, MISRA C:2012'nin 175 kuralı için bir başvuru kitabı ve karar defteridir.
+Bir bulguda "Rule 8.4" görüldüğünde, bulgu ayrıntısındaki MISRA etiketine tıklanınca bu sayfa o kural seçili
+olarak açılır.
+
+| Bölüm | Ne gösterir |
+|---|---|
+| **Liste (sol)** | Kurallar bölümlere göre (Yönergeler, 1. Standart C ortamı … 22. Kaynaklar). Arama numarada ve Türkçe açıklamada yapılır (`8.4`, `malloc`, `switch`). Kategori ve durum filtresi vardır; *Kararı olanlar* filtresi notu, sapması ya da GRP değişikliği olan kuralları listeler. Sağdaki renkli nokta kuralın bu analizdeki durumudur. |
+| **Başlık** | Kural numarası, kategori (Zorunlu / Gerekli / Tavsiye; GRP ile değiştiyse eski → yeni) ve durum. |
+| **Açıklama, Neden var?** | Kuralın ne istediği ve ihlal edilirse ne olabileceği, sade Türkçe. |
+| **Örnek** | Sık görülen kurallarda kurala aykırı (kırmızı) ve uygun (yeşil) kısa kod. |
+| **Kategori ve denetim** | Kategorinin anlamı (Zorunlu kural asla ihlal edilemez; Gerekli kural yalnız onaylı sapmayla; Tavsiye kural kayıtla) ve kuralı hangi aracın denetlediği. "Otomatik denetlenmiyor" yazan kurallar kod incelemesiyle değerlendirilir. |
+| **Proje kararı** | `esqa.yml` → `misra.notes` içindeki karar: kurala nasıl uyulduğu ya da sapmanın gerekçesi, onaylayan ve tarih. Not yoksa eklemek için örnek YAML gösterilir. |
+| **Durum / Açık ihlal / Sapma** | Kuralın seçili analizdeki sonucu. |
+| **Bulgu bazında kararlar** | Bu kurala ait, bastırılmış ya da değerlendirilip kapatılmış her bulgu: konum, karar türü (sapma, bastırma, kabul edilen risk, yanlış pozitif …), gerekçe, kim ve ne zaman. Gerekçesi boş olanlar kırmızı uyarıyla gösterilir. |
+| **Açık ihlaller** | Kurala ait aktif bulgular; tıklanınca bulgu ayrıntısı açılır. |
+
+Bir mühendise MISRA uyumunu anlatırken bu sayfa şu sırayla kullanılabilir: *Kararı olanlar* filtresiyle alınan
+kararlar tek tek gösterilir (her biri gerekçeli ve onaylı mı?); ardından *İhlal* filtresiyle kalan açık ihlaller ve
+her birinin ne yapılacağı (düzeltme ya da sapma kaydı) konuşulur. Not yazmak ihlalleri kapatmaz; ayrıntılar
+`docs/03` §8.7'dedir.
+
+> Açıklamalar esqa'nın kendi ifadesidir, MISRA'nın resmî kural metni değildir.
 
 ---
 
