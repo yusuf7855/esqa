@@ -1,10 +1,11 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, ExternalLink, FileCode2, GitCompare, Loader2, ShieldCheck, Sparkles, Wrench, X } from "lucide-react";
-import { api, type Evidence, type Finding, type TriageState } from "../lib/api";
+import { Bot, Check, CircleAlert, CircleCheck, Copy, ExternalLink, FileCode2, GitCompare, Loader2, Play, ShieldCheck, Sparkles, Wrench, X } from "lucide-react";
+import { ApiError, api, type AiProposal, type AiVerification, type Evidence, type Finding, type TriageState } from "../lib/api";
 import { CAT_TR, TRIAGE_TR, basename, cweUrl, date, kindLabel } from "../lib/format";
 import { useLocalStorage, useProjectId, useRunLink } from "../lib/hooks";
+import { useRunJob } from "./Layout";
 import { Empty, KeyValue, SeverityBadge } from "./ui";
 
 export function BaselineTag({ state }: { state: Finding["baseline_state"] }) {
@@ -180,6 +181,136 @@ function EvidencePanel({ ev, pid, link }: { ev: Evidence; pid: string; link: Ret
 const TRIAGE_OPTIONS: TriageState[] = ["open", "confirmed", "false_positive", "accepted_risk", "wont_fix", "fixed"];
 
 /** Side panel with full details of one finding and the triage workflow. */
+function errText(e: unknown): string {
+  return e instanceof ApiError ? e.message : String(e);
+}
+
+function DiffView({ diff }: { diff: string }) {
+  const lines = diff.split("\n").filter((l) => !l.startsWith("---") && !l.startsWith("+++"));
+  return (
+    <pre className="max-h-[360px] overflow-auto rounded-lg border border-line bg-page p-0 text-[12px] leading-[1.55]">
+      {lines.map((l, i) => {
+        const cls = l.startsWith("+") ? "bg-ok/10 text-ok" : l.startsWith("-") ? "bg-bad/10 text-bad"
+          : l.startsWith("@@") ? "text-muted" : "text-ink-2";
+        return <div key={i} className={`mono whitespace-pre px-3 ${cls}`}>{l.startsWith("@@") ? l.replace(/@@ -(\d+).*@@.*/, "… satır $1") : l || " "}</div>;
+      })}
+    </pre>
+  );
+}
+
+function Check3({ ok, label }: { ok: boolean; label: string }) {
+  return (
+    <li className={`flex items-center gap-1.5 ${ok ? "text-ok" : "text-bad"}`}>
+      {ok ? <CircleCheck size={14} /> : <CircleAlert size={14} />}{label}
+    </li>
+  );
+}
+
+/** Local-model fix: propose -> verify on a copy of the project -> write after the user's confirmation. */
+function AiFixPanel({ f }: { f: Finding }) {
+  const pid = useProjectId();
+  const qc = useQueryClient();
+  const { setStartedId } = useRunJob();
+  const [prop, setProp] = useState<AiProposal | null>(null);
+  const [ver, setVer] = useState<AiVerification | null>(null);
+  const [written, setWritten] = useState(false);
+  useEffect(() => { setProp(null); setVer(null); setWritten(false); }, [f.id]);
+  const status = useQuery({ queryKey: ["ai-status"], queryFn: api.aiStatus, staleTime: 30_000 });
+  const body = prop && { file: prop.file, start: prop.start, end: prop.end, file_sha: prop.file_sha, proposed: prop.proposed };
+  const propose = useMutation({
+    mutationFn: () => api.aiPropose(f.id!),
+    onMutate: () => { setProp(null); setVer(null); setWritten(false); },
+    onSuccess: setProp,
+  });
+  const verify = useMutation({ mutationFn: () => api.aiVerify(f.id!, body!), onSuccess: setVer });
+  const apply = useMutation({
+    mutationFn: () => api.aiApply(f.id!, body!),
+    onSuccess: () => { setWritten(true); qc.invalidateQueries({ queryKey: ["source"] }); },
+  });
+  const rerun = useMutation({
+    mutationFn: () => api.startRun(pid, { baseline: "auto" }),
+    onSuccess: (j) => { setStartedId(j.run_id); qc.invalidateQueries({ queryKey: ["project", pid] }); },
+  });
+  if (f.id == null || !f.location.file || !f.location.line) return null;
+  const st = status.data;
+  const ready = !!st?.available;
+  return (
+    <div className="rounded-lg border border-accent/30 bg-accent/5 p-4">
+      <h3 className="mb-1 flex items-center gap-1.5 text-[13px] font-semibold text-ink"><Bot size={15} />Yapay zekâ ile düzelt</h3>
+      <p className="mb-3 text-[12px] leading-relaxed text-muted">
+        Bu bilgisayardaki model{st?.model ? <> (<span className="mono">{st.model}</span>)</> : null} hatalı bölgeyi yeniden yazar; kod dışarı
+        gönderilmez. Öneri önce projenin bir kopyasında derlenip yeniden analiz edilir. Yalnız derlenen, bulguyu gideren ve yeni bulgu
+        getirmeyen öneri dosyaya yazılabilir; yazmak sizin onayınızla olur. Öneri bir başlangıçtır: yazmadan önce kodu okuyun.
+      </p>
+      {status.isLoading && <div className="flex items-center gap-2 text-[12px] text-muted"><Loader2 size={13} className="animate-spin" />Model denetleniyor</div>}
+      {st && !ready && <p className="text-[12.5px] text-warn">Kullanılamıyor: {st.reason}</p>}
+      {ready && !prop && (
+        <button className="btn-primary" onClick={() => propose.mutate()} disabled={propose.isPending}>
+          {propose.isPending ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
+          {propose.isPending ? "Model düşünüyor… (1–3 dk)" : "AI ile düzelt"}
+        </button>
+      )}
+      {propose.isError && <p className="mt-2 text-[12.5px] text-bad">{errText(propose.error)}</p>}
+      {prop && (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-muted">
+            <span className="mono">{prop.file}:{prop.start}–{prop.end}</span>
+            <span>{prop.model} · {prop.seconds} sn</span>
+          </div>
+          <DiffView diff={prop.diff} />
+          {prop.explanation && <p className="text-[12.5px] leading-relaxed text-ink-2"><b className="text-ink">Açıklama: </b>{prop.explanation}</p>}
+          {!ver && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button className="btn-primary" onClick={() => verify.mutate()} disabled={verify.isPending}>
+                {verify.isPending ? <Loader2 size={14} className="animate-spin" /> : <ShieldCheck size={14} />}
+                {verify.isPending ? "Kopyada derlenip analiz ediliyor…" : "Doğrula"}
+              </button>
+              <button className="btn" onClick={() => propose.mutate()} disabled={propose.isPending || verify.isPending}>Başka öneri iste</button>
+            </div>
+          )}
+          {verify.isError && <p className="text-[12.5px] text-bad">{errText(verify.error)}</p>}
+          {ver && (
+            <div className={`rounded-lg border p-3 ${ver.ok ? "border-ok/40 bg-ok/5" : "border-bad/40 bg-bad/5"}`}>
+              <ul className="space-y-1 text-[12.5px]">
+                <Check3 ok={ver.compiled} label={ver.compiled ? "Derleniyor" : `Derlenmiyor (${ver.compile_errors} hata)`} />
+                <Check3 ok={ver.finding_fixed} label={ver.finding_fixed ? "Bulgu giderildi" : "Bulgu hâlâ duruyor"} />
+                <Check3 ok={ver.new_findings.length === 0} label={ver.new_findings.length === 0 ? "Yeni bulgu yok" : `${ver.new_findings.length} yeni bulgu`} />
+              </ul>
+              {ver.new_findings.length > 0 && (
+                <ul className="mt-2 space-y-0.5 text-[12px] text-ink-2">
+                  {ver.new_findings.map((n, i) => <li key={i}><span className="mono">satır {n.line}</span> · {n.title}</li>)}
+                </ul>
+              )}
+              {ver.ok && ver.score_after != null && <p className="mt-2 text-[12px] text-muted">Kopyadaki skor: <b className="text-ink">{ver.score_after.toFixed(1)}</b></p>}
+              {!ver.ok && <p className="mt-2 text-[12px] text-muted">Bu öneri dosyaya yazılamaz. "Başka öneri iste" ile yeniden deneyin ya da elle düzeltin.</p>}
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                {ver.ok && !written && (
+                  <button className="btn-primary" onClick={() => apply.mutate()} disabled={apply.isPending}>
+                    {apply.isPending ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}Dosyaya yaz
+                  </button>
+                )}
+                {!written && <button className="btn" onClick={() => propose.mutate()} disabled={propose.isPending}>
+                  {propose.isPending && <Loader2 size={14} className="animate-spin" />}Başka öneri iste</button>}
+              </div>
+              {apply.isError && <p className="mt-2 text-[12.5px] text-bad">{errText(apply.error)}</p>}
+              {written && (
+                <div className="mt-2 flex flex-wrap items-center gap-2 text-[12.5px] text-ok">
+                  <CircleCheck size={14} />{prop.file} güncellendi.
+                  <button className="btn" onClick={() => rerun.mutate()} disabled={rerun.isPending || rerun.isSuccess}>
+                    {rerun.isPending ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
+                    {rerun.isSuccess ? "Analiz başladı" : "Analizi yeniden çalıştır"}
+                  </button>
+                </div>
+              )}
+              {rerun.isError && <p className="mt-2 text-[12.5px] text-bad">{errText(rerun.error)}</p>}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function FindingDrawer({ finding, onClose }: { finding: Finding | null; onClose: () => void }) {
   const pid = useProjectId();
   const link = useRunLink();
@@ -310,6 +441,8 @@ export function FindingDrawer({ finding, onClose }: { finding: Finding | null; o
               <p className="text-[13px] leading-relaxed text-ink-2">{f.recommendation}</p>
             </div>
           )}
+
+          <AiFixPanel f={f} />
 
           {f.suppression_reason && (
             <div className="rounded-lg border border-line p-3 text-[12.5px] text-ink-2">

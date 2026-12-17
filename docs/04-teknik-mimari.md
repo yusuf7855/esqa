@@ -418,6 +418,7 @@ Baseline'da tek başına birincil olan bulgu böylece yine eşleşir.
 | Projeler | `GET/POST /api/projects`, `GET/PATCH/DELETE /api/projects/{pid}`, `GET/PUT …/config`, `GET …/trend` |
 | Analizler | `GET/POST /api/projects/{pid}/runs`, `GET/DELETE /api/runs/{id}`, `POST …/cancel`, `GET …/events` (SSE), `GET /api/runs/active`, `POST /api/runs/import` |
 | Bulgular | `GET /api/runs/{id}/findings` (filtre, arama, facet, sayfalama; `misra=8.4` / `cert=ARR30-C` / `cwe=787` bir kurala eşlenen bulgular), `GET …/fixed`, `GET /api/findings/{fid}` |
+| Yapay zekâ önerisi | `GET /api/ai/status`, `POST /api/findings/{fid}/ai-fix` (öneri), `POST …/ai-fix/verify` (projenin kopyasında derleme + analiz), `POST …/ai-fix/apply` (yalnız doğrulanmış öneriyi, dosya değişmediyse yazar). Model yalnız loopback adresindeki Ollama'dır (`esqa/aifix.py`). |
 | Triage | `POST/GET /api/projects/{pid}/triage` (gerekçesiz dışlama → 422) |
 | Kaynak | `GET /api/runs/{id}/files`, `GET …/source` (yol geçişi engelli) |
 | Uyumluluk | `GET /api/runs/{id}/compliance`, `POST/GET/DELETE /api/projects/{pid}/reviews…` |

@@ -25,6 +25,7 @@ import queue
 import threading
 from collections import OrderedDict
 from contextlib import asynccontextmanager
+from datetime import timezone
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +34,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from .. import __version__
+from .. import __version__, aifix
 from ..analyzers.base import registry, tool_status_for
 from ..config import ProjectConfig, find_config_file, load_config
 from ..core.postprocess import diff_baseline, uncompared_analyzers
@@ -57,6 +58,14 @@ MAX_SOURCE_BYTES = 3 * 1024 * 1024
 
 
 # --------------------------------------------------------------------------- request models
+class AiFixIn(BaseModel):
+    file: str
+    start: int = Field(ge=1)
+    end: int = Field(ge=1)
+    file_sha: str
+    proposed: str = Field(max_length=200_000)
+
+
 class ProjectIn(BaseModel):
     id: str | None = None
     name: str | None = None
@@ -501,6 +510,61 @@ def create_app() -> FastAPI:
         except HTTPException:
             commands = None
         return explain(f, commands)
+
+    # ------------------------------------------------------------------ local AI fix suggestions
+    def _finding_ctx(fid: int):
+        f = st.store.get_finding(fid)
+        if f is None:
+            raise HTTPException(404, "finding not found")
+        rid = st.store.finding_run_id(fid)
+        row = st.store.get_run_row(rid) if rid else None
+        if row is None:
+            raise HTTPException(404, "run not found")
+        p = st.store.get_project(row.project_id)
+        if p is None:
+            raise HTTPException(404, "project not found")
+        return f, rid, row, Path(p.root_path).resolve()
+
+    @app.get("/api/ai/status")
+    def ai_status() -> dict:
+        return aifix.status()
+
+    @app.post("/api/findings/{fid}/ai-fix", dependencies=auth)
+    def ai_fix_propose(fid: int) -> dict:
+        f, rid, row, root = _finding_ctx(fid)
+        latest = st.store.latest_run(row.project_id)
+        if latest is not None and latest.id != rid:
+            raise HTTPException(409, "Bu bulgu eski bir analize ait; en son analizdeki bulgudan isteyin.")
+        rel = (f.get("location") or {}).get("file")
+        target = safe_relpath(root, rel) if rel else None
+        done = row.finished_at
+        if done is not None and done.tzinfo is None:
+            done = done.replace(tzinfo=timezone.utc)
+        if target is not None and target.is_file() and done is not None \
+                and target.stat().st_mtime > done.timestamp() + 1:
+            raise HTTPException(409, "Dosya bu analizden sonra değişmiş; önce analizi yeniden çalıştırın.")
+        try:
+            return aifix.propose(root, f)
+        except aifix.AiFixError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.post("/api/findings/{fid}/ai-fix/verify", dependencies=auth)
+    def ai_fix_verify(fid: int, body: AiFixIn) -> dict:
+        f, rid, _row, root = _finding_ctx(fid)
+        run = st.run(rid)
+        before = [x for x in run.findings if x.location.file == body.file and x.is_active]
+        try:
+            return aifix.verify(root, f, before, body.file, body.start, body.end, body.file_sha, body.proposed)
+        except aifix.AiFixError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.post("/api/findings/{fid}/ai-fix/apply", dependencies=auth)
+    def ai_fix_apply(fid: int, body: AiFixIn) -> dict:
+        _f, _rid, _row, root = _finding_ctx(fid)
+        try:
+            return aifix.apply(root, body.file, body.start, body.end, body.file_sha, body.proposed)
+        except aifix.AiFixError as exc:
+            raise HTTPException(409, str(exc)) from exc
 
     @app.post("/api/projects/{pid}/triage", dependencies=auth)
     def set_triage(pid: str, body: TriageIn) -> dict:

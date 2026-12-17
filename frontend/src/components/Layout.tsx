@@ -135,7 +135,7 @@ interface RunJobState {
 
 const RunJobContext = createContext<RunJobState | null>(null);
 
-function useRunJob(): RunJobState {
+export function useRunJob(): RunJobState {
   const v = useContext(RunJobContext);
   if (!v) throw new Error("RunJobContext missing");
   return v;

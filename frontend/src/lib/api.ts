@@ -462,7 +462,24 @@ export function withToken(url: string): string {
   return url + (url.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(t);
 }
 
+export interface AiStatus { enabled: boolean; available: boolean; model: string; url: string; reason: string | null }
+export interface AiProposal {
+  file: string; start: number; end: number; original: string; proposed: string; explanation: string; diff: string;
+  file_sha: string; model: string; seconds: number;
+}
+export interface AiVerification {
+  ok: boolean; compiled: boolean; compile_errors: number; finding_fixed: boolean;
+  new_findings: Array<{ rule_id: string; line: number; title: string; severity: Severity }>;
+  score_after: number | null; active_after: number;
+}
+type AiFixBody = Pick<AiProposal, "file" | "start" | "end" | "file_sha" | "proposed">;
+
 export const api = {
+  aiStatus: () => request<AiStatus>("GET", "/api/ai/status"),
+  aiPropose: (fid: number) => request<AiProposal>("POST", `/api/findings/${fid}/ai-fix`),
+  aiVerify: (fid: number, body: AiFixBody) => request<AiVerification>("POST", `/api/findings/${fid}/ai-fix/verify`, body),
+  aiApply: (fid: number, body: AiFixBody) =>
+    request<{ written: string; lines: [number, number]; file_sha: string }>("POST", `/api/findings/${fid}/ai-fix/apply`, body),
   health: () => request<{ status: string; version: string; auth: boolean; active_jobs: unknown[] }>("GET", "/api/health"),
   tools: () => request<ToolInfo[]>("GET", "/api/tools"),
   standards: () => request<Record<string, unknown>>("GET", "/api/standards"),

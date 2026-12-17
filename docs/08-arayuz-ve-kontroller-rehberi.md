@@ -315,6 +315,7 @@ Satıra tıklayınca açılır.
 | **Kanıt: Kendiniz doğrulayın** | Bulguyu üreten aracın komutu, kopyala düğmesiyle. Proje kökünde çalıştırınca araç aynı dosya:satırda aynı hatayı verir. Neden var: bir mühendis "bu araç yanılıyor" dediğinde esqa'ya güvenmesi gerekmez, aracın kendisini çalıştırıp görebilir ([07](07-sunum-rehberi.md)). |
 | **Yürütme yolu / ilgili konumlar** | Hatanın oluştuğu yol: "x NULL olabilir" → "x kullanılıyor", ya da bir yarışta her bağlamın erişimi. |
 | **Öneri** | Ne yapılmalı (§12). |
+| **Yapay zekâ ile düzelt** | Bu bilgisayardaki dil modelinin (Ollama) önerdiği düzeltme, fark olarak. **Doğrula** projenin bir kopyasında derleyip analizi yeniden çalıştırır: derleniyor mu, bulgu gitti mi, yeni bulgu var mı. Üçü de geçerse **Dosyaya yaz** etkinleşir. Neden doğrulama var: küçük modeller sık hata yapar; derlenmeyen ya da başka bir kural ihlali getiren öneri dosyaya hiç yazılamaz. Kurulum ve sınırlar: [03 §8.8](03-kullanim-kilavuzu.md). |
 | **Ayrıca raporlayan** | Aynı hatayı bulan diğer araçlar ve özgün mesajları. |
 | **Triage** | Bulgunun durumu: *Açık*, *Onaylandı*, *Yanlış pozitif*, *Kabul edilen risk*, *Düzeltilmeyecek*, *Düzeltildi*. Yanlış pozitif, kabul edilen risk ve düzeltilmeyecek için **gerekçe zorunludur**. Bu üç durumdaki bulgular skora ve kalite kapısına girmez ama raporlarda gerekçesiyle görünür. Her değişiklik kim, ne zaman, eski ve yeni durum ve yorumla denetim izine yazılır. Karar bulgunun parmak izine bağlıdır: kod satırı kaysa da sonraki analizlerde geçerli kalır. |
 

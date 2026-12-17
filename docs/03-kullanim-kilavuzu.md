@@ -744,6 +744,49 @@ misra:
 
 ---
 
+### 8.8 Yapay zekâ ile düzeltme önerisi (yerel model)
+
+Bulgu ayrıntı panelindeki **Yapay zekâ ile düzelt** bölümü, bulgunun bulunduğu fonksiyonu (120 satırdan uzunsa
+bulgunun ±25 satırını) bu makinede çalışan bir dil modeline gönderir ve düzeltilmiş hâlini ister. Kod
+makineden çıkmaz: esqa yalnız loopback adresindeki bir [Ollama](https://ollama.com) sunucusuyla konuşur, jeton
+ya da hesap gerekmez.
+
+Kurulum:
+
+```bash
+brew install ollama          # Linux: https://ollama.com/download
+ollama serve &               # macOS uygulaması kuruluysa zaten çalışır
+ollama pull qwen2.5-coder:7b # ~4,7 GB; 8 GB RAM'li makinede 3b (~1,9 GB) daha hızlıdır
+```
+
+Model ve adres `ESQA_AI_MODEL` / `ESQA_AI_URL` ile değiştirilir; `ESQA_AI=off` özelliği kapatır
+([02](02-kurulum.md)). Model yoksa panel nedenini söyler.
+
+Akış üç adımdır ve hiçbir adım kendiliğinden dosyaya yazmaz:
+
+1. **Öneri.** Model hatalı bölgenin yerine geçecek kodu ve bir cümlelik açıklama döndürür. Panel farkı
+   (silinen satırlar kırmızı, eklenenler yeşil) gösterir.
+2. **Doğrula.** Proje geçici bir dizine kopyalanır, öneri kopyada yerine konur ve analiz kopyada yeniden çalışır.
+   Öneri ancak (a) kopya hatasız derlenirse, (b) bulgu ve aynı kuralın o bölgedeki başka bir örneği kalmazsa ve
+   (c) dosyada yeni bir bulgu çıkmazsa kabul edilir. Asıl proje bu adımda değişmez.
+3. **Dosyaya yaz.** Yalnız doğrulanmış öneri yazılabilir, ve dosya öneri üretildiğinden beri değişmediyse.
+   Ardından **Analizi yeniden çalıştır** ile sonuç kalıcı olarak görünür.
+
+Öneri yalnız en son analizin bulguları için ve dosya o analizden sonra değişmediyse üretilir; aksi hâlde
+satır numaraları kaymış olabilir.
+
+Sınırlar:
+
+* Küçük yerel modeller tek satırlık ve tek fonksiyonluk düzeltmelerde (sınır hatası, parantezsiz `if`, `strcpy`,
+  tek çıkış noktası) iyidir; birden fazla dosyaya yayılan mimari sorunlarda (döngüsel `#include`, kesme ile ana
+  döngü arasındaki yarış, kopya kod) çoğunlukla doğrulamadan geçemez. Bunlar elle düzeltilir.
+* Doğrulama esqa'nın gördüğünü denetler; davranışın aynı kaldığını kanıtlamaz. Dosyaya yazmadan önce farkı okuyun
+  ve birim/kart testlerinizi çalıştırın.
+* Model adresi yalnız loopback olabildiği için özellik `esqa serve` ile yerel kurulumda çalışır; Docker kapsayıcısı
+  ana makinedeki Ollama'ya loopback üzerinden erişemez.
+* Öneri analiz sonucunun parçası değildir: analiz ağsız ve deterministik kalır, rapor ve uyumluluk değerlendirmesi
+  modelden etkilenmez.
+
 ## 9. Kalite skoru
 
 Skor açıklanabilir ve denetlenebilir olacak şekilde basit tutulmuştur (hesap ayrıntısı her analizde "skor açıklaması"

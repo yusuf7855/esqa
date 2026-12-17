@@ -263,6 +263,9 @@ pytest --run-slow                    # + tam araç zinciriyle doğruluk regresyo
 | `ESQA_ALLOWED_ROOTS` | – (kısıt yok) | `:` ile ayrılmış dizinler; yerel projeler yalnızca bunların altından eklenebilir |
 | `ESQA_MAX_PARALLEL_RUNS` | `1` | Aynı anda çalışan analiz sayısı |
 | `ESQA_BUILD_POLICY` | `manual` | Analiz edilen dalın `esqa.yml` → `build.command` komutunun sunucuda ne zaman çalışacağı: `manual` (yalnız UI/API'den başlatılan analizlerde; webhook ile tetiklenenlerde çalışmaz), `always`, `never` |
+| `ESQA_AI` | açık | `off` "Yapay zekâ ile düzelt" özelliğini kapatır |
+| `ESQA_AI_URL` | `http://127.0.0.1:11434` | Yerel Ollama sunucusu. Yalnız `localhost`/loopback adresleri kabul edilir; kod makineden çıkmaz |
+| `ESQA_AI_MODEL` | `qwen2.5-coder:7b` | Öneri üreten model (`ollama pull <model>` ile indirilir) |
 
 **Güvenlik önerileri**
 
