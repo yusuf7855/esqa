@@ -470,13 +470,14 @@ export interface AiProposal {
 export interface AiVerification {
   ok: boolean; compiled: boolean; compile_errors: number; finding_fixed: boolean;
   new_findings: Array<{ rule_id: string; line: number; title: string; severity: Severity }>;
-  score_after: number | null; active_after: number;
+  problems: string[]; score_after: number | null; active_after: number;
 }
 type AiFixBody = Pick<AiProposal, "file" | "start" | "end" | "file_sha" | "proposed">;
 
 export const api = {
   aiStatus: () => request<AiStatus>("GET", "/api/ai/status"),
-  aiPropose: (fid: number) => request<AiProposal>("POST", `/api/findings/${fid}/ai-fix`),
+  aiPropose: (fid: number, feedback?: { proposed: string; problems: string[] }) =>
+    request<AiProposal>("POST", `/api/findings/${fid}/ai-fix`, feedback),
   aiVerify: (fid: number, body: AiFixBody) => request<AiVerification>("POST", `/api/findings/${fid}/ai-fix/verify`, body),
   aiApply: (fid: number, body: AiFixBody) =>
     request<{ written: string; lines: [number, number]; file_sha: string }>("POST", `/api/findings/${fid}/ai-fix/apply`, body),

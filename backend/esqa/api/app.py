@@ -58,6 +58,12 @@ MAX_SOURCE_BYTES = 3 * 1024 * 1024
 
 
 # --------------------------------------------------------------------------- request models
+class AiFeedbackIn(BaseModel):
+    """A rejected suggestion and the problems verification found in it (sent back to the model)."""
+    proposed: str | None = Field(default=None, max_length=200_000)
+    problems: list[str] = Field(default_factory=list, max_length=50)
+
+
 class AiFixIn(BaseModel):
     file: str
     start: int = Field(ge=1)
@@ -541,7 +547,7 @@ def create_app() -> FastAPI:
         return aifix.status()
 
     @app.post("/api/findings/{fid}/ai-fix", dependencies=auth)
-    def ai_fix_propose(fid: int) -> dict:
+    def ai_fix_propose(fid: int, body: AiFeedbackIn | None = None) -> dict:
         f, rid, row, root = _finding_ctx(fid)
         latest = st.store.latest_run(row.project_id)
         if latest is not None and latest.id != rid:
@@ -555,7 +561,7 @@ def create_app() -> FastAPI:
                 and target.stat().st_mtime > done.timestamp() + 1:
             raise HTTPException(409, "Dosya bu analizden sonra değişmiş; önce analizi yeniden çalıştırın.")
         try:
-            return aifix.propose(root, f)
+            return aifix.propose(root, f, body.model_dump() if body and body.proposed else None)
         except aifix.AiFixError as exc:
             raise HTTPException(422, str(exc)) from exc
 

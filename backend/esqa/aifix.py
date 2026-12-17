@@ -256,6 +256,15 @@ def _rule_text(finding: dict) -> str:
     return "\n".join(parts)
 
 
+def _related(finding: dict) -> str:
+    """The tool's execution path (e.g. where memory was freed before the use) helps the model find the cause."""
+    rel = [r for r in (finding.get("related") or []) if r.get("line")][:8]
+    if not rel:
+        return ""
+    steps = "\n".join(f"  {r.get('file') or ''}:{r['line']}  {r.get('note') or ''}".rstrip() for r in rel)
+    return f"EXECUTION PATH reported by the tool\n{steps}\n\n"
+
+
 def build_prompt(finding: dict, path: str, start: int, region: str) -> str:
     loc = finding.get("location") or {}
     numbered = "\n".join(f"{start + i:4d}| {ln}" for i, ln in enumerate(region.splitlines()))
@@ -270,7 +279,7 @@ FINDING
   recommendation: {finding.get('recommendation') or '-'}
 {('  rule text: ' + rule) if rule else ''}
 
-CODE (lines {start}-{start + len(region.splitlines()) - 1} of {path}; the number and '|' are not part of the code)
+{_related(finding)}CODE (lines {start}-{start + len(region.splitlines()) - 1} of {path}; the number and '|' are not part of the code)
 {numbered}
 
 TASK
@@ -282,6 +291,10 @@ Return the COMPLETE region (every line from the first to the last, comments incl
   new helper functions.
 - Keep the behaviour and the MISRA C:2012 style: braces on every if/else/loop body, U suffix on unsigned
   constants, no goto, no new unused variables.
+- Do not add a return statement: a function has a single return at its end (MISRA 15.5). Guard the code with
+  if/else instead of returning early.
+- Keep the exact indentation of the original lines; new lines use the indentation of their neighbours.
+- Every parameter and variable that the region used before must still be used.
 
 ANSWER FORMAT
 First the complete replacement region in one ```c block, without line numbers.
@@ -340,14 +353,25 @@ def incomplete(region: str, code: str) -> str | None:
     o, c = _braces(code)
     if o != c:
         return f"süslü parantezler dengesiz ({o} açılış, {c} kapanış)"
-    if (o, c) != _braces(region) and abs(o - _braces(region)[0]) > 1:
-        return "bölgedeki blok yapısı korunmamış"
+    if o < _braces(region)[0]:
+        return f"bölgedeki {_braces(region)[0]} bloktan {_braces(region)[0] - o} tanesi yanıtta yok"
     if len(code.splitlines()) < 0.5 * len(region.splitlines()):
         return f"bölge {len(region.splitlines())} satır, yanıt {len(code.splitlines())} satır"
     return None
 
 
-def propose(root: Path, finding: dict) -> dict:
+def _feedback_text(feedback: dict | None) -> str:
+    """The previous, rejected attempt and what the analysis found in it: the model corrects its own answer."""
+    if not feedback or not feedback.get("proposed"):
+        return ""
+    problems = [str(p) for p in (feedback.get("problems") or [])][:15]
+    lines = "\n".join(f"- {p}" for p in problems) or "- the finding was still reported"
+    return (f"\n\nPREVIOUS ATTEMPT (rejected: the analysis was run on it)\n```c\n{feedback['proposed']}\n```\n"
+            f"Problems the analysis found in that attempt:\n{lines}\n"
+            "Write a new answer that fixes the finding and avoids every one of these problems.")
+
+
+def propose(root: Path, finding: dict, feedback: dict | None = None) -> dict:
     s = settings()
     if not s.enabled:
         raise AiFixError("Yapay zekâ ile düzeltme kapalı (ESQA_AI=off).")
@@ -361,7 +385,7 @@ def propose(root: Path, finding: dict) -> dict:
     text = target.read_text(encoding="utf-8", errors="replace")
     start, end = choose_region(text, int(loc["line"]), finding.get("rule_id") or "")
     region = "\n".join(text.splitlines()[start - 1:end])
-    prompt = build_prompt(finding, rel, start, region)
+    prompt = build_prompt(finding, rel, start, region) + _feedback_text(feedback)
     t0 = time.monotonic()
     code, exp = _ask(s, prompt)
     problem = incomplete(region, code)
@@ -381,7 +405,10 @@ def propose(root: Path, finding: dict) -> dict:
 
 
 # --------------------------------------------------------------------------- verification
-_IGNORE_COPY = shutil.ignore_patterns(".git", ".esqa", "node_modules", "*.o", "*.elf", "*.bin", "*.hex")
+#: build outputs are not copied: the copy is not rebuilt, and stale ones (.su stack usage, .map, .elf) describe the
+#: original lines, so the memory and stack analyzers would report them at shifted lines as new findings
+_IGNORE_COPY = shutil.ignore_patterns(".git", ".esqa", "node_modules", "*.o", "*.d", "*.elf", "*.axf", "*.bin",
+                                      "*.hex", "*.map", "*.su", "*.ci", "*.lst")
 
 
 @dataclass
@@ -447,12 +474,16 @@ def verify(root: Path, finding: dict, before_findings: list, rel: str, start: in
             continue
         new.append(f)
     ok = compiled and fixed and not new
+    problems = ([f"it does not compile ({compile_errors} compiler errors)"] if not compiled else []) + \
+        ([f"the finding {finding.get('rule_id')} is still reported"] if not fixed else []) + \
+        [f"line {f.location.line}: {f.rule_id}: {f.title}" for f in new]
     with _vlock:
         _verified[_proposal_key(rel, start, end, file_sha, proposed)] = _Verified(ok)
     return {
         "ok": ok, "compiled": compiled, "compile_errors": compile_errors,
         "finding_fixed": fixed, "new_findings": [{"rule_id": f.rule_id, "line": f.location.line, "title": f.title,
                                                    "severity": f.severity.value} for f in new][:20],
+        "problems": problems,
         "score_after": run.score.overall if run.score else None,
         "active_after": sum(1 for f in run.findings if f.is_active),
     }

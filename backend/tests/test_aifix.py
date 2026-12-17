@@ -63,6 +63,10 @@ def test_incomplete_answers_are_detected() -> None:
     assert aifix.incomplete(region, "    a = 1U;") is not None
     assert "dengesiz" in aifix.incomplete(region, "void f(void)\n{\n    a = 1U;\n    b = 2U;")
     assert aifix.incomplete(region, "void f(void)\n{\n    a = 3U;\n    b = 2U;\n}") is None
+    # a fix may add blocks (a guard with if/else) but must not drop the region's own
+    guarded = "void f(void)\n{\n    if (a != 0U)\n    {\n        a = 1U;\n    }\n    else\n    {\n        b = 2U;\n    }\n}"
+    assert aifix.incomplete(region, guarded) is None
+    assert "yanıtta yok" in aifix.incomplete(guarded, region + "\n\n\n\n")
 
 
 def test_long_functions_are_cut_to_a_window() -> None:
@@ -320,5 +324,29 @@ def test_a_finding_already_on_an_edited_line_is_not_new(ai_client, monkeypatch: 
         body = {k: prop[k] for k in ("file", "start", "end", "file_sha", "proposed")}
         v = client.post(f"/api/findings/{f['id']}/ai-fix/verify", json=body).json()
         assert v["finding_fixed"] and v["new_findings"] == [] and v["ok"], v
+    finally:
+        fake.close()
+
+
+def test_build_outputs_are_not_copied_for_verification(tmp_path: Path) -> None:
+    names = ["main.c", "main.su", "fw.map", "fw.elf", "main.o", "main.ci", "compile_commands.json", "main.d"]
+    ignored = aifix._IGNORE_COPY(str(tmp_path), names)
+    assert ignored == {"main.su", "fw.map", "fw.elf", "main.o", "main.ci", "main.d"}
+
+
+def test_a_rejected_attempt_is_sent_back_with_its_problems(ai_client, monkeypatch: pytest.MonkeyPatch) -> None:
+    client, root = ai_client
+    fake = _with_model(monkeypatch, [STILL_BAD, GOOD])
+    try:
+        _, f = _analyse(client, root)
+        prop = client.post(f"/api/findings/{f['id']}/ai-fix").json()
+        body = {k: prop[k] for k in ("file", "start", "end", "file_sha", "proposed")}
+        v = client.post(f"/api/findings/{f['id']}/ai-fix/verify", json=body).json()
+        assert not v["ok"] and any("still reported" in p for p in v["problems"])
+        again = client.post(f"/api/findings/{f['id']}/ai-fix",
+                            json={"proposed": prop["proposed"], "problems": v["problems"]}).json()
+        assert "PREVIOUS ATTEMPT" in fake.prompts[-1] and "still reported" in fake.prompts[-1]
+        assert "strcpy(buf, in);\n    (void)in;" in fake.prompts[-1]
+        assert "strncpy" in again["proposed"]
     finally:
         fake.close()

@@ -218,7 +218,8 @@ function AiFixPanel({ f }: { f: Finding }) {
   const status = useQuery({ queryKey: ["ai-status"], queryFn: api.aiStatus, staleTime: 30_000 });
   const body = prop && { file: prop.file, start: prop.start, end: prop.end, file_sha: prop.file_sha, proposed: prop.proposed };
   const propose = useMutation({
-    mutationFn: () => api.aiPropose(f.id!),
+    // after a rejected verification the attempt and its problems go back to the model
+    mutationFn: (feedback?: { proposed: string; problems: string[] }) => api.aiPropose(f.id!, feedback),
     onMutate: () => { setProp(null); setVer(null); setWritten(false); },
     onSuccess: setProp,
   });
@@ -245,7 +246,7 @@ function AiFixPanel({ f }: { f: Finding }) {
       {status.isLoading && <div className="flex items-center gap-2 text-[12px] text-muted"><Loader2 size={13} className="animate-spin" />Model denetleniyor</div>}
       {st && !ready && <p className="text-[12.5px] text-warn">Kullanılamıyor: {st.reason}</p>}
       {ready && !prop && (
-        <button className="btn-primary" onClick={() => propose.mutate()} disabled={propose.isPending}>
+        <button className="btn-primary" onClick={() => propose.mutate(undefined)} disabled={propose.isPending}>
           {propose.isPending ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
           {propose.isPending ? "Model düşünüyor… (1–3 dk)" : "AI ile düzelt"}
         </button>
@@ -265,7 +266,7 @@ function AiFixPanel({ f }: { f: Finding }) {
                 {verify.isPending ? <Loader2 size={14} className="animate-spin" /> : <ShieldCheck size={14} />}
                 {verify.isPending ? "Kopyada derlenip analiz ediliyor…" : "Doğrula"}
               </button>
-              <button className="btn" onClick={() => propose.mutate()} disabled={propose.isPending || verify.isPending}>Başka öneri iste</button>
+              <button className="btn" onClick={() => propose.mutate(undefined)} disabled={propose.isPending || verify.isPending}>Başka öneri iste</button>
             </div>
           )}
           {verify.isError && <p className="text-[12.5px] text-bad">{errText(verify.error)}</p>}
@@ -282,15 +283,21 @@ function AiFixPanel({ f }: { f: Finding }) {
                 </ul>
               )}
               {ver.ok && ver.score_after != null && <p className="mt-2 text-[12px] text-muted">Kopyadaki skor: <b className="text-ink">{ver.score_after.toFixed(1)}</b></p>}
-              {!ver.ok && <p className="mt-2 text-[12px] text-muted">Bu öneri dosyaya yazılamaz. "Başka öneri iste" ile yeniden deneyin ya da elle düzeltin.</p>}
+              {!ver.ok && <p className="mt-2 text-[12px] text-muted">Bu öneri dosyaya yazılamaz. "Sorunları bildirip yeniden dene" bu sorunları modele geri verir; birkaç denemede olmazsa elle düzeltin.</p>}
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 {ver.ok && !written && (
                   <button className="btn-primary" onClick={() => apply.mutate()} disabled={apply.isPending}>
                     {apply.isPending ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}Dosyaya yaz
                   </button>
                 )}
-                {!written && <button className="btn" onClick={() => propose.mutate()} disabled={propose.isPending}>
-                  {propose.isPending && <Loader2 size={14} className="animate-spin" />}Başka öneri iste</button>}
+                {!written && !ver.ok && (
+                  <button className="btn-primary" disabled={propose.isPending}
+                    onClick={() => propose.mutate({ proposed: prop.proposed, problems: ver.problems })}>
+                    {propose.isPending ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
+                    {propose.isPending ? "Model düzeltiyor…" : "Sorunları bildirip yeniden dene"}
+                  </button>
+                )}
+                {!written && <button className="btn" onClick={() => propose.mutate(undefined)} disabled={propose.isPending}>Baştan yeni öneri</button>}
               </div>
               {apply.isError && <p className="mt-2 text-[12.5px] text-bad">{errText(apply.error)}</p>}
               {written && (

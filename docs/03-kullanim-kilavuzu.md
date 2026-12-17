@@ -788,6 +788,17 @@ Akış üç adımdır ve hiçbir adım kendiliğinden dosyaya yazmaz:
 Öneri yalnız en son analizin bulguları için ve dosya o analizden sonra değişmediyse üretilir; aksi hâlde
 satır numaraları kaymış olabilir.
 
+Doğrulama reddederse **Sorunları bildirip yeniden dene** reddedilen öneriyi ve analizin onda bulduğu sorunları
+("satır 31: MISRA 15.6 …") modele geri verir; **Baştan yeni öneri** geri bildirim olmadan yeniden sorar.
+
+Ölçülen başarı (qwen2.5-coder:7b, 8 GB RAM'li M3, örnek projelerin açıklama yorumları silinmiş kopyası, 11 bulgu,
+bulgu başına en fazla 3 tur): 3 öneri doğrulamadan geçti (dizi sınırı `<=`, ilk değeri verilmemiş değişken,
+biçim dizesi `"%s"`); 8'i reddedildi (use-after-free, double free, NULL kontrolü, yığın adresi döndürme, `memcpy`
+taşması, `strcpy`, `atoi`, paket uzunluğu). Reddedilenlerin hiçbiri dosyaya yazılamazdı: model ya bulguyu
+gidermedi ya da yeni bir ihlal (erken `return`, parantezsiz gövde, kullanılmayan parametre, derleme hatası)
+ekledi. Geri bildirim turu 7B modelde sonucu değiştirmedi. Daha büyük bir model (ör. `qwen2.5-coder:14b`, 16 GB
+RAM) daha çok bulguyu çözer; doğrulama kuralı aynı kalır.
+
 Sınırlar:
 
 * Küçük yerel modeller tek satırlık ve tek fonksiyonluk düzeltmelerde (sınır hatası, parantezsiz `if`, `strcpy`,
