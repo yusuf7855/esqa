@@ -513,9 +513,36 @@ def mark_not_in_build(project: Project, findings: list[Finding]) -> int:
     return n
 
 
+#: tools that report on the source text, not on what the compiler built: a hard-coded secret in an #if 0 branch is
+#: still in the repository, so gitleaks findings are kept
+_TEXT_LEVEL_KEEP = ("gitleaks",)
+
+
+def apply_inactive_regions(findings: list[Finding], inactive: dict[str, list[tuple[int, int]]]) -> int:
+    """Suppress findings inside preprocessor branches the build does not compile (``#if 0``, the other side of a
+    configuration switch). Text-level tools (lizard, cppcheck's other configurations, the MISRA add-on, semgrep)
+    see both sides of ``#if X ... #else ... #endif``; the compiler sees one. The ranges come from libclang's
+    skipped-range record of the file's own translation unit; the directive lines themselves stay analysed."""
+    n = 0
+    for f in findings:
+        ranges = inactive.get(f.location.file or "")
+        if not ranges or f.suppressed or f.tool in _TEXT_LEVEL_KEEP or f.kind in PROJECT_LEVEL_KINDS:
+            continue
+        line = f.location.line
+        hit = next(((a, b) for a, b in ranges if a < line < b), None)
+        if hit is None:
+            continue
+        f.suppressed = True
+        f.suppression_reason = (f"Önişlemci koşuluyla derlemeye girmeyen kod (satır {hit[0]}–{hit[1]}: #if/#else "
+                                "dalı bu yapılandırmada derlenmiyor)")
+        n += 1
+    return n
+
+
 def postprocess(project: Project, findings: list[Finding], *, fp_rules: list[FpRule] | None = None,
                 baseline: list[Finding] | None = None, triage: dict[str, dict] | None = None,
-                uncompared: tuple[set[str], set[str]] = (set(), set())) -> tuple[list[Finding], list[Finding], dict]:
+                uncompared: tuple[set[str], set[str]] = (set(), set()),
+                inactive: dict[str, list[tuple[int, int]]] | None = None) -> tuple[list[Finding], list[Finding], dict]:
     stats: dict = {"raw": len(findings)}
     findings = drop_exact_duplicates(findings)
     stats["after_exact_dedup"] = len(findings)
@@ -531,6 +558,8 @@ def postprocess(project: Project, findings: list[Finding], *, fp_rules: list[FpR
     grp = apply_misra_recategorization(project.config, findings)
     if any(grp.values()):
         stats["misra_grp"] = grp
+    if inactive:
+        stats["inactive_code"] = apply_inactive_regions(findings, inactive)
     stats["inline_suppressed"] = apply_inline_suppressions(project, findings)
     n, expired = apply_config_suppressions(project.config, findings)
     stats["config_suppressed"] = n

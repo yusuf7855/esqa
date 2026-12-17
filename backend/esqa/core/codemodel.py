@@ -9,6 +9,7 @@ insecure-API and stack analyzers.
 
 from __future__ import annotations
 
+import ctypes
 import functools
 import os
 import re
@@ -160,6 +161,9 @@ class CodeModel:
     used_headers: dict[str, dict[str, int]] = field(default_factory=dict)  # tu -> header -> refs
     module_refs: dict[tuple[str, str], int] = field(default_factory=dict)  # (from_module, to_module) -> refs
     parse_errors: list[str] = field(default_factory=list)
+    #: source file -> line ranges (first, last) the preprocessor skipped in that file's translation unit
+    #: (#if/#ifdef branches not compiled in this configuration)
+    inactive_lines: dict[str, list[tuple[int, int]]] = field(default_factory=dict)
     error_units: set[str] = field(default_factory=set)   # translation units clang parsed with errors
     tu_count: int = 0
     lock_held_functions: int = 0  # functions only ever called with a lock held (their accesses count as protected)
@@ -958,6 +962,43 @@ def _bounded_map(ex, fn, items, window: int):
 _END = object()
 
 
+class _SourceRangeList(ctypes.Structure):
+    _fields_ = [("count", ctypes.c_uint), ("ranges", ctypes.c_void_p)]
+
+
+def _skipped_lines(tu, main_path: str) -> list[tuple[int, int]]:
+    """Line ranges of the main file the preprocessor skipped (inactive #if branches), from libclang.
+
+    Only the translation unit's own source file is recorded: a header can be compiled in several configurations
+    by different units. Returns [] when the libclang build does not export clang_getAllSkippedRanges."""
+    try:
+        lib = ci.conf.lib
+        get = lib.clang_getAllSkippedRanges
+        dispose = lib.clang_disposeSourceRangeList
+    except AttributeError:
+        return []
+    get.argtypes = [ci.TranslationUnit]
+    get.restype = ctypes.POINTER(_SourceRangeList)
+    dispose.argtypes = [ctypes.POINTER(_SourceRangeList)]
+    dispose.restype = None
+    lst = get(tu)
+    if not lst:
+        return []
+    out: list[tuple[int, int]] = []
+    try:
+        arr = ctypes.cast(lst.contents.ranges, ctypes.POINTER(ci.SourceRange))
+        main = os.path.realpath(main_path)
+        for i in range(lst.contents.count):
+            r = arr[i]
+            start, end = r.start, r.end
+            if start.file is None or os.path.realpath(start.file.name) != main:
+                continue
+            out.append((start.line, end.line))
+    finally:
+        dispose(lst)
+    return out
+
+
 def build_code_model(project: Project, jobs: int = 4, progress=None, cancel=None) -> CodeModel:
     model = CodeModel(built_sources=project.built_sources)
     if not HAVE_LIBCLANG:
@@ -982,6 +1023,10 @@ def build_code_model(project: Project, jobs: int = 4, progress=None, cancel=None
         except ci.TranslationUnitLoadError as exc:
             return rel, None, [f"{rel}: {exc}"]
         errs = [f"{d.location.file}:{d.location.line}: {d.spelling}" for d in tu.diagnostics if d.severity >= ci.Diagnostic.Error][:5]
+        skipped = _skipped_lines(tu, str(project.root / rel))
+        if skipped:
+            with lock:
+                model.inactive_lines[rel] = skipped
         return rel, tu, errs
 
     walker = _TUWalker(project, model, lock)

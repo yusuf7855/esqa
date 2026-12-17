@@ -567,6 +567,17 @@ Tarihi geçen (veya tarihi geçersiz yazılmış) bastırmalar uygulanmaz; anali
 raporun ek bölümüne ve PR/MR özet yorumuna uyarı olarak yazılır – böylece geçici kabuller unutulmaz. Tarih
 `2027-06-30` veya `"2027-06-30"` biçiminde yazılabilir.
 
+### 8.4a `#if` ile derleme dışı kalan kod
+
+Metin üzerinde çalışan araçlar (lizard karmaşıklığı, cppcheck ve MISRA eklentisi, semgrep) `#if X … #else … #endif`
+bloğunun iki dalını da okur; derleyici yalnız birini derler. esqa, her kaynak dosyanın kendi çeviri biriminde
+önişlemcinin atladığı satırları libclang'dan alır ve bu satırlardaki bulguları **bastırır**. Bulgu raporda
+"Önişlemci koşuluyla derlemeye girmeyen kod (satır a–b …)" gerekçesiyle görünür, skora girmez. Böylece
+`#define ESKI_SURUM (1)` gibi bir anahtarla iki uygulama arasında geçiş yapıldığında sonuç derlenen dala göre değişir.
+`#if`, `#else`, `#endif` satırlarının kendisi analiz edilmeye devam eder. Başlık dosyaları birden fazla yapılandırmada
+derlenebildiği için yalnız `.c` dosyalarının kendi dalları değerlendirilir. Gizli bilgi taraması (gitleaks) etkilenmez:
+`#if 0` içindeki bir parola da depoda durur.
+
 ### 8.5 Bilinen yanlış pozitif kalıpları
 
 `esqa/rules/false_positives.yaml` araçların gömülü kodda bilinen yanlış pozitiflerini tanımlar (ör. linker sembolleri

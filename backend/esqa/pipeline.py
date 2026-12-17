@@ -196,7 +196,8 @@ class Pipeline:
             findings, fixed, stats = postprocess(
                 p, findings, fp_rules=load_fp_rules(extra_fp),
                 baseline=self.opts.baseline.findings if self.opts.baseline else None, triage=self.opts.triage,
-                uncompared=(new_only, base_only))
+                uncompared=(new_only, base_only),
+                inactive=getattr(ctx.shared.get("code_model"), "inactive_lines", None))
             for e in stats.get("expired_suppressions", []):
                 ctx.log(f"UYARI: {e}")
             if stats.get("uncompared"):
