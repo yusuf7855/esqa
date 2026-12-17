@@ -579,9 +579,17 @@ bloğunun iki dalını da okur; derleyici yalnız birini derler. esqa, her kayna
 önişlemcinin atladığı satırları libclang'dan alır ve bu satırlardaki bulguları **bastırır**. Bulgu raporda
 "Önişlemci koşuluyla derlemeye girmeyen kod (satır a–b …)" gerekçesiyle görünür, skora girmez. Böylece
 `#define ESKI_SURUM (1)` gibi bir anahtarla iki uygulama arasında geçiş yapıldığında sonuç derlenen dala göre değişir.
-`#if`, `#else`, `#endif` satırlarının kendisi analiz edilmeye devam eder. Başlık dosyaları birden fazla yapılandırmada
-derlenebildiği için yalnız `.c` dosyalarının kendi dalları değerlendirilir. Gizli bilgi taraması (gitleaks) etkilenmez:
-`#if 0` içindeki bir parola da depoda durur.
+Başlık dosyaları birden fazla yapılandırmada derlenebildiği için yalnız `.c` dosyalarının kendi dalları
+değerlendirilir. Gizli bilgi taraması (gitleaks) etkilenmez: `#if 0` içindeki bir parola da depoda durur.
+
+Karmaşıklık (lizard), kopya kod ve semgrep böyle bir dosyayı **derlenen hâliyle** okur: atlanan satırlar ve dosyanın
+koşullu derleme satırları (`#if`, `#elif`, `#else`, `#endif`) satır numaraları korunarak boşaltılır. Aksi hâlde bir
+fonksiyonun içindeki anahtar, iki dalın karar noktalarını toplayıp karmaşıklığı şişirir, iki dal birbirinin kopyası
+sayılır ve semgrep fonksiyonu ayrıştıramayıp bir kalıbı kaçırabilir.
+
+İç içe derinlik, fonksiyon gövdesindeki iç içe blokların (`if`, `for`, `while`, `switch`, `{ }`) en derin seviyesidir.
+Bir koşuldaki `&&`, `||` ve `?:` seviye eklemez: `if ((a != 0U) && (b != 0U) && (c != 0U))` tek seviyedir. lizard'ın
+kendi ölçüsü her `&&`'yi bir seviye saydığı için MISRA tarzı açık koşullar yanlışlıkla "derin iç içe" görünüyordu.
 
 ### 8.5 Bilinen yanlış pozitif kalıpları
 

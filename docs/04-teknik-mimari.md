@@ -188,7 +188,7 @@ flowchart LR
 | `gcc` (+`gcc_analyzer`) | kaynak + bayraklar | `-fdiagnostics-format=json` (GCC 16+ bu biçimi kaldırdı: `sarif-stderr` okunup aynı yapıya çevrilir), katı uyarı seti, `-fanalyzer`; tanılama üretmeden başarısız olan derleyici araç hatası sayılır | seviye bazında uyarı sayısı, kullanılan tanılama biçimi |
 | `semgrep` | kaynak | esqa kural seti (11 kural: protokol uzunluk alanı taint, format dizgisi, zayıf kripto ...); ayrıştırılamayan ve kısmen ayrıştırılan dosyalar dosya bazında notlara yazılır (bu dosyalarda kurallar çalışmamıştır) | ayrıştırma kapsamı |
 | `gitleaks` | kaynak (+git geçmişi) | gizli bilgi tespiti; değer raporda maskelenir | – |
-| `complexity` | kaynak | lizard: CCN, NLOC, parametre, iç içe derinlik | fonksiyon listesi, satır sayıları (KLOC) |
+| `complexity` | kaynak (derlenen hâl) | lizard: CCN, NLOC, parametre; iç içe blok derinliği (esqa) | fonksiyon listesi, satır sayıları (KLOC) |
 | `duplication` | kaynak | token tabanlı klon tespiti (tanımlayıcı normalizasyonu; veri tablolarında literaller ham değeriyle karşılaştırılır, yalnızca veri içeren klonlar ayrı sınıflanır) | kod satırı bazında tekrar oranı, klonlar, veri tablosu tekrarları |
 | `architecture` | kod modeli | modül bağımlılığı, Tarjan SCC ile döngüler, Martin metrikleri (Ca/Ce/I), global erişim, kullanılmayan fonksiyon/include, özyineleme | modül grafiği, globaller |
 | `insecure_api` | kod modeli | gerçek çağrı noktalarında yasaklı API (makro/yorum içi eşleşme yok) | – |

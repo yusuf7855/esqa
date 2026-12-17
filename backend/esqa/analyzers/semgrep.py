@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ..knowledge import SECURITY_KINDS, advice_for
 from ..models import Category, Confidence
+from ..core.activeview import blank_inactive, inactive_ranges
 from ..core.utils import clip_text, run_cmd
 from .base import Analyzer, AnalyzerOutput, register
 
@@ -25,13 +26,31 @@ class SemgrepAnalyzer(Analyzer):
     def run(self) -> AnalyzerOutput:
         out = AnalyzerOutput()
         p = self.project
-        files = [str(f.path) for f in p.sources(headers=True)]
-        if not files:
+        sources = p.sources(headers=True)
+        if not sources:
             return out
         configs = [str(RULES_DIR)] + [str((p.root / c).resolve()) if not str(c).startswith(("p/", "r/")) else str(c)
                                       for c in self.options.get("extra_configs", [])]
         work = self.ctx.work_dir / "semgrep"
         work.mkdir(parents=True, exist_ok=True)
+        # files with inactive #if branches are scanned as compiled: a blanked copy under work/active/<rel>
+        inactive = inactive_ranges(self.ctx)
+        mirror = work / "active"
+        files = []
+        for f in sources:
+            ranges = inactive.get(f.rel)
+            if ranges:
+                try:
+                    text = f.path.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    files.append(str(f.path))
+                    continue
+                dst = mirror / f.rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.write_text(blank_inactive(text, ranges), encoding="utf-8")
+                files.append(str(dst))
+            else:
+                files.append(str(f.path))
         cmd = ["semgrep", "scan", "--json", "--metrics=off", "--disable-version-check", "--quiet",
                f"--jobs={max(1, self.ctx.jobs)}", "--timeout=60", "--max-target-bytes=2000000"]
         for c in configs:
@@ -39,6 +58,8 @@ class SemgrepAnalyzer(Analyzer):
         cmd += files
         self.ctx.progress(self.name, 0.2, f"semgrep: {len(files)} dosya")
         res = run_cmd(cmd, cwd=p.root, timeout=self.timeout, env={"SEMGREP_SEND_METRICS": "off"})
+        if mirror.exists():   # report the project's own paths, not the blanked copies
+            res.stdout = res.stdout.replace(json.dumps(str(mirror) + "/")[1:-1], json.dumps(str(p.root) + "/")[1:-1])
         (work / "semgrep.json").write_text(res.stdout)
         if res.timed_out:
             raise RuntimeError("semgrep timed out")

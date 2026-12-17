@@ -28,6 +28,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from ..core.activeview import blank_inactive, inactive_ranges
 from ..knowledge import advice_for
 from ..models import Category, Confidence, Location
 from .base import Analyzer, AnalyzerOutput, register
@@ -129,6 +130,7 @@ class DuplicationAnalyzer(Analyzer):
         min_lines = int(self.options.get("min_lines", th.duplication_min_lines))
         normalize = bool(self.options.get("normalize", True))
         files = [f for f in p.sources(headers=True)]
+        inactive = inactive_ranges(self.ctx)
         tokens: list[list[Tok]] = []
         names: list[str] = []
         vocab: dict[str, int] = {}
@@ -140,7 +142,7 @@ class DuplicationAnalyzer(Analyzer):
                 text = f.path.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 continue
-            t = tokenize(text, normalize)
+            t = tokenize(blank_inactive(text, inactive.get(f.rel)), normalize)
             tokens.append(t)
             names.append(f.rel)
             ids.append([vocab.setdefault(x.norm, len(vocab) + 1) for x in t])

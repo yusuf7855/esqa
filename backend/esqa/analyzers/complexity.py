@@ -6,6 +6,7 @@ import re
 
 import lizard
 
+from ..core.activeview import blank_inactive, inactive_ranges
 from ..knowledge import advice_for
 from ..models import Category, Confidence
 from .base import Analyzer, AnalyzerOutput, register
@@ -51,6 +52,37 @@ def count_lines(text: str) -> dict[str, int]:
     return {"total": total, "blank": blank, "comment": comment, "code": code}
 
 
+_STRIP = re.compile(r"//[^\n]*|/\*.*?\*/|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|^[ \t]*#[^\n]*", re.S | re.M)
+
+
+def block_nesting(text: str) -> int:
+    """Deepest nesting of statement blocks inside a function's body: ``if (a && b && c)`` is one level, as is a
+    flat ``else if`` chain; brace initialisers (``= {...}``) are not blocks. lizard's own depth counts every
+    ``&&``/``||``/``?:`` of a condition as a level, so a single MISRA style condition looked deeply nested."""
+    code = _STRIP.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+    start = code.find("{")
+    if start < 0:
+        return 0
+    depth = deepest = 0
+    stack: list[bool] = []          # True: a statement block, False: an initialiser
+    prev = ""
+    for ch in code[start + 1:]:
+        if ch == "{":
+            is_block = not (prev != "" and prev in "=,({" and (prev != "{" or (stack and not stack[-1])))
+            stack.append(is_block)
+            if is_block:
+                depth += 1
+                deepest = max(deepest, depth)
+        elif ch == "}":
+            if not stack:
+                break               # the function's own closing brace
+            if stack.pop():
+                depth -= 1
+        if not ch.isspace():
+            prev = ch
+    return deepest
+
+
 @register
 class ComplexityAnalyzer(Analyzer):
     name = "complexity"
@@ -68,6 +100,7 @@ class ComplexityAnalyzer(Analyzer):
         files: list[dict] = []
         total_lines = {"total": 0, "blank": 0, "comment": 0, "code": 0}
         sources = p.sources(headers=True)
+        inactive = inactive_ranges(self.ctx)
         for i, sf in enumerate(sources):
             self.ctx.check_cancel()
             if i % 20 == 0:
@@ -79,8 +112,10 @@ class ComplexityAnalyzer(Analyzer):
             lc = count_lines(text)
             for k in total_lines:
                 total_lines[k] += lc[k]
+            active = blank_inactive(text, inactive.get(sf.rel))
+            active_lines = active.splitlines()
             try:
-                info = analyzer.analyze_source_code(str(sf.path), text)
+                info = analyzer.analyze_source_code(str(sf.path), active)
             except Exception as exc:  # lizard can choke on exotic macros
                 out.notes.append(f"lizard failed on {sf.rel}: {exc}")
                 continue
@@ -97,7 +132,7 @@ class ComplexityAnalyzer(Analyzer):
                     "cognitive": getattr(fn, "cognitive_complexity", None),
                     "nloc": fn.nloc,
                     "params": fn.parameter_count,
-                    "nesting": getattr(fn, "max_nesting_depth", 0),
+                    "nesting": block_nesting("\n".join(active_lines[fn.start_line - 1:fn.end_line])),
                     "tokens": fn.token_count,
                     "module": p.module_of(sf.rel),
                 }

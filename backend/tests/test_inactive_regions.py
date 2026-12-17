@@ -39,8 +39,42 @@ def test_complexity_in_an_inactive_branch_is_suppressed(tmp_path: Path, switch: 
     run, _ = analyze(AnalysisRequest(root=root, baseline="none", run_build=False,
                                      only=["architecture", "complexity"]), store=None)
     ccn = [f for f in run.findings if f.rule_id == "esqa:complexity.ccn"]
-    assert ccn, "lizard reads both branches; the finding must exist"
-    assert all(f.is_active == reported for f in ccn)
+    # lizard reads the compiled view: the inactive branch is blanked before it is measured
+    assert any(f.is_active for f in ccn) == reported
     if not reported:
-        assert all("derlemeye girmeyen" in (f.suppression_reason or "") for f in ccn)
-        assert run.metrics["postprocess"]["inactive_code"] >= 1
+        assert not ccn
+
+
+_SWITCHED_BODY = """#include <stdio.h>
+#define FIX (%d)
+static char s_out[32];
+unsigned limit(const char *t, unsigned a)
+{
+    unsigned r = 0U;
+#if FIX
+    r = (a > 3U) ? 1U : 0U;
+    (void)snprintf(s_out, sizeof(s_out), "%%s", t);
+#else
+    if (a == 1U) { r = 1U; } else if (a == 2U) { r = 2U; } else if (a == 3U) { r = 3U; }
+    else if (a == 4U) { r = 4U; } else if (a == 5U) { r = 5U; } else if (a == 6U) { r = 6U; }
+    else if (a == 7U) { r = 7U; } else if (a == 8U) { r = 8U; } else if (a == 9U) { r = 9U; }
+    else if (a == 10U) { r = 10U; } else if (a == 11U) { r = 11U; } else if (a == 12U) { r = 12U; }
+    (void)snprintf(s_out, sizeof(s_out), t);
+#endif
+    return r;
+}
+"""
+
+
+@pytest.mark.parametrize("fix", [0, 1])
+def test_a_switch_inside_one_function_is_measured_as_compiled(tmp_path: Path, fix: int) -> None:
+    root = write_tree(tmp_path / "fw", {"src/cmd.c": _SWITCHED_BODY % fix})
+    (root / "esqa.yml").write_text("sources:\n  include_dirs: [src]\n", encoding="utf-8")
+    run, _ = analyze(AnalysisRequest(root=root, baseline="none", run_build=False,
+                                     only=["architecture", "complexity"]), store=None)
+    fn = next(f for f in run.metrics["complexity"]["functions"] if f["name"] == "limit")
+    ccn = [f for f in run.findings if f.rule_id == "esqa:complexity.ccn" and f.is_active]
+    if fix:
+        assert fn["ccn"] <= 3 and not ccn       # the #if/#else directives and the old chain are not counted
+    else:
+        assert fn["ccn"] > 10 and ccn
