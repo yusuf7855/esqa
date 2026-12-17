@@ -746,8 +746,12 @@ misra:
 
 ### 8.8 Yapay zekâ ile düzeltme önerisi (yerel model)
 
-Bulgu ayrıntı panelindeki **Yapay zekâ ile düzelt** bölümü, bulgunun bulunduğu fonksiyonu (120 satırdan uzunsa
-bulgunun ±25 satırını) bu makinede çalışan bir dil modeline gönderir ve düzeltilmiş hâlini ister. Kod
+Bulgu ayrıntı panelindeki **Yapay zekâ ile düzelt** bölümü, bulgunun bulunduğu en küçük kod bloğunu (kontrol
+satırıyla birlikte: `for (...)`, `if (...)` ve altındaki `{ … }`) bu makinede çalışan bir dil modeline gönderir ve
+düzeltilmiş hâlini ister. Karmaşıklık, tek çıkış noktası, `goto`, özyineleme gibi fonksiyonun bütününe ait
+kurallarda fonksiyonun tamamı gönderilir (120 satırdan uzunsa bulgunun ±25 satırı). Model bölgenin yalnız bir
+parçasını döndürürse (süslü parantezler dengesiz, satırların yarısından azı) bir kez daha sorulur; ikinci yanıt da
+eksikse öneri gösterilmez. Kod
 makineden çıkmaz: esqa yalnız loopback adresindeki bir [Ollama](https://ollama.com) sunucusuyla konuşur, jeton
 ya da hesap gerekmez.
 
@@ -759,6 +763,9 @@ ollama serve &               # macOS uygulaması kuruluysa zaten çalışır
 ollama pull qwen2.5-coder:7b # ~4,7 GB; 8 GB RAM'li makinede 3b (~1,9 GB) daha hızlıdır
 ```
 
+8 GB RAM'li Apple M3'te 7B modelle ölçülen süreler: öneri 15–90 sn (ilk istekte model ~1 dk yüklenir, sonra 30 dk
+bellekte kalır), doğrulama 7–15 sn (örnek projeler).
+
 Model ve adres `ESQA_AI_MODEL` / `ESQA_AI_URL` ile değiştirilir; `ESQA_AI=off` özelliği kapatır
 ([02](02-kurulum.md)). Model yoksa panel nedenini söyler.
 
@@ -768,7 +775,8 @@ Akış üç adımdır ve hiçbir adım kendiliğinden dosyaya yazmaz:
    (silinen satırlar kırmızı, eklenenler yeşil) gösterir.
 2. **Doğrula.** Proje geçici bir dizine kopyalanır, öneri kopyada yerine konur ve analiz kopyada yeniden çalışır.
    Öneri ancak (a) kopya hatasız derlenirse, (b) bulgu ve aynı kuralın o bölgedeki başka bir örneği kalmazsa ve
-   (c) dosyada yeni bir bulgu çıkmazsa kabul edilir. Asıl proje bu adımda değişmez.
+   (c) dosyada yeni bir bulgu çıkmazsa kabul edilir. Düzenlenen bölgede zaten bulunan bir bulgu (satır metni
+   değiştiği için parmak izi değişse de) kuralına göre eşlenir ve yeni sayılmaz. Asıl proje bu adımda değişmez.
 3. **Dosyaya yaz.** Yalnız doğrulanmış öneri yazılabilir, ve dosya öneri üretildiğinden beri değişmediyse.
    Ardından **Analizi yeniden çalıştır** ile sonuç kalıcı olarak görünür.
 

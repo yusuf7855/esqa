@@ -33,6 +33,38 @@ def test_braces_in_comments_and_strings_do_not_confuse_the_region() -> None:
     assert aifix.choose_region(src, 9) == (7, 10)
 
 
+def test_long_functions_send_the_innermost_block_unless_the_rule_is_about_the_function() -> None:
+    body = "\n".join(f"    x += {i}U;" for i in range(40))
+    src = (f"void f(uint32_t a)\n{{\n{body}\n    if (a > 1U)\n    {{\n        x = 1U;\n        y = 2U;\n"
+           f"        bad(a);\n    }}\n}}\n")
+    lines = src.splitlines()
+    bad = next(i for i, ln in enumerate(lines, 1) if "bad(a)" in ln)
+    a, b = aifix.choose_region(src, bad, "cppcheck:nullPointer")
+    assert lines[a - 1].strip() == "if (a > 1U)" and lines[b - 1].strip() == "}" and b - a == 5
+    assert aifix.choose_region(src, bad, "esqa:complexity.ccn") == (1, len(lines))
+
+
+def test_a_loop_header_comes_with_its_block_and_else_if_lines_do_not() -> None:
+    src = ("void f(void)\n{\n    uint8_t i;\n    if (a == 1U) {\n        x = 1U;\n    } else if (a == 2U)\n    {\n"
+           "        x = 2U;\n        y = 3U;\n        z = 4U;\n    }\n    for (i = 0U;\n         i <= 8U; i++)\n    {\n"
+           "        buf[i] = 0U;\n        buf2[i] = 0U;\n    }\n}\n")
+    lines = src.splitlines()
+    loop = next(i for i, ln in enumerate(lines, 1) if "buf[i]" in ln)
+    a, b = aifix.choose_region(src, loop, "cppcheck:arrayIndexOutOfBounds")
+    assert lines[a - 1].strip() == "for (i = 0U;" and lines[b - 1].strip() == "}"
+    x2 = next(i for i, ln in enumerate(lines, 1) if "x = 2U" in ln)
+    a, b = aifix.choose_region(src, x2, "x")
+    assert lines[a - 1].strip() == "{", "the '} else if' line belongs to the previous block too"
+    assert all(o == c for o, c in [aifix._braces("\n".join(lines[a - 1:b]))])
+
+
+def test_incomplete_answers_are_detected() -> None:
+    region = "void f(void)\n{\n    a = 1U;\n    b = 2U;\n}"
+    assert aifix.incomplete(region, "    a = 1U;") is not None
+    assert "dengesiz" in aifix.incomplete(region, "void f(void)\n{\n    a = 1U;\n    b = 2U;")
+    assert aifix.incomplete(region, "void f(void)\n{\n    a = 3U;\n    b = 2U;\n}") is None
+
+
 def test_long_functions_are_cut_to_a_window() -> None:
     body = "\n".join(f"    x += {i}U;" for i in range(300))
     src = f"void big(void)\n{{\n{body}\n}}\n"
@@ -62,8 +94,8 @@ def test_only_loopback_model_servers_are_used(monkeypatch: pytest.MonkeyPatch) -
 
 # --------------------------------------------------------------------------- fake Ollama
 class _FakeOllama:
-    def __init__(self, answer: str) -> None:
-        self.answer = answer
+    def __init__(self, answer: str | list[str]) -> None:
+        self.answers = [answer] if isinstance(answer, str) else list(answer)
         self.prompts: list[str] = []
         outer = self
 
@@ -85,7 +117,8 @@ class _FakeOllama:
             def do_POST(self) -> None:  # noqa: N802
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 outer.prompts.append(body["prompt"])
-                self._send({"response": outer.answer})
+                answer = outer.answers[min(len(outer.prompts), len(outer.answers)) - 1]
+                self._send({"response": answer})
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), H)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -142,7 +175,7 @@ def _analyse(client: TestClient, root: Path) -> tuple[str, dict]:
 
     pid = client.post("/api/projects", json={"path": str(root), "name": "AI"}).json()["id"]
     rid = client.post(f"/api/projects/{pid}/runs", json={"baseline": "none", "build": False}).json()["run_id"]
-    for _ in range(600):
+    for _ in range(3000):  # up to 5 minutes: a loaded local model leaves little memory for the analysis
         row = client.get(f"/api/runs/{rid}").json()["row"]
         if row["status"] not in ("queued", "running"):
             break
@@ -153,7 +186,7 @@ def _analyse(client: TestClient, root: Path) -> tuple[str, dict]:
     return rid, strcpy
 
 
-def _with_model(monkeypatch: pytest.MonkeyPatch, answer: str) -> _FakeOllama:
+def _with_model(monkeypatch: pytest.MonkeyPatch, answer: str | list[str]) -> _FakeOllama:
     fake = _FakeOllama(answer)
     monkeypatch.setenv("ESQA_AI_URL", fake.url)
     monkeypatch.setenv("ESQA_AI_MODEL", "fake-coder:1b")
@@ -234,5 +267,58 @@ def test_suggestion_for_a_file_changed_after_the_analysis_is_refused(ai_client,
         r = client.post(f"/api/findings/{f['id']}/ai-fix")
         assert r.status_code == 409 and "yeniden çalıştırın" in r.json()["detail"]
         assert fake.prompts == []
+    finally:
+        fake.close()
+
+
+PARTIAL = """```c
+    (void)strncpy(buf, in, sizeof(buf) - 1U);
+```
+AÇIKLAMA: yalnız satır.
+"""
+
+
+def test_an_incomplete_answer_is_asked_again_once(ai_client, monkeypatch: pytest.MonkeyPatch) -> None:
+    client, root = ai_client
+    fake = _with_model(monkeypatch, [PARTIAL, GOOD])
+    try:
+        _, f = _analyse(client, root)
+        prop = client.post(f"/api/findings/{f['id']}/ai-fix").json()
+        assert len(fake.prompts) == 2 and "previous answer was rejected" in fake.prompts[1]
+        assert prop["proposed"].startswith("void copy_name")
+    finally:
+        fake.close()
+    fake = _with_model(monkeypatch, [PARTIAL, PARTIAL])
+    try:
+        r = client.post(f"/api/findings/{f['id']}/ai-fix")
+        assert r.status_code == 422 and "eksik kod" in r.json()["detail"]
+    finally:
+        fake.close()
+
+
+TWO_CALLS = MAIN_C.replace("    strcpy(buf, in);\n", "    strcpy(buf, in);\n    gets(buf);\n")
+REWORDED = """```c
+void copy_name(const char *in)
+{
+    (void)strncpy(buf, in, sizeof(buf) - 1U);
+    buf[sizeof(buf) - 1U] = '\\0';
+    (void)gets(buf);
+}
+```
+AÇIKLAMA: strcpy sınırlı kopyalamayla değişti; gets satırı yalnız biçimlendirildi.
+"""
+
+
+def test_a_finding_already_on_an_edited_line_is_not_new(ai_client, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The gets() call was in the region before: its fingerprint changes with the line text, but it is not new."""
+    client, root = ai_client
+    (root / "src/main.c").write_text(TWO_CALLS, encoding="utf-8")
+    fake = _with_model(monkeypatch, REWORDED)
+    try:
+        _, f = _analyse(client, root)
+        prop = client.post(f"/api/findings/{f['id']}/ai-fix").json()
+        body = {k: prop[k] for k in ("file", "start", "end", "file_sha", "proposed")}
+        v = client.post(f"/api/findings/{f['id']}/ai-fix/verify", json=body).json()
+        assert v["finding_fixed"] and v["new_findings"] == [] and v["ok"], v
     finally:
         fake.close()
