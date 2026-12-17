@@ -66,6 +66,11 @@ Dosya proje kökündedir (`esqa.yml`, `esqa.yaml`, `.esqa.yml`) ve firmware ile 
 geliştirici, CI ve sunucu aynı kuralları kullanır. Tüm alanlar isteğe bağlıdır. Arayüzde **Ayarlar → Yapılandırma**
 sekmesinden de düzenlenebilir (kaydetmeden önce doğrulanır).
 
+Proje kimliği (adreslerde ve API'de görünen `ornek-4-kalite-mimari-hatalari` gibi ad) proje eklenirken verilen
+addan, yoksa `project.name`'den, o da yoksa klasör adından türetilir. Türkçe harfler ASCII karşılığına çevrilir
+("Kör test (geçici)" → `kor-test-gecici`). Eski sürümlerin Türkçe harfleri atarak türettiği kimlikle (`k-r-test`)
+kayıtlı projeler o kimliği korur; aynı klasör yeniden eklense ya da CI sonucu içe aktarılsa da geçmiş bölünmez.
+
 ```yaml
 project:
   name: wmu-firmware

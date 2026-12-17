@@ -42,7 +42,7 @@ from ..core.evidence import explain
 from ..core.utils import run_cmd, safe_relpath
 from ..gate import evaluate_gate
 from ..models import RunResult, TriageState
-from ..pipeline import slugify
+from ..pipeline import legacy_slugify, slugify
 from ..service import AnalysisRequest, refresh_run
 from ..standards.compliance import load_catalog
 from ..standards.misra import misra_rule_reference
@@ -292,7 +292,12 @@ def create_app() -> FastAPI:
             cfg = load_config(root)
         except Exception as exc:  # noqa: BLE001
             raise HTTPException(422, f"invalid esqa.yml: {exc}") from exc
-        pid = pid or slugify(body.id or body.name or cfg.name or root.name)
+        if pid is None:
+            name = body.id or body.name or cfg.name or root.name
+            pid = slugify(name)
+            legacy = st.store.get_project(legacy_slugify(name))
+            if pid != legacy_slugify(name) and legacy is not None and Path(legacy.root_path) == root:
+                pid = legacy.id  # registered by an older esqa under the id without the non-ASCII letters
         if st.store.get_project(pid) is not None and Path(st.store.get_project(pid).root_path) != root:
             raise HTTPException(409, f"project id '{pid}' already exists")
         p = st.store.upsert_project(pid, body.name or cfg.name or root.name, str(root), description=body.description,
@@ -459,7 +464,13 @@ def create_app() -> FastAPI:
         except Exception as exc:  # noqa: BLE001
             raise HTTPException(422, f"invalid run result: {exc}") from exc
         if st.store.get_project(run.project_id) is None:
-            st.store.upsert_project(run.project_id, run.project_name, run.project_root)
+            # results exported by an older esqa carry the id it derived (non-ASCII letters dropped) and newer ones
+            # the transliterated id: keep one history per project
+            old = legacy_slugify(run.project_name or "")
+            if run.project_name and old != run.project_id and st.store.get_project(old) is not None:
+                run.project_id = old
+            else:
+                st.store.upsert_project(run.project_id, run.project_name, run.project_root)
         cfg = ProjectConfig.model_validate(run.config_snapshot) if run.config_snapshot else ProjectConfig()
         gate = evaluate_gate(run, cfg.quality_gate)
         st.store.save_run(run, trigger="ci", gate=gate.model_dump(mode="json"))

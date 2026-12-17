@@ -242,3 +242,14 @@ def test_without_compile_db_nothing_is_tagged_as_outside_the_build(tmp_path: Pat
     root = write_tree(tmp_path / "fw", {"src/main.c": MAIN_C})
     out, _, stats = postprocess(Project(root, ProjectConfig(name="t")), [mk("A", file="src/main.c")], fp_rules=[])
     assert "not_in_build" not in out[0].extra and stats["not_in_build"] == 0
+
+
+def test_project_ids_transliterate_turkish_letters() -> None:
+    from esqa.pipeline import legacy_slugify, slugify
+
+    assert slugify("Kör test (geçici)") == "kor-test-gecici"
+    assert slugify("Örnek 4 – Kalite ve mimari hataları") == "ornek-4-kalite-ve-mimari-hatalari"
+    assert slugify("İŞLEMCİ Çğü") == "islemci-cgu"
+    assert slugify("Café_Ünïcode") == "cafe-unicode"
+    assert slugify("çğş") == "cgs" and slugify("—") == "project"
+    assert legacy_slugify("Kör test") == "k-r-test"

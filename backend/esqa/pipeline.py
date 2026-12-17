@@ -12,6 +12,7 @@ import re
 import threading
 import time
 import traceback
+import unicodedata
 import uuid
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
@@ -64,7 +65,19 @@ def new_run_id() -> str:
     return datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
 
 
+_TR = str.maketrans("çğıöşüÇĞİÖŞÜ", "cgiosuCGIOSU")
+
+
 def slugify(name: str) -> str:
+    """Project id from a name: Turkish and other accented letters become their ASCII base letter
+    ("Kör test (geçici)" -> "kor-test-gecici")."""
+    ascii_name = unicodedata.normalize("NFKD", name.translate(_TR)).encode("ascii", "ignore").decode("ascii")
+    s = re.sub(r"[^a-zA-Z0-9]+", "-", ascii_name).strip("-").lower()
+    return s or "project"
+
+
+def legacy_slugify(name: str) -> str:
+    """The id esqa < 1.1 derived (non-ASCII letters dropped); existing projects keep it."""
     s = re.sub(r"[^a-zA-Z0-9]+", "-", name).strip("-").lower()
     return s or "project"
 

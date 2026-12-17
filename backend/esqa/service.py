@@ -22,7 +22,7 @@ from .core.postprocess import apply_triage
 from .core.project import Project
 from .gate import GateResult, evaluate_gate
 from .models import RunResult, TriageState
-from .pipeline import ProgressFn, RunOptions, build_summary, run_analysis, slugify
+from .pipeline import ProgressFn, RunOptions, build_summary, legacy_slugify, run_analysis, slugify
 from .scoring import compute_score
 from .standards.compliance import evaluate_compliance
 from .storage.db import Store
@@ -63,7 +63,10 @@ def project_id_for(store: Store | None, project: Project, explicit: str | None =
         for p in store.list_projects():
             if Path(p.root_path).resolve() == project.root:
                 return p.id
-    return slugify(project.config.name or project.root.name)
+    name = project.config.name or project.root.name
+    if store is not None and slugify(name) != legacy_slugify(name) and store.get_project(legacy_slugify(name)):
+        return legacy_slugify(name)
+    return slugify(name)
 
 
 def resolve_baseline(store: Store | None, project_id: str, spec: str | None, branch: str | None,

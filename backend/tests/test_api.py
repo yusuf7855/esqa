@@ -407,3 +407,13 @@ def test_registered_name_survives_an_analysis(client: TestClient, tiny_project: 
     assert p["name"] == "Motor kartı"
     _analyse(client, p["id"])
     assert client.get(f"/api/projects/{p['id']}").json()["name"] == "Motor kartı"
+
+
+def test_a_project_registered_under_the_old_id_keeps_it(client: TestClient, tiny_project: Path) -> None:
+    """esqa < 1.1 dropped non-ASCII letters from ids; re-adding the same directory must not fork the history."""
+    st = client.app.state.esqa
+    st.store.upsert_project("k-r-test", "Kör test", str(tiny_project.resolve()))
+    r = client.post("/api/projects", json={"path": str(tiny_project), "id": "Kör test"})
+    assert r.status_code == 201 and r.json()["id"] == "k-r-test"
+    other = client.post("/api/projects", json={"path": str(tiny_project), "id": "Güç ölçer"}).json()
+    assert other["id"] == "guc-olcer"
