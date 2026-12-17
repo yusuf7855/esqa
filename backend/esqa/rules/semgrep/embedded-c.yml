@@ -22,6 +22,15 @@ rules:
                   $RET $FUNC(..., const char *$FRAME, ...) { ... }
               - pattern-inside: |
                   $RET $FUNC(..., const unsigned char *$FRAME, ...) { ... }
+              # array parameter syntax (MISRA C Rule 17.5 style): const uint8_t pkt[]
+              - pattern-inside: |
+                  $RET $FUNC(..., const uint8_t $FRAME[], ...) { ... }
+              - pattern-inside: |
+                  $RET $FUNC(..., uint8_t $FRAME[], ...) { ... }
+              - pattern-inside: |
+                  $RET $FUNC(..., const char $FRAME[], ...) { ... }
+              - pattern-inside: |
+                  $RET $FUNC(..., const unsigned char $FRAME[], ...) { ... }
           - metavariable-regex:
               metavariable: $FRAME
               regex: (?i).*(frame|rx|pkt|packet|msg|payload|request|req|datagram|telegram).*
@@ -176,6 +185,30 @@ rules:
       - metavariable-regex:
           metavariable: $V
           regex: ^.{6,}$
+
+  - id: esqa-hardcoded-key
+    languages: [c]
+    severity: ERROR
+    message: >-
+      Cryptographic key '$NAME' is a constant in the firmware image; every device shares it and anyone who
+      reads the Flash can extract it.
+    metadata: {kind: hardcoded-credential, cwe: [321, 798], severity: critical, cert: [MSC41-C],
+               iec62443: ["CR 1.5", "CR 4.3"], recommendation: "Anahtarı cihaz bazlı provisioning ile üretimde yazın ve güvenli depolamada (OTP, secure element, okuma korumalı alan) tutun."}
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: $T $NAME[$N] = { ... };
+                  - pattern: $T $NAME[] = { ... };
+              - metavariable-regex:
+                  metavariable: $T
+                  regex: ^(uint8_t|char|uint32_t)$
+          # a two-word type does not bind to $T
+          - pattern: unsigned char $NAME[$N] = { ... };
+          - pattern: unsigned char $NAME[] = { ... };
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: (?i)^(k_|g_|s_)?(aes|des|tdes|hmac|cmac|crypt|cipher|enc|dec|secret|private|master|session|psk|sign|mac)_?(key|secret)(_\w*)?$
 
   - id: esqa-timing-unsafe-compare
     languages: [c]

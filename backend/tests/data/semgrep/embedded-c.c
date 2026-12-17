@@ -245,3 +245,29 @@ void hash(void *ctx)
     // ok: esqa-weak-crypto
     mbedtls_sha256_starts(ctx, 0);
 }
+
+/* ---- array parameter syntax (MISRA style) is a received frame too ------------- */
+uint32_t pkt_copy(const uint8_t pkt[], uint32_t pkt_len)
+{
+    uint8_t payload[32];
+    const uint8_t declared = pkt[1];
+    (void)pkt_len;
+    // ruleid: esqa-protocol-tainted-length
+    (void)memcpy(payload, &pkt[2], declared);
+    if (declared <= sizeof(payload)) {
+        // ok: esqa-protocol-tainted-length
+        (void)memcpy(payload, &pkt[2], declared);
+    }
+    return payload[0];
+}
+
+/* ---- hard-coded key arrays ------------------------------------------------------ */
+// ruleid: esqa-hardcoded-key
+static const uint8_t k_aes_key[16] = { 0x2BU, 0x7EU, 0x15U, 0x16U, 0x28U, 0xAEU, 0xD2U, 0xA6U,
+                                       0xABU, 0xF7U, 0x15U, 0x88U, 0x09U, 0xCFU, 0x4FU, 0x3CU };
+// ruleid: esqa-hardcoded-key
+const unsigned char hmac_key[] = { 1, 2, 3, 4, 5, 6, 7, 8 };
+// ok: esqa-hardcoded-key
+static const uint8_t key_map[4] = { 'a', 'b', 'c', 'd' };
+// ok: esqa-hardcoded-key
+static const uint8_t keypad_keys[3] = { 1, 2, 3 };
