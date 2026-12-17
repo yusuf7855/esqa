@@ -501,10 +501,13 @@ class _TUWalker:
                 continue
             if kind == _CK.FUNCTION_DECL and cur.is_definition():
                 self._function(cur, rel, main_rel, used, local_globals, local_funcs)
+                self._count_prior_declaration(cur, main_rel, used)
             elif kind == _CK.VAR_DECL:
                 self._global_var(cur, rel, None, local_globals)
                 if rel == main_rel:
                     self._collect_refs(cur, main_rel, used)
+                    if cur.is_definition():
+                        self._count_prior_declaration(cur, main_rel, used)
             elif rel == main_rel:
                 self._collect_refs(cur, main_rel, used)
         with self.lock:
@@ -520,6 +523,19 @@ class _TUWalker:
             prev = self.model.used_headers.setdefault(main_rel, {})
             for h, n in used.items():
                 prev[h] = prev.get(h, 0) + n
+
+    def _count_prior_declaration(self, cur, main_rel: str, used: dict[str, int]) -> None:
+        """A definition uses the header holding its earlier declaration: a module includes its own header so that
+        the compiler checks the definition against the prototype (MISRA C Rule 8.4), not because it calls anything."""
+        try:
+            canon = cur.canonical
+        except Exception:  # noqa: BLE001 - libclang raises on broken cursors
+            return
+        if canon is None or canon.location.file is None:
+            return
+        hf = self.relfile(canon.location.file)
+        if hf and hf != main_rel:
+            used[hf] = used.get(hf, 0) + 1
 
     def _replaces(self, existing: str, new: str) -> bool:
         """A second definition of an external name replaces the first only when the build compiles the new one

@@ -63,3 +63,22 @@ def test_hidden_uses_are_not_reported_and_dead_code_still_is(tmp_path: Path) -> 
     assert "really_dead" in unused and "dead_static" in unused
     for name in ("command_ping", "early_init", "ctor_fn", "compute", "alt_impl", "main"):
         assert name not in unused, name
+
+
+def test_own_header_with_the_prototype_is_not_an_unused_include(tmp_path: Path) -> None:
+    """A module includes its header so the compiler checks the definition against the prototype (MISRA 8.4);
+    an include nothing in the file needs is still reported."""
+    root = write_tree(tmp_path / "fw", {
+        "src/crc.h": "unsigned crc(const unsigned char d[], unsigned n);\nextern unsigned crc_calls;\n",
+        "src/other.h": "unsigned other(void);\n",
+        "src/crc.c": '#include "crc.h"\n#include "other.h"\nunsigned crc_calls;\n'
+                     "unsigned crc(const unsigned char d[], unsigned n) { return (n != 0U) ? d[0] : 0U; }\n",
+        "src/var.h": "extern int counter;\n",
+        "src/var.c": '#include "var.h"\nint counter = 1;\n',
+    })
+    (root / "esqa.yml").write_text("sources:\n  include_dirs: [src]\n", encoding="utf-8")
+    run, _ = analyze(AnalysisRequest(root=root, baseline="none", run_build=False, only=["architecture"]), store=None)
+    unused = {(f.location.file, f.title.split(": ", 1)[1]) for f in run.findings if f.rule_id == "esqa:arch.unused-include"}
+    assert ("src/crc.c", "src/crc.h") not in unused
+    assert ("src/var.c", "src/var.h") not in unused
+    assert ("src/crc.c", "src/other.h") in unused
