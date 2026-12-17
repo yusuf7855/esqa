@@ -76,6 +76,14 @@ class ConcurrencyAnalyzer(Analyzer):
             k = model.resolve("", extra)
             if k:
                 roots[f"task:{extra}"] = k
+        # bare metal (no RTOS task, no timer): the main loop is the one thread that interrupts preempt
+        superloop = None
+        if any(c.startswith("isr:") for c in roots) and not any(c.startswith("task:") for c in roots) \
+                and not tasks and not timers and self.options.get("superloop", True):
+            k = model.resolve("", "main")
+            if k:
+                roots["task:main"] = k
+                superloop = "task:main"
         # an ISR's reach follows constant arguments: a call guarded by `if (param == C)` is not taken when every
         # chain from the ISR passes another constant for param (call sites without such guards behave as before)
         isr_parent: dict[str, dict[str, str | None]] = {}
@@ -215,7 +223,11 @@ class ConcurrencyAnalyzer(Analyzer):
             if not task_ctx or (not isr_ctx and len(task_ctx) < 2):
                 continue
             isr_writes = [(a, k) for a, k, cs in enriched if k in ("write", "rmw") and any(c.startswith("isr:") for c in cs)]
-            task_side = [(a, k, cs) for a, k, cs in enriched if any(c.startswith("task:") for c in cs)]
+            # main()'s initialisation helpers (xxx_init) run before interrupts are enabled
+            task_side = [(a, k, cs) for a, k, cs in enriched if any(c.startswith("task:") for c in cs)
+                         and not (cs == {superloop} and a.function in init_funcs)]
+            if not task_side:
+                continue
             entry = {"variable": g.name, "file": g.file, "line": g.line, "volatile": g.is_volatile, "size": g.size,
                      "isr_contexts": sorted(c[4:] for c in isr_ctx), "task_contexts": sorted(c[5:] for c in task_ctx),
                      "issues": []}
@@ -235,9 +247,10 @@ class ConcurrencyAnalyzer(Analyzer):
                     sev = "high" if k == "rmw" or any(kk == "rmw" for _, kk in isr_writes) else "medium"
                     vol = "" if g.is_volatile else " Değişken ayrıca 'volatile' değil."
                     out.findings.append(self.finding(
-                        rule_id="esqa:conc.isr-task-race", title=f"Veri yarışı (ISR ↔ görev): {g.name}",
+                        rule_id="esqa:conc.isr-task-race",
+                        title=f"Veri yarışı (ISR ↔ {'ana döngü' if cs == {superloop} else 'görev'}): {g.name}",
                         message=f"'{g.name}' kesme bağlamında ({', '.join(sorted(c[4:] for c in isr_ctx))}) değiştiriliyor ve "
-                                f"görev bağlamında ({', '.join(sorted(c[5:] for c in cs if c.startswith('task:')))}) kritik bölge olmadan "
+                                f"{'ana döngüde' if cs == {superloop} else 'görev bağlamında'} ({', '.join(sorted(c[5:] for c in cs if c.startswith('task:')))}) kritik bölge olmadan "
                                 f"{'oku-değiştir-yaz' if k == 'rmw' else 'yazma'} işlemi yapılıyor; güncellemeler kaybolabilir.{vol}",
                         file=a.file, line=a.line, severity=sev, kind="race-condition", cwe=[362, 366],
                         standards={"CERT C": ["CON43-C"], "IEC 62443-4-1": ["SI-1 (secure implementation)"]},

@@ -332,3 +332,67 @@ void conditional_give(int f)
     # without a return the give may have run: the access after the block is not protected
     late = [a for a in model.functions["conditional_give"].accesses if a.var.endswith("s_late")]
     assert late and not any(a.protected for a in late)
+
+
+def test_bare_metal_main_loop_races_with_interrupts(tmp_path: Path) -> None:
+    """Without an RTOS the main loop is the thread interrupts preempt: an unprotected read-modify-write there
+    races with an ISR write; main's init helpers (run before interrupts are enabled) and a write inside a
+    __disable_irq()/__enable_irq() region do not."""
+    root = write_tree(tmp_path / "fw", {
+        "Src/it.c": """
+extern unsigned g_rx_count;
+extern unsigned g_flags;
+extern unsigned g_cfg;
+void USART3_IRQHandler(void) { g_rx_count++; g_flags |= 1U; g_cfg = 2U; }
+""",
+        "Src/main.c": """
+void __disable_irq(void);
+void __enable_irq(void);
+unsigned g_rx_count;
+unsigned g_flags;
+unsigned g_cfg;
+static void board_init(void) { g_cfg = 0U; }
+int main(void)
+{
+    board_init();
+    for (;;) {
+        g_rx_count = g_rx_count + 1U;
+        __disable_irq();
+        g_flags &= ~1U;
+        __enable_irq();
+    }
+}
+""",
+    })
+    (root / "esqa.yml").write_text("sources:\n  include_dirs: [Src]\n", encoding="utf-8")
+    run, _ = analyze(AnalysisRequest(root=root, baseline="none", run_build=False,
+                                     only=["architecture", "concurrency"]), store=None)
+    races = {f.extra.get("variable"): f for f in run.findings if f.rule_id == "esqa:conc.isr-task-race"}
+    assert set(races) == {"g_rx_count"}
+    assert "ana döngü" in races["g_rx_count"].title and races["g_rx_count"].severity.value == "high"
+
+
+def test_rtos_project_main_is_not_a_superloop_context(tmp_path: Path) -> None:
+    """With RTOS tasks main() only creates them and starts the scheduler; it is not a concurrent context."""
+    root = write_tree(tmp_path / "fw", {
+        "Src/main.c": """
+typedef void (*TaskFunction_t)(void *);
+int xTaskCreate(TaskFunction_t f, const char *n, unsigned short s, void *p, unsigned pr, void *h);
+void vTaskStartScheduler(void);
+unsigned g_count;
+static void worker(void *p) { (void)p; for (;;) { } }
+void TIM2_IRQHandler(void) { g_count++; }
+int main(void)
+{
+    g_count = 0U;
+    (void)xTaskCreate(worker, "w", 128U, 0, 1U, 0);
+    vTaskStartScheduler();
+    g_count = g_count + 1U;
+    return 0;
+}
+""",
+    })
+    (root / "esqa.yml").write_text("sources:\n  include_dirs: [Src]\n", encoding="utf-8")
+    run, _ = analyze(AnalysisRequest(root=root, baseline="none", run_build=False,
+                                     only=["architecture", "concurrency"]), store=None)
+    assert not [f for f in run.findings if f.rule_id == "esqa:conc.isr-task-race"]
