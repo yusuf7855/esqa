@@ -150,13 +150,15 @@ void copy_name(const char *in)
 ```
 AÇIKLAMA: değişiklik yok sayılır.
 """
+# An undeclared identifier is an error for every gcc version. (An undeclared *function* is only a warning before
+# gcc 14, so the suggestion would then be rejected for the new warning finding instead of a compile error.)
 BROKEN = """```c
 void copy_name(const char *in)
 {
-    copy_safely(buf, in, sizeof(buf));
+    strncpy(name_buf, in, sizeof(name_buf) - 1U);
 }
 ```
-AÇIKLAMA: tanımsız fonksiyon.
+AÇIKLAMA: tanımsız değişken.
 """
 
 CONFIG = FAST_CONFIG.replace("gcc: false", "gcc: true")
