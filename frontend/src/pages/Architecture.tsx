@@ -8,6 +8,7 @@ import { num, num1 } from "../lib/format";
 import { Card, Empty, ErrorBox, Kpi, Loading, Notice, PageHeader, Tabs } from "../components/ui";
 import { Graph, type GraphEdge, type GraphNode } from "../components/Graph";
 import { FindingDrawer, FindingTable } from "../components/Findings";
+import { PartScoreInfo } from "../components/ScoreInfo";
 
 interface Module { name: string; files: string[]; functions: number; afferent: number; efferent: number; instability: number; in_cycle: boolean; globals: number }
 interface MEdge { source: string; target: string; refs: number; calls: number; includes: number }
@@ -100,7 +101,7 @@ export default function Architecture() {
     <div className="space-y-4">
       <PageHeader title="Mimari" subtitle="Modül bağımlılıkları, çağrı grafiği, döngüsel bağımlılıklar ve global değişken kullanımı (libclang tabanlı)" />
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
-        <Kpi label="Mimari alt skoru" value={num1(run.score.architecture)} />
+        <Kpi label="Mimari alt skoru" value={num1(run.score.architecture)} info={<PartScoreInfo score={run.score} part="architecture" />} />
         <Kpi label="Modül" value={num(sm.modules)} sub={`${num(sm.translation_units)} çeviri birimi`} />
         <Kpi label="Fonksiyon" value={num(sm.functions)} sub={`${num(sm.call_edges)} çağrı kenarı`} />
         <Kpi label="Döngüsel bağımlılık" value={<span className={sm.cycles ? "text-bad" : ""}>{num(sm.cycles)}</span>} icon={sm.cycles ? <RefreshCcw size={15} /> : undefined} tone="#dc3c3d" />

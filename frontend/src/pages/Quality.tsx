@@ -7,6 +7,7 @@ import { kindLabel, num, num1, pct } from "../lib/format";
 import { BarList, Card, Empty, ErrorBox, Kpi, Loading, PageHeader, Tabs } from "../components/ui";
 import { FindingDrawer, FindingTable } from "../components/Findings";
 import { Histogram } from "../components/charts";
+import { PartScoreInfo } from "../components/ScoreInfo";
 
 interface Fn { file: string; name: string; start_line: number; end_line: number; ccn: number; cognitive: number; nloc: number; params: number; nesting: number; module: string }
 interface Clone { a: { file: string; start: number; end: number }; b: { file: string; start: number; end: number }; tokens: number; lines: number; exact: boolean; data?: boolean }
@@ -54,7 +55,7 @@ export default function Quality() {
     <div className="space-y-4">
       <PageHeader title="Kod Kalitesi" subtitle="MISRA/CERT kuralları, derleyici uyarıları, karmaşıklık, kod tekrarı ve ölü kod" />
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
-        <Kpi label="Kalite alt skoru" value={num1(run.score.quality)} />
+        <Kpi label="Kalite alt skoru" value={num1(run.score.quality)} info={<PartScoreInfo score={run.score} part="quality" />} />
         <Kpi label="MISRA ihlali" value={num(s.misra_violations)} sub={`${Object.keys(misra).length} farklı kural`} />
         <Kpi label="Derleyici uyarısı" value={num(s.compiler_warnings)} sub="GCC + -fanalyzer" />
         <Kpi label="Ölü kod" value={num(s.dead_code)} sub={deadSub} />

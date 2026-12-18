@@ -846,6 +846,11 @@ ağırlıklı ortalama, kritik güvenlik sınırı ve sonuçtaki not. Sayılar a
 gelir (JSON raporunda da bulunur). Bu alan eklenmeden önce kaydedilmiş analizlerde tablo yerine metin açıklama
 satırları gösterilir; analiz yeniden çalıştırılınca tablo gelir.
 
+Aynı simge *Kod Kalitesi*, *Güvenlik* ve *Mimari* sayfalarındaki alt skor kartlarında da vardır. Orada yalnız o
+bileşenin hesabı adım adım gösterilir: kod boyutu, önem düzeyine göre cezalı bulgu sayıları ve ağırlıkları, güven
+çarpanıyla toplam ceza, yoğunluk, `100 × e^(−yoğunluk / tolerans)` formülüne yerleştirilmiş sayılar ve alt skorun
+genel skora katkısı (ağırlık × alt skor).
+
 ---
 
 ## 10. Kalite kapısı

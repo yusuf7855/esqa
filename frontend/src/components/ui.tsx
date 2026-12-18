@@ -31,8 +31,9 @@ export function Kpi({ label, value, sub, icon, tone, delta, deltaGoodWhenDown = 
   const Tag = onClick ? "button" : "div";
   return (
     <Tag onClick={onClick} className={`card flex min-w-0 flex-col gap-1 px-4 py-3 text-left ${onClick ? "cursor-pointer hover:border-line-strong" : ""}`}>
-      <div className="flex items-center justify-between gap-2 text-[12px] font-medium text-muted">
-        <span className="truncate">{label}</span>
+      <div className={`flex justify-between gap-2 text-[12px] font-medium text-muted ${info ? "items-start" : "items-center"}`}>
+        {/* with an info icon the label may wrap so that it is never cut off in narrow cards */}
+        <span className={info ? "leading-tight" : "truncate"}>{label}</span>
         {info ?? (icon && <span className="shrink-0" style={{ color: tone }}>{icon}</span>)}
       </div>
       <div className="flex items-baseline gap-2">

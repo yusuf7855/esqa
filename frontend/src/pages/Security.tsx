@@ -7,6 +7,7 @@ import { useProjectId, useRun, useRunLink } from "../lib/hooks";
 import { SEV_COLOR, kindLabel, num, num1 } from "../lib/format";
 import { BarList, Card, Empty, ErrorBox, Kpi, Loading, Notice, PageHeader, SeverityBadge, SeverityBar, StatusBadge, Tabs } from "../components/ui";
 import { FindingDrawer, FindingTable } from "../components/Findings";
+import { PartScoreInfo } from "../components/ScoreInfo";
 
 interface Component { key: string; name: string; version: string | null; supplier: string | null; path: string; evidence: string; license: string | null; purl: string | null; cpe: string | null; type: string; source: string }
 interface Vuln { component: string; version: string; id: string; cvss: number | null; severity: string; applicable: boolean; summary: string; fixed: string[]; references: string[]; reason?: string }
@@ -65,7 +66,7 @@ export default function Security() {
     <div className="space-y-4">
       <PageHeader title="Güvenlik" subtitle="Bellek güvenliği, işaretçi hataları, yarış durumları, güvensiz API, protokol girdi doğrulama, gizli bilgi taraması, SBOM ve bağımlılık zafiyetleri" />
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        <Kpi label="Güvenlik alt skoru" value={num1(run.score.security)} />
+        <Kpi label="Güvenlik alt skoru" value={num1(run.score.security)} info={<PartScoreInfo score={run.score} part="security" />} />
         <Kpi label="Güvenlik bulgusu" value={num(items.length)} icon={<ShieldAlert size={16} />} tone="#8b949e" />
         <Kpi label="Kritik" value={<span className={bySev.critical ? "text-bad" : ""}>{num(bySev.critical ?? 0)}</span>} sub={`${num(bySev.high ?? 0)} yüksek`} />
         <Kpi label="Zafiyetli bağımlılık" value={num(vulns.filter((v) => v.applicable).length)} icon={<Package size={16} />} tone="#8b949e" sub={`${num(comps.length)} bileşen · ${num(mt.dependency_vulns?.database_entries)} kayıtlık DB`} onClick={() => setTab("vulns")} />
