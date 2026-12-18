@@ -245,6 +245,30 @@ export interface Score {
   /** null: no standard check could be decided; its weight is spread over the other parts */
   compliance: number | null;
   explanation: string[];
+  /** Structured calculation (runs stored before esqa added it have only `explanation`). */
+  detail?: ScoreDetail | null;
+}
+
+export interface ScorePart {
+  key: "security" | "quality" | "memory" | "architecture" | "compliance";
+  penalty: number | null;
+  density: number | null;
+  scale: number | null;
+  findings: Record<string, number>;
+  factors: string[];
+  score: number | null;
+  /** normalised weight 0–1; null when the part is left out */
+  weight: number | null;
+  contribution: number | null;
+}
+
+export interface ScoreDetail {
+  kloc: number;
+  loc: number | null;
+  parts: ScorePart[];
+  weighted: number;
+  cap: number | null;
+  critical_security: number;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

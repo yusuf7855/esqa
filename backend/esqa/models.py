@@ -155,6 +155,31 @@ class GitInfo(BaseModel):
     remote: str | None = None
 
 
+class ScorePart(BaseModel):
+    """One component of the overall score, with every number needed to recompute it."""
+
+    key: str  # security / quality / memory / architecture / compliance
+    penalty: float | None = None  # sum of finding penalties (None for compliance)
+    density: float | None = None  # penalty per KLOC
+    scale: float | None = None  # tolerated density of the category
+    findings: dict[str, int] = Field(default_factory=dict)  # penalised findings by severity
+    factors: list[str] = Field(default_factory=list)  # extra multipliers, e.g. RAM above threshold
+    score: float | None = None
+    weight: float | None = None  # normalised weight (0-1); None when the part is left out
+    contribution: float | None = None  # weight x score
+
+
+class ScoreDetail(BaseModel):
+    """Structured form of the score calculation, shown as a table in the UI."""
+
+    kloc: float = 1.0  # code size used for normalisation (minimum 1 KLOC)
+    loc: int | None = None
+    parts: list[ScorePart] = Field(default_factory=list)
+    weighted: float = 100.0  # weighted mean before the critical-security cap
+    cap: float | None = None  # applied cap, when an open critical security finding exists
+    critical_security: int = 0
+
+
 class ScoreBreakdown(BaseModel):
     overall: float = 100.0
     grade: str = "A"
@@ -164,6 +189,7 @@ class ScoreBreakdown(BaseModel):
     memory: float = 100.0
     compliance: float | None = 100.0  # None: no standard check could be decided (weight redistributed)
     explanation: list[str] = Field(default_factory=list)
+    detail: ScoreDetail | None = None  # None for runs stored before the field existed
 
 
 class RunSummary(BaseModel):

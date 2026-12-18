@@ -8,6 +8,7 @@ import { CAT_TR, SERIES, bytes, gradeColor, num, num1, pct, scoreColor, usageCol
 import { BarList, Card, Empty, ErrorBox, Kpi, Loading, Meter, Notice, SeverityBar, StatusBadge } from "../components/ui";
 import { FindingDrawer, FindingTable } from "../components/Findings";
 import { FindingsTrend, ScoreTrend } from "../components/charts";
+import { ScoreInfo } from "../components/ScoreInfo";
 
 function ScoreDial({ score, grade }: { score: number; grade: string }) {
   // Half-ring gauge: one headline value with its grade.
@@ -67,7 +68,8 @@ export default function Overview() {
       {/* KPI row */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <Kpi label="Kalite skoru" value={<span style={{ color: scoreColor(s.score) }}>{num1(s.score)}</span>}
-          sub={`Not ${s.grade} · ${num(s.loc)} satır kod`} delta={d("score")} deltaGoodWhenDown={false} />
+          sub={`Not ${s.grade} · ${num(s.loc)} satır kod`} delta={d("score")} deltaGoodWhenDown={false}
+          info={<ScoreInfo score={run.score} />} />
         <Kpi label="Aktif bulgu" value={num(s.findings_total)} icon={<Bug size={16} />} tone="#8b949e"
           sub={s.new_findings !== null ? `${num(s.new_findings)} yeni · ${num(s.fixed_findings ?? 0)} düzeltildi` : `${num(s.suppressed)} bastırıldı`}
           delta={d("findings_total")} onClick={() => go("findings")} />

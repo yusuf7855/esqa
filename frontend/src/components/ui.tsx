@@ -22,8 +22,10 @@ export function Card({ title, actions, children, className = "", bodyClass = "p-
 }
 
 /** Stat tile: one headline number with a label and optional context line. */
-export function Kpi({ label, value, sub, icon, tone, delta, deltaGoodWhenDown = true, deltaFormat, onClick }: {
+export function Kpi({ label, value, sub, icon, tone, delta, deltaGoodWhenDown = true, deltaFormat, onClick, info }: {
   label: string; value: ReactNode; sub?: ReactNode; icon?: ReactNode; tone?: string;
+  /** Element shown in the top-right corner instead of `icon` (e.g. a hover explanation). */
+  info?: ReactNode;
   delta?: number | null; deltaGoodWhenDown?: boolean; deltaFormat?: (v: number) => string; onClick?: () => void;
 }) {
   const Tag = onClick ? "button" : "div";
@@ -31,7 +33,7 @@ export function Kpi({ label, value, sub, icon, tone, delta, deltaGoodWhenDown = 
     <Tag onClick={onClick} className={`card flex min-w-0 flex-col gap-1 px-4 py-3 text-left ${onClick ? "cursor-pointer hover:border-line-strong" : ""}`}>
       <div className="flex items-center justify-between gap-2 text-[12px] font-medium text-muted">
         <span className="truncate">{label}</span>
-        {icon && <span className="shrink-0" style={{ color: tone }}>{icon}</span>}
+        {info ?? (icon && <span className="shrink-0" style={{ color: tone }}>{icon}</span>)}
       </div>
       <div className="flex items-baseline gap-2">
         <span className="text-[26px] font-semibold leading-tight text-ink">{value}</span>

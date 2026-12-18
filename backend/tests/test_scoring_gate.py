@@ -202,3 +202,29 @@ def test_tidy_by_check_counts_only_active_findings() -> None:
     build_summary(run)
     assert run.metrics["clang_tidy"]["by_check"] == {"bugprone-branch-clone": 1, "cert-msc30-c": 1}
     assert run.metrics["clang_tidy"]["by_check_raw"]["bugprone-branch-clone"] == 7
+
+
+def test_score_detail_recomputes_the_overall_score() -> None:
+    """The structured detail shown in the UI must add up to the reported score."""
+    fs = [mk("S1", category=Category.SECURITY, severity=Severity.CRITICAL),
+          mk("S2", category=Category.SECURITY, severity=Severity.HIGH, confidence=Confidence.MEDIUM),
+          mk("Q1", category=Category.QUALITY, severity=Severity.MEDIUM),
+          mk("Q2", category=Category.QUALITY, severity=Severity.INFO)]
+    s = compute_score(fs, 0.412, ProjectConfig(), {"memory": {"ram": {"pct": 85.0}}}, 77.3)
+    d = s.detail
+    assert d is not None and d.kloc == 1.0 and d.loc == 412
+    parts = {p.key: p for p in d.parts}
+    assert [p.key for p in d.parts] == ["security", "quality", "memory", "architecture", "compliance"]
+    assert parts["security"].penalty == 12.0  # 10 x 0.8 (mk default: medium confidence) + 5 x 0.8 and parts["security"].findings == {"critical": 1, "high": 1}
+    assert parts["quality"].findings == {"medium": 1}  # info findings carry no penalty
+    assert parts["security"].scale == 12.0 and parts["memory"].factors  # RAM warning multiplier listed
+    assert abs(sum(p.weight or 0 for p in d.parts) - 1.0) < 1e-3
+    assert abs(sum(p.contribution or 0 for p in d.parts) - d.weighted) < 0.1
+    assert d.cap == 59.0 and d.critical_security == 1 and s.overall == 59.0
+
+
+def test_score_detail_marks_compliance_left_out() -> None:
+    s = compute_score([], 2.0, ProjectConfig(), {}, None)
+    comp = next(p for p in s.detail.parts if p.key == "compliance")
+    assert comp.score is None and comp.weight is None and s.detail.cap is None
+    assert abs(sum(p.weight or 0 for p in s.detail.parts) - 1.0) < 1e-3

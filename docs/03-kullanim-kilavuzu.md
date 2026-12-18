@@ -839,6 +839,13 @@ olarak saklanır):
 
 Notlar: A ≥ 90, B ≥ 80, C ≥ 70, D ≥ 60, E ≥ 40, F < 40.
 
+**Arayüzde hesap tablosu.** Genel Bakış'taki *Kalite skoru* kartının sağ üstündeki ünlem simgesinin üzerine gelince
+(ya da klavyeyle odaklanınca) bu analizin hesabı tablo olarak açılır: kod boyutu (KLOC), her bileşenin cezalı bulgu
+sayıları önem düzeyine göre, ceza, yoğunluk, tolerans (ölçek), alt skor, ağırlık ve katkı; katkıların toplamı olan
+ağırlıklı ortalama, kritik güvenlik sınırı ve sonuçtaki not. Sayılar analiz sonucundaki `score.detail` alanından
+gelir (JSON raporunda da bulunur). Bu alan eklenmeden önce kaydedilmiş analizlerde tablo yerine metin açıklama
+satırları gösterilir; analiz yeniden çalıştırılınca tablo gelir.
+
 ---
 
 ## 10. Kalite kapısı

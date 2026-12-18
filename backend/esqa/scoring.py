@@ -25,7 +25,7 @@ from __future__ import annotations
 import math
 
 from .config import ProjectConfig
-from .models import Category, Confidence, Finding, ScoreBreakdown, Severity
+from .models import Category, Confidence, Finding, ScoreBreakdown, ScoreDetail, ScorePart, Severity
 
 SEVERITY_WEIGHT = {Severity.CRITICAL: 10.0, Severity.HIGH: 5.0, Severity.MEDIUM: 2.0, Severity.LOW: 0.5, Severity.INFO: 0.0}
 CONFIDENCE_FACTOR = {Confidence.HIGH: 1.0, Confidence.MEDIUM: 0.8, Confidence.LOW: 0.4}
@@ -43,12 +43,18 @@ def grade_for(score: float) -> str:
 
 def compute_score(findings: list[Finding], kloc: float, config: ProjectConfig, metrics: dict,
                   compliance_pct: float | None) -> ScoreBreakdown:
+    raw_kloc = kloc
     kloc = max(1.0, kloc)
     penalty = {c: 0.0 for c in Category}
+    counts: dict[Category, dict[str, int]] = {c: {} for c in Category}
     for f in findings:
         if not f.is_active:
             continue
-        penalty[f.category] += SEVERITY_WEIGHT[f.severity] * CONFIDENCE_FACTOR[f.confidence]
+        w = SEVERITY_WEIGHT[f.severity]
+        penalty[f.category] += w * CONFIDENCE_FACTOR[f.confidence]
+        if w:
+            counts[f.category][f.severity.value] = counts[f.category].get(f.severity.value, 0) + 1
+    factors: dict[str, list[str]] = {c.value: [] for c in Category}
     expl: list[str] = []
     scores: dict[str, float] = {}
     for cat, pen in penalty.items():
@@ -65,9 +71,11 @@ def compute_score(findings: list[Finding], kloc: float, config: ProjectConfig, m
             continue
         if pct >= err:
             scores["memory"] *= 0.6
+            factors["memory"].append(f"{kind.upper()} %{pct:.1f} >= hata eşiği %{err}: x0.6")
             expl.append(f"memory: {kind.upper()} %{pct:.1f} >= hata eşiği %{err} -> x0.6")
         elif pct >= warn:
             scores["memory"] *= 0.85
+            factors["memory"].append(f"{kind.upper()} %{pct:.1f} >= uyarı eşiği %{warn}: x0.85")
             expl.append(f"memory: {kind.upper()} %{pct:.1f} >= uyarı eşiği %{warn} -> x0.85")
     weights = dict(WEIGHTS)
     if compliance_pct is None:
@@ -77,8 +85,11 @@ def compute_score(findings: list[Finding], kloc: float, config: ProjectConfig, m
         scores["compliance"] = compliance_pct
     total_w = sum(weights.values())
     overall = sum(w * scores[k] for k, w in weights.items()) / total_w
+    weighted = overall
     crit_sec = sum(1 for f in findings if f.is_active and f.category == Category.SECURITY and f.severity == Severity.CRITICAL)
+    cap = None
     if crit_sec and overall > 59.0:
+        cap = 59.0
         expl.append(f"genel skor {overall:.1f} -> 59 ile sınırlandı: {crit_sec} açık kritik güvenlik bulgusu")
         overall = 59.0
     expl.append("ağırlıklar: " + ", ".join(f"{k} %{round(100 * v / total_w)}" for k, v in weights.items()))
@@ -87,4 +98,26 @@ def compute_score(findings: list[Finding], kloc: float, config: ProjectConfig, m
         quality=round(scores["quality"], 1), security=round(scores["security"], 1),
         architecture=round(scores["architecture"], 1), memory=round(scores["memory"], 1),
         compliance=round(compliance_pct, 1) if compliance_pct is not None else None, explanation=expl,
+        detail=_detail(raw_kloc, kloc, penalty, counts, factors, scores, weights, total_w, weighted, cap, crit_sec),
     )
+
+
+def _detail(raw_kloc: float, kloc: float, penalty: dict, counts: dict, factors: dict, scores: dict, weights: dict,
+            total_w: float, weighted: float, cap: float | None, crit_sec: int) -> ScoreDetail:
+    parts: list[ScorePart] = []
+    for key in WEIGHTS:  # fixed display order: security, quality, memory, architecture, compliance
+        w = weights.get(key)
+        norm = w / total_w if w is not None else None
+        sc = scores.get(key)
+        if key == "compliance":
+            part = ScorePart(key=key, score=round(sc, 1) if sc is not None else None)
+        else:
+            cat = Category(key)
+            part = ScorePart(key=key, penalty=round(penalty[cat], 1), density=round(penalty[cat] / kloc, 2),
+                             scale=CATEGORY_SCALE[cat], findings=counts[cat], factors=factors[key], score=round(sc, 1))
+        if norm is not None and sc is not None:
+            part.weight = round(norm, 4)
+            part.contribution = round(norm * sc, 2)
+        parts.append(part)
+    return ScoreDetail(kloc=round(kloc, 3), loc=round(raw_kloc * 1000) if raw_kloc > 0 else None, parts=parts,
+                       weighted=round(weighted, 1), cap=cap, critical_security=crit_sec)

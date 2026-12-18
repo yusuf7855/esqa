@@ -12,7 +12,7 @@ Kurulum için [02-kurulum.md](02-kurulum.md), kullanım için [03-kullanim-kilav
 |---|---|
 | **Tek bulgu modeli** | Her araç çıktısı aynı `Finding` yapısına dönüştürülür (kural, kategori, tür, önem, güven, CWE, standart eşlemesi, öneri). Raporlar, skor, kalite kapısı ve uyumluluk bu modelden beslenir; araç eklemek bunları değiştirmez. |
 | **Sınıflandırma tek yerde** | Araçların kendi kural kimlikleri `knowledge.py` bilgi tabanında tür/CWE/önem/standart/öneriye eşlenir. Aynı hata hangi araçtan gelirse gelsin aynı sınıfı alır – çapraz araç birleştirme ve uyumluluk değerlendirmesinin ön koşulu. |
-| **Açıklanabilir skor** | Skor formülü sabit, belgeli ve her çalıştırmada adım adım `score.explanation` olarak kaydedilir (bkz. §7). |
+| **Açıklanabilir skor** | Skor formülü sabit, belgeli ve her çalıştırmada adım adım `score.explanation` (metin) ve `score.detail` (arayüzdeki hesap tablosunun sayıları) olarak kaydedilir (bkz. §7). |
 | **Eksik araç ≠ başarı** | Kurulu olmayan/çöken bir analizör analizi durdurmaz, ama ona dayanan standart kontrolleri *değerlendirilmedi* olur ve skor bu kontrolleri geçmiş saymaz. |
 | **Çevrimdışı çalışma** | Zafiyet veritabanı, MISRA/CERT katalogları, semgrep kuralları pakette gelir. İnternet yalnızca isteğe bağlı OSV.dev sorgusu için kullanılır (savunma/raylı sistem ortamları genellikle hava boşluklu). |
 | **Denetim izi** | Triage kararları (kim, ne zaman, eski/yeni durum, gerekçe) silinmez; bastırmaların gerekçesi, yazarı ve son tarihi vardır; her rapor araç sürümlerini ve yapılandırma özetini içerir. |
